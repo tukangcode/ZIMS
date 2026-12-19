@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna — Offline Web &amp; Knowledge Archive Studio</title>
+<style>
+  :root{--bg:#0b0d14;--bg2:#121624;--panel:#171c2c;--panel2:#1f263b;--line:#29334d;--line2:#39466a;
+        --txt:#eef2fa;--mut:#8e9ab5;--acc:#7c6cf6;--acc2:#4ecdc4;--ok:#38c172;--warn:#f0a830;--err:#ef5350;--r:12px}
+  [data-theme="light"]{--bg:#f4f6fb;--bg2:#fff;--panel:#fff;--panel2:#eff2f9;--line:#dce2ef;--line2:#c1cbe0;--txt:#161b29;--mut:#5b657d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+  .top{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 20px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px;margin-right:6px}
+  .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;font-size:19px;font-weight:800;color:#0b0d14}
+  .brand b{display:block;font-size:16px;line-height:1.1} .brand span{font-size:11px;color:var(--mut)}
+  .tabs{display:flex;gap:4px;flex:1;overflow-x:auto}
+  .tab{background:transparent;color:var(--mut);border:1px solid transparent;border-radius:9px;padding:7px 12px;font-weight:600;font-size:12.5px;cursor:pointer;white-space:nowrap}
+  .tab:hover{background:var(--panel2);color:var(--txt)}
+  .tab.active{background:rgba(124,108,246,.16);color:#b7aeff;border-color:rgba(124,108,246,.4)}
+  .acts{display:flex;gap:7px;align-items:center}
+  .wrap{max-width:1320px;margin:0 auto;padding:18px 20px 50px}
+  .view{display:none} .view.active{display:block}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
+  .ph{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .ph h2{margin:0;font-size:15px} .sub{font-size:12px;color:var(--mut)}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:900px){.g2{grid-template-columns:1fr}}
+  .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px} @media(max-width:780px){.g3{grid-template-columns:1fr}}
+  label{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:0 0 5px}
+  .f{margin-bottom:11px}
+  input[type=text],input[type=number],input[type=password],select,textarea{
+    width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+  button{font:600 13px inherit;border-radius:8px;padding:8px 14px;border:1px solid transparent;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .pri{background:linear-gradient(135deg,var(--acc),#5d4ce6);color:#fff}
+  .acc2{background:var(--acc2);color:#0b0d14}
+  .ok{background:var(--ok);color:#052010}
+  .err{background:var(--err);color:#fff}
+  .sec{background:var(--panel2);color:var(--txt);border-color:var(--line)}
+  .ghost{background:transparent;color:var(--mut);border-color:var(--line)}
+  .ghost:hover{color:var(--txt);border-color:var(--line2)}
+  .sm{padding:5px 10px;font-size:12px} .xs{padding:3px 8px;font-size:11.5px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .rb{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .drop{border:2px dashed var(--line2);border-radius:10px;padding:20px;text-align:center;background:var(--bg);cursor:pointer}
+  .drop:hover,.drop.drag{border-color:var(--acc);background:rgba(124,108,246,.08)}
+  .pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:600;border:1px solid var(--line);color:var(--mut);background:var(--panel2)}
+  .pill.ok{color:var(--ok);border-color:var(--ok)} .pill.run{color:var(--warn);border-color:var(--warn)} .pill.err{color:var(--err);border-color:var(--err)}
+  .bar{height:11px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:8px 0}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .25s}
+  .log{background:#06080d;color:#b8c4db;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font:12px/1.5 ui-monospace,Consolas,monospace;max-height:220px;overflow:auto;white-space:pre-wrap}
+  table{width:100%;border-collapse:collapse} th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:13px}
+  th{color:var(--mut);font-size:11.5px;text-transform:uppercase}
+  .twrap{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+  .resbox{padding:12px 15px;border-radius:10px;margin-top:12px;border:1px solid var(--ok);background:rgba(56,193,114,.12)}
+  .resbox.err{border-color:var(--err);background:rgba(239,83,80,.14)}
+  .warnbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:9px 20px;background:rgba(240,168,48,.14);border-bottom:1px solid var(--warn);color:var(--txt);font-size:13px}
+  .warnbar .err{background:var(--err);color:#fff}
+  .mbg{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.65);display:grid;place-items:center;padding:16px}
+  .modal{width:540px;max-width:100%;max-height:92vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:18px 20px}
+  .hidden{display:none!important}
+  .toasts{position:fixed;right:16px;bottom:16px;z-index:300;display:flex;flex-direction:column;gap:8px}
+  .toast{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-left:4px solid var(--acc);border-radius:9px;padding:9px 13px;font-size:13px}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><div class="logo">☾</div><div><b>Luna</b><span>Web &amp; Knowledge → Offline ZIM</span></div></div>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="m1">1. HTML Stitcher</button>
+    <button class="tab" data-tab="m2">2. WARC &amp; Mirror</button>
+    <button class="tab" data-tab="m3">3. MediaWiki</button>
+    <button class="tab" data-tab="m4">4. E-Learning / Docs</button>
+    <button class="tab" data-tab="m5">5. PDF &amp; EPUB</button>
+    <button class="tab" data-tab="lib">6. ZIM Library <span class="pill" id="libCnt" style="margin-left:4px">0</span></button>
+  </nav>
+  <div class="acts">
+    <span class="pill" id="diskPill">Disk</span>
+    <button class="ghost sm" id="btnLang" title="Switch Indonesian / English">🌐 EN</button>
+    <button class="ghost sm" id="btnCrawlCfg">⚙ Crawl</button>
+    <button class="ghost sm" id="btnAuthCfg">🔓 Login</button>
+    <button class="sec sm" id="btnAiCfg">✨ AI</button>
+    <button class="ghost sm" id="btnStopPrevTop" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
+    <button class="ghost sm" id="btnTheme">Theme</button>
+    <button class="ghost sm hidden" id="btnLogout">Logout</button>
+    <button class="ghost sm" id="btnQuit">Quit</button>
+  </div>
+</header>
+
+<div class="warnbar hidden" id="lockBanner">
+  <div><b>⚠ ZIM Server / Preview Lock Active:</b> <span id="lockDesc"></span> — Overwriting locked <code>.zim</code> files on Windows will trigger WinError 32.</div>
+  <button class="err sm" id="btnKillSrv">⏹ Stop Preview</button>
+</div>
+
+<div class="wrap">
+  <!-- Shared Archive Metadata Strip -->
+  <div class="panel">
+    <div class="g3">
+      <div class="f" style="margin:0"><label>ZIM Filename Slug</label><input type="text" id="gSlug" placeholder="my_knowledge_archive"></div>
+      <div class="f" style="margin:0"><label>Archive Title</label><input type="text" id="gTitle" placeholder="My Offline Knowledge Archive"></div>
+      <div class="f" style="margin:0"><label>Language (ISO-639-3) &amp; Indexing</label>
+        <div class="row"><input type="text" id="gLang" value="eng" maxlength="3" style="width:74px">
+          <label style="margin:0;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="gFt" checked> ZIM Full-Text Search</label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- METHOD 1: HTML STITCHER -->
+  <section class="view active" id="view-m1">
+    <div class="panel">
+      <div class="ph"><h2>Method 1 — HTML Stitcher (Saved HTML / SingleFile / Markdown → Connected Wiki ZIM)</h2><span class="pill ok">Zero CAPTCHA</span></div>
+      <div class="g2">
+        <div>
+          <div class="f"><label>Option A: Local Folder Path (on PC or VPS)</label><input type="text" id="m1Folder" placeholder="C:\saved_pages  or  /home/user/saved_html"></div>
+          <div class="drop" id="m1Drop">
+            <b>Option B: Drop .html, .htm, .md, or .txt files here</b>
+            <div class="sub">or click to browse multiple files (SingleFile HTMLs automatically deduplicate embedded images!)</div>
+            <input type="file" id="m1Files" multiple accept=".html,.htm,.md,.markdown,.txt" class="hidden">
+          </div>
+          <div id="m1FileList" class="sub" style="margin-top:8px">No uploaded files queued yet.</div>
+        </div>
+        <div>
+          <div class="f"><label>Stitching Options</label>
+            <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1Reader" checked> <b>Clean Reader Mode</b> (uniform wiki layout, TOC &amp; backlinks; uncheck to keep original page layout)</label>
+            <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1AutoLink" checked> <b>Algorithmic Cross-Linker</b> (auto-connect page mentions, URLs, backlinks &amp; related pages)</label>
+            <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1Ai"> <b>✨ AI Organizer &amp; Semantic Linker</b> (auto-categories, summaries &amp; semantic connections)</label>
+          </div>
+          <div class="row" style="margin-top:14px">
+            <button class="pri" id="btnM1Build">▶ Stitch &amp; Build ZIM</button>
+            <button class="ghost sm" id="btnM1Clear">Clear Uploaded</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- METHOD 2: WARC & POLITE MIRROR -->
+  <section class="view" id="view-m2">
+    <div class="g2">
+      <div class="panel">
+        <div class="ph"><h2>Method 2A — Convert Existing .WARC / .WACZ → ZIM</h2><span class="pill ok">Standard Web Archive</span></div>
+        <p class="sub">Import standard archives from Webrecorder / ArchiveWeb.page, Browsertrix, ArchiveBox, or <code>wget --warc-file</code>.</p>
+        <div class="f"><label>Local .warc / .warc.gz / .wacz Path</label><input type="text" id="m2WarcPath" placeholder="C:\archives\site.wacz"></div>
+        <div class="f"><label>Or Upload File</label><input type="file" id="m2WarcFile" accept=".warc,.gz,.wacz,.zip"></div>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer"><input type="checkbox" id="m2CleanModeA"> Clean Article Content Mode (Wiki Reader + cross-links)</label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer"><input type="checkbox" id="m2AiA"> ✨ AI Categorize &amp; Summarize (with Clean Content Mode)</label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="m2CleanWarcA" checked> Delete extracted workspace cache after ZIM finishes</label>
+        <button class="pri" id="btnM2Warc">▶ Convert WARC/WACZ to ZIM</button>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>Method 2B — Crawl Prefix Path → WARC → ZIM</h2><span class="pill">Strict Path Filter</span></div>
+        <p class="sub">Crawls ONLY pages under your prefix path (e.g. <code>example.com/recipe</code> &amp; <code>/recipe/*</code>) + their images/CSS, saves <code>.warc.gz</code>, converts to <code>.zim</code>, then cleans cache.</p>
+        <div class="f"><label>Start Website URL</label><input type="text" id="m2Url" placeholder="https://example.com/recipe"></div>
+        <div class="g2" style="gap:8px">
+          <div class="f"><label>Max Pages</label><input type="number" id="m2MaxPages" value="40" min="1" max="5000"></div>
+          <div class="f"><label>Max Depth</label><input type="number" id="m2MaxDepth" value="2" min="0" max="8"></div>
+        </div>
+        <div class="f"><label>Prefix Path Only (optional — e.g. <code>/recipe</code> or full URL)</label><input type="text" id="m2Prefix" placeholder="Auto-locked to Start URL path (e.g. /recipe)"></div>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="m2LockPrefix" checked> <b>Lock crawl strictly to Start URL path prefix</b> (ignores links outside e.g. <code>/recipe</code>)
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="m2CleanModeB"> <b>Clean Content Only (Wiki Reader)</b> — strips site nav/ads, keeps page content &amp; images
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="m2AiB"> <b>✨ AI Categorize, Summarize &amp; Cross-Link</b> (auto-enables Clean Content Mode)
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer" title="Deletes temporary .warc.gz and extracted workspace cache right after ZIM succeeds (uncheck to also keep .warc.gz in out/)">
+          <input type="checkbox" id="m2CleanWarcB" checked> <b>Delete WARC &amp; workspace cache after ZIM finishes</b> (uncheck to keep <code>.warc.gz</code> in <code>out/</code>)
+        </label>
+        <button class="acc2" id="btnM2Mirror">▶ Crawl → WARC → Build ZIM</button>
+      </div>
+    </div>
+
+    <!-- METHOD 2C: FULL WEBSITE MIRROR -->
+    <div class="panel">
+      <div class="ph">
+        <h2>Method 2C — Full Website Mirror (Entire Site → WARC → ZIM)</h2>
+        <span class="pill ok">Whole Domain · Sitemap + Anti-Trap</span>
+      </div>
+      <p class="sub">Archives an <b>entire website</b> (not locked to a subpath) using automatic <code>sitemap.xml</code> discovery, CSS font/image localization, linked PDF capture, anti-trap URL exclusions, and a Max Size (MB) safety cap.</p>
+      <div class="g2">
+        <div>
+          <div class="f"><label>Website Root URL</label><input type="text" id="m2cUrl" placeholder="https://example.org"></div>
+          <div class="g3" style="gap:8px">
+            <div class="f"><label>Max Pages</label><input type="number" id="m2cMaxPages" value="300" min="1" max="10000"></div>
+            <div class="f"><label>Max Depth</label><input type="number" id="m2cMaxDepth" value="6" min="0" max="15"></div>
+            <div class="f"><label>Max Size (MB, 0=∞)</label><input type="number" id="m2cMaxMb" value="500" min="0" max="50000"></div>
+          </div>
+          <div class="f"><label>Exclude URL Patterns (comma/newline — prevents crawler traps)</label>
+            <input type="text" id="m2cExclude" value="/login, /signin, /signup, /logout, /cart, /checkout, /wp-admin, /search?">
+          </div>
+        </div>
+        <div>
+          <div class="f"><label>ZIM Start Page</label>
+            <select id="m2cStartPage">
+              <option value="homepage" selected>🏠 Original Website Homepage (with floating Archive Index button)</option>
+              <option value="index">📑 Offline Searchable Index Page (Classic Web list)</option>
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m2cSitemap" checked> <b>Auto-discover <code>sitemap.xml</code> &amp; <code>robots.txt</code> sitemaps</b></label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m2cSubdomains"> Include Subdomains (<code>*.domain.com</code>)</label>
+          <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m2cPdfs" checked> Download linked <code>.pdf</code> documents into ZIM</label>
+          <div class="row" style="gap:14px;margin-bottom:10px">
+            <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cClean"> Clean Wiki Reader Mode</label>
+            <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cAi"> ✨ AI Organize</label>
+            <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cCleanWarc" checked> Delete WARC cache</label>
+          </div>
+          <button class="pri" id="btnM2FullSite">🌐 Mirror Entire Website → ZIM</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- METHOD 3: MEDIAWIKI -->
+  <section class="view" id="view-m3">
+    <div class="g2">
+      <div class="panel">
+        <div class="ph"><h2>Method 3A — Official MediaWiki XML Dump</h2><span class="pill ok">Fastest · Zero CAPTCHA</span></div>
+        <p class="sub">Import <code>.xml</code>, <code>.xml.bz2</code>, or <code>.xml.gz</code> from <code>Special:Export</code> or Wikimedia dumps.</p>
+        <div class="f"><label>Local XML Dump Path</label><input type="text" id="m3XmlPath" placeholder="C:\dumps\wiki_pages.xml.bz2"></div>
+        <div class="f"><label>Or Upload XML Dump</label><input type="file" id="m3XmlFile" accept=".xml,.bz2,.gz"></div>
+        <div class="f"><label>Max Articles</label><input type="number" id="m3XmlMax" value="500" min="1" max="10000"></div>
+        <button class="pri" id="btnM3Xml">▶ Convert XML Dump to ZIM</button>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>Method 3B — Official MediaWiki API (api.php)</h2><span class="pill">Polite maxlag=5</span></div>
+        <div class="f"><label>MediaWiki Site URL</label>
+          <div class="row"><input type="text" id="m3Url" placeholder="https://en.wikipedia.org" style="flex:1"><button class="sec sm" id="btnM3Probe">Detect API</button></div>
+        </div>
+        <div id="m3ApiArea" class="hidden">
+          <div class="g2" style="gap:8px">
+            <div class="f"><label>Filter Category (optional)</label><select id="m3Cat"><option value="">All Pages</option></select></div>
+            <div class="f"><label>Page Limit</label><input type="number" id="m3Limit" value="40" min="1" max="2000"></div>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <button class="sec sm" id="btnM3List">List Articles</button>
+            <label style="margin:0;display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="m3Imgs" checked> Localize Images</label>
+            <span class="sub" id="m3Count"></span>
+          </div>
+          <div class="twrap hidden" id="m3ListWrap" style="margin-bottom:10px;max-height:170px">
+            <table><tbody id="m3Rows"></tbody></table>
+          </div>
+          <button class="pri" id="btnM3ApiBuild" disabled>▶ Archive Selected Wiki Pages</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- METHOD 4: E-LEARNING & DOCS -->
+  <section class="view" id="view-m4">
+    <div class="g2">
+      <div class="panel">
+        <div class="ph"><h2>Method 4A — SCORM / IMSCC / Course Folder</h2><span class="pill ok">Offline LMS UI</span></div>
+        <p class="sub">Auto-reads <code>imsmanifest.xml</code> or folder structure (HTML, MD, PDF, MP4) into a Module/Lesson study reader with offline progress checkmarks.</p>
+        <div class="f"><label>Local Course Folder or SCORM .zip/.imscc Path</label><input type="text" id="m4Path" placeholder="C:\courses\python_101"></div>
+        <div class="f"><label>Or Upload SCORM .zip / .imscc</label><input type="file" id="m4File" accept=".zip,.imscc"></div>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="m4AiPkg"> ✨ AI generate Key Takeaways per lesson</label>
+        <button class="pri" id="btnM4Pkg">▶ Build Offline Course ZIM</button>
+      </div>
+      <div class="panel">
+        <div class="ph"><h2>Method 4B — Open Docs / OpenCourseWare Crawler</h2><span class="pill">MkDocs / Docusaurus / OCW</span></div>
+        <div class="f"><label>Docs / Course Start URL</label><input type="text" id="m4Url" placeholder="https://docs.example.org/tutorial/"></div>
+        <div class="f"><label>Max Lessons</label><input type="number" id="m4Max" value="40" min="1" max="2000"></div>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="m4AiDocs"> ✨ AI generate Key Takeaways per lesson</label>
+        <button class="acc2" id="btnM4Docs">▶ Archive Docs to LMS ZIM</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- METHOD 5: PDF & EPUB DOCUMENT LIBRARY -->
+  <section class="view" id="view-m5">
+    <div class="panel">
+      <div class="ph"><h2>Method 5 — PDF &amp; EPUB Offline Library → Searchable ZIM</h2><span class="pill ok">Full-Text PDF + EPUB Reader</span></div>
+      <p class="sub">Packages folders of <code>.pdf</code> books, <code>.epub</code> e-books, Markdown, and TXT manuals into a single searchable ZIM (extracts PDF text for offline Kiwix &amp; Terra global search + keeps original downloadable PDFs).</p>
+      <div class="g2">
+        <div>
+          <div class="f"><label>Option A: Local Books / PDFs / EPUBs Folder</label><input type="text" id="m5Folder" placeholder="C:\OfflineBooks  or  /srv/books"></div>
+          <div class="drop" id="m5Drop">
+            <b>Option B: Drop .pdf, .epub, .md, or .txt files here</b>
+            <div class="sub">or click to browse (stream-uploaded cleanly — safe for large books!)</div>
+            <input type="file" id="m5Files" multiple accept=".pdf,.epub,.md,.markdown,.txt" class="hidden">
+          </div>
+          <div id="m5FileList" class="sub" style="margin-top:8px">No uploaded documents queued yet.</div>
+        </div>
+        <div>
+          <div class="f">
+            <label for="m5Theme">Library UI Style</label>
+            <select id="m5Theme">
+              <option value="kindle" selected>📚 Kindle Bookshelf (Amazon-style cover cards &amp; dark/amber)</option>
+              <option value="openlibrary">🏛 Open Library Classic (Shelf sidebar &amp; catalog rows)</option>
+              <option value="gutenberg">§ Project Gutenberg (Typographic A–Z index, ultra-light)</option>
+              <option value="minimal">▤ Simple Minimal UI (Clean distraction-free grid)</option>
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:7px;margin:8px 0 14px;cursor:pointer;color:var(--txt)">
+            <input type="checkbox" id="m5Ai"> <b>✨ AI Organizer</b> (auto-group books by topic &amp; generate summaries)
+          </label>
+          <div class="row">
+            <button class="pri" id="btnM5Build">▶ Build PDF / EPUB Library ZIM</button>
+            <button class="ghost sm" id="btnM5Clear">Clear Uploaded</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: ZIM LIBRARY -->
+  <section class="view" id="view-lib">
+    <div class="panel">
+      <div class="ph">
+        <h2>Built Offline ZIM Archives</h2>
+        <div class="row"><button class="sec sm" id="btnLibUnlock">⏹ Stop Preview</button><button class="sec sm" id="btnRefLib">↻ Refresh</button><button class="ghost sm" id="btnOpenOut" type="button">Open Output Folder</button></div>
+      </div>
+      <div id="libWrap"></div>
+    </div>
+  </section>
+
+  <!-- SHARED LIVE PROGRESS & LOG PANEL -->
+  <div class="panel">
+    <div class="rb">
+      <div class="row"><b>Live Job Progress</b><span class="pill" id="jobPill">Idle</span><span class="sub" id="jobDetail"></span></div>
+      <div class="row">
+        <button class="err sm" id="btnCancel" disabled>■ Cancel</button>
+        <button class="ghost sm" id="btnClearLog">Clear Log</button>
+      </div>
+    </div>
+    <div class="bar"><i id="progBar"></i></div>
+    <div class="log" id="logBox">Ready. Choose one of the 4 archiving methods above.</div>
+    <div class="resbox hidden" id="resBox"></div>
+  </div>
+</div>
+
+<!-- AI MODAL -->
+<div class="mbg hidden" id="aiModal"><div class="modal">
+  <div class="ph"><h2>✨ AI Settings</h2><button class="ghost xs" onclick="closeM('#aiModal')">✕</button></div>
+  <div class="g2" style="gap:10px">
+    <div class="f"><label>Provider</label><select id="aiProv">
+      <option value="gemini">Google Gemini</option><option value="openai">OpenAI</option>
+      <option value="openrouter">OpenRouter</option><option value="groq">Groq</option>
+      <option value="deepseek">DeepSeek</option>
+      <option value="ollama">Ollama (Local)</option><option value="custom">Custom</option>
+    </select></div>
+    <div class="f"><label>Model</label><input type="text" id="aiModel"></div>
+  </div>
+  <div class="f"><label>API Key <span id="aiKeyH" style="color:var(--ok)"></span></label><input type="password" id="aiKey"></div>
+  <div class="f"><label>Base URL</label><input type="text" id="aiUrl"></div>
+  <div class="f"><label>Custom Instructions (optional)</label><input type="text" id="aiPrompt" placeholder="e.g. Group topics clearly in English"></div>
+  <div class="rb" style="margin-top:12px"><button class="sec sm" id="btnTestAi">Test Connection</button>
+    <div class="row"><button class="ghost sm" onclick="closeM('#aiModal')">Cancel</button><button class="pri sm" id="btnSaveAi">Save</button></div>
+  </div>
+</div></div>
+
+<!-- CRAWL / PROXY MODAL -->
+<div class="mbg hidden" id="crawlModal"><div class="modal">
+  <div class="ph"><h2>⚙ Crawl Politeness &amp; Proxy</h2><button class="ghost xs" onclick="closeM('#crawlModal')">✕</button></div>
+  <div class="g2" style="gap:10px">
+    <div class="f"><label>Polite Delay (seconds)</label><input type="number" id="crDelay" step="0.1" value="0.8" min="0" max="30"></div>
+    <div class="f"><label>Request Timeout (s)</label><input type="number" id="crTimeout" value="20" min="5" max="120"></div>
+  </div>
+  <div class="f"><label>Proxy or Proxy Chain (optional — http://host:port, comma/newline separated; retries rotate down the chain)</label><input type="text" id="crProxy" placeholder="http://user:pass@1.2.3.4:8080, http://5.6.7.8:3128"></div>
+  <div class="f"><label>User-Agent</label><input type="text" id="crUa"></div>
+  <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="crRobots" checked> Strictly respect <code>robots.txt</code></label>
+  <label style="display:flex;align-items:center;gap:7px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="crBypass" checked> Bypass anti-bot / CAPTCHA walls (stealth headers, cookies, retries)</label>
+  <div class="rb"><span class="sub">Unchecked robots = crawl everything in scope. Delay 0 = no pause. Anti-bot bypass rotates browser fingerprints &amp; proxies on challenge pages.</span>
+    <div class="row"><button class="ghost sm" onclick="closeM('#crawlModal')">Cancel</button><button class="pri sm" id="btnSaveCrawl">Save</button></div>
+  </div>
+</div></div>
+
+<!-- AUTH MODAL -->
+<div class="mbg hidden" id="authModal"><div class="modal">
+  <div class="ph"><h2>🔒 Secure Login Settings</h2><button class="ghost xs" onclick="closeM('#authModal')">✕</button></div>
+  <label style="display:flex;align-items:center;gap:7px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="auOn"> <b>Require Login Page to Access Luna</b></label>
+  <div class="g2" style="gap:10px">
+    <div class="f"><label>Username</label><input type="text" id="auUser" value="admin"></div>
+    <div class="f"><label>Session Hours</label><select id="auHrs"><option value="24">24h</option><option value="168">7 days</option><option value="720">30 days</option></select></div>
+  </div>
+  <div class="g2" style="gap:10px">
+    <div class="f"><label>New Password</label><input type="password" id="auP1"></div>
+    <div class="f"><label>Confirm Password</label><input type="password" id="auP2"></div>
+  </div>
+  <div class="rb" style="margin-top:12px"><span class="sub">PBKDF2-SHA256 + HttpOnly Cookie</span>
+    <div class="row"><button class="ghost sm" onclick="closeM('#authModal')">Cancel</button><button class="pri sm" id="btnSaveAuth">Save Security</button></div>
+  </div>
+</div></div>
+
+<!-- SERVER OUTPUT FOLDER MODAL (HEADLESS LINUX/VPS) -->
+<div class="mbg hidden" id="outFolderModal"><div class="modal" style="width:620px">
+  <div class="ph"><h2>📁 Server Output Folder</h2><button class="ghost xs" onclick="closeM('#outFolderModal')">✕</button></div>
+  <p class="sub" style="margin-bottom:10px">Running on headless Linux / VPS (no desktop file manager). Copy the path or download built ZIM files directly below.</p>
+  <div class="row" style="margin-bottom:10px">
+    <input type="text" id="outFolderPath" readonly style="flex:1;font-family:monospace;font-size:12px">
+    <button class="sec sm" type="button" id="btnCopyOutPath">📋 Copy Path</button>
+  </div>
+  <div id="outFolderList" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px"></div>
+</div></div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+// Automatic CSRF header for all same-origin mutating requests
+const _origFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const opts = Object.assign({}, init || {});
+  const m = (opts.method || 'GET').toUpperCase();
+  if (m !== 'GET' && m !== 'HEAD') {
+    const h = new Headers(opts.headers || {});
+    if (!h.has('X-ZMK-Requested-With')) h.set('X-ZMK-Requested-With', '1');
+    opts.headers = h;
+  }
+  return _origFetch(input, opts);
+};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtB=b=>!b?'0 MB':b>=1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576).toFixed(2)+' MB';
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),3800);}
+window.closeM=id=>$(id).classList.add('hidden');
+
+const S={m1Files:[], m5Files:[], m3ApiUrl:'', cfg:{}, provs:{}, poll:null};
+
+$$('.tab').forEach(b=>b.onclick=()=>{
+  $$('.tab').forEach(x=>x.classList.toggle('active',x===b));
+  $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+b.dataset.tab));
+  if(b.dataset.tab==='lib') refreshLib();
+});
+$('#btnTheme').onclick=()=>{const n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',n);};
+$('#btnLogout').onclick=async()=>{await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.href='/login';};
+$('#btnQuit').onclick=async()=>{if(!confirm('Shut down Luna?'))return;await fetch('/api/shutdown',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.body.innerHTML='<h2 style="padding:60px;text-align:center">Luna shut down.</h2>';};
+
+function readFileB64(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]||'');r.onerror=rej;r.readAsDataURL(file);});}
+async function streamUploadFile(file){
+  toast(`Uploading ${file.name} (${fmtB(file.size)})…`);
+  const r=await fetch('/api/upload?filename='+encodeURIComponent(file.name),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-ZMK-Requested-With':'1'},body:file});
+  const d=await r.json();
+  if(!r.ok||!d.ok) throw new Error(d.error||'Upload failed');
+  return d.path;
+}
+
+// Method 1 upload
+const dz=$('#m1Drop'), fi=$('#m1Files');
+dz.onclick=()=>fi.click();
+dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag');};
+dz.ondragleave=()=>dz.classList.remove('drag');
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');queueM1(e.dataTransfer.files);};
+fi.onchange=()=>{queueM1(fi.files);fi.value='';};
+async function queueM1(flist){
+  for(const f of flist){ S.m1Files.push({name:f.name, content_b64:await readFileB64(f)}); }
+  $('#m1FileList').textContent=S.m1Files.length?`${S.m1Files.length} file(s) ready: `+S.m1Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded files queued yet.';
+}
+$('#btnM1Clear').onclick=()=>{S.m1Files=[];$('#m1FileList').textContent='No uploaded files queued yet.';};
+
+function baseMeta(){return {slug:$('#gSlug').value.trim(), title:$('#gTitle').value.trim(), language:$('#gLang').value.trim()||'eng', ftindex:$('#gFt').checked};}
+async function launchJob(url, body){
+  $('#resBox').classList.add('hidden');
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(d.error) return toast('Error: '+d.error);
+  toast('Job started!'); startPoll();
+}
+
+$('#btnM1Build').onclick=()=>launchJob('/api/m1/stitch',{...baseMeta(), folder_path:$('#m1Folder').value.trim(), files:S.m1Files, reader_mode:$('#m1Reader').checked, auto_link:$('#m1AutoLink').checked, use_ai:$('#m1Ai').checked});
+$('#btnM2Warc').onclick=async()=>{
+  const useAi=$('#m2AiA').checked;
+  const b={...baseMeta(), warc_path:$('#m2WarcPath').value.trim(), clean_content:$('#m2CleanModeA').checked||useAi, use_ai:useAi, delete_warc_cache:$('#m2CleanWarcA').checked};
+  const f=$('#m2WarcFile').files[0];
+  try{
+    if(!b.warc_path && f){ b.warc_path=await streamUploadFile(f); }
+    launchJob('/api/m2/warc', b);
+  }catch(e){toast('Upload error: '+e.message);}
+};
+$('#btnM2Mirror').onclick=()=>{
+  const useAi=$('#m2AiB').checked;
+  launchJob('/api/m2/mirror',{...baseMeta(), url:$('#m2Url').value.trim(), max_pages:Number($('#m2MaxPages').value), max_depth:Number($('#m2MaxDepth').value), prefix_filter:$('#m2Prefix').value.trim(), lock_to_start_path:$('#m2LockPrefix').checked, clean_content:$('#m2CleanModeB').checked||useAi, use_ai:useAi, delete_warc_cache:$('#m2CleanWarcB').checked});
+};
+$('#btnM2FullSite').onclick=()=>{
+  const useAi=$('#m2cAi').checked;
+  launchJob('/api/m2/fullsite',{
+    ...baseMeta(),
+    url:$('#m2cUrl').value.trim(),
+    max_pages:Number($('#m2cMaxPages').value),
+    max_depth:Number($('#m2cMaxDepth').value),
+    max_size_mb:Number($('#m2cMaxMb').value||0),
+    include_subdomains:$('#m2cSubdomains').checked,
+    use_sitemap:$('#m2cSitemap').checked,
+    include_pdfs:$('#m2cPdfs').checked,
+    exclude_patterns:$('#m2cExclude').value.trim(),
+    start_page_mode:$('#m2cStartPage').value,
+    clean_content:$('#m2cClean').checked||useAi,
+    use_ai:useAi,
+    delete_warc_cache:$('#m2cCleanWarc').checked,
+  });
+};
+$('#btnM3Xml').onclick=async()=>{
+  const b={...baseMeta(), xml_path:$('#m3XmlPath').value.trim(), max_pages:Number($('#m3XmlMax').value)};
+  const f=$('#m3XmlFile').files[0];
+  try{
+    if(!b.xml_path && f){ b.xml_path=await streamUploadFile(f); }
+    launchJob('/api/m3/xml', b);
+  }catch(e){toast('Upload error: '+e.message);}
+};
+$('#btnM3Probe').onclick=async()=>{
+  const url=$('#m3Url').value.trim(); if(!url) return toast('Enter wiki URL');
+  $('#btnM3Probe').disabled=true;
+  try{
+    const r=await fetch('/api/m3/probe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+    const d=await r.json(); if(d.error) throw new Error(d.error);
+    S.m3ApiUrl=d.api_url;
+    if(!$('#gTitle').value.trim()) $('#gTitle').value=d.sitename;
+    $('#m3Cat').innerHTML='<option value="">All Pages</option>'+(d.categories||[]).map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    $('#m3ApiArea').classList.remove('hidden');
+    toast('Connected to '+d.sitename);
+  }catch(e){toast(e.message);} finally{$('#btnM3Probe').disabled=false;}
+};
+$('#btnM3List').onclick=async()=>{
+  const r=await fetch('/api/m3/list',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({api_url:S.m3ApiUrl, category:$('#m3Cat').value, limit:Number($('#m3Limit').value)})});
+  const d=await r.json(); if(d.error) return toast(d.error);
+  $('#m3Count').textContent=`${d.count} articles`;
+  $('#m3Rows').innerHTML=(d.pages||[]).map(p=>`<tr><td style="width:28px"><input type="checkbox" class="m3ck" value="${esc(p.title)}" checked></td><td>${esc(p.title)}</td></tr>`).join('');
+  $('#m3ListWrap').classList.remove('hidden');
+  $('#btnM3ApiBuild').disabled=d.count===0;
+};
+$('#btnM3ApiBuild').onclick=()=>{
+  const titles=$$('.m3ck:checked').map(c=>c.value);
+  launchJob('/api/m3/api-build',{...baseMeta(), api_url:S.m3ApiUrl, titles, include_images:$('#m3Imgs').checked});
+};
+$('#btnM4Pkg').onclick=async()=>{
+  const b={...baseMeta(), source_path:$('#m4Path').value.trim(), use_ai:$('#m4AiPkg').checked};
+  const f=$('#m4File').files[0];
+  try{
+    if(!b.source_path && f){ b.source_path=await streamUploadFile(f); }
+    launchJob('/api/m4/course', b);
+  }catch(e){toast('Upload error: '+e.message);}
+};
+$('#btnM4Docs').onclick=()=>launchJob('/api/m4/docs',{...baseMeta(), url:$('#m4Url').value.trim(), max_pages:Number($('#m4Max').value), use_ai:$('#m4AiDocs').checked});
+
+// Method 5 PDF / EPUB upload (streaming upload!)
+const dz5=$('#m5Drop'), fi5=$('#m5Files');
+dz5.onclick=()=>fi5.click();
+dz5.ondragover=e=>{e.preventDefault();dz5.classList.add('drag');};
+dz5.ondragleave=()=>dz5.classList.remove('drag');
+dz5.ondrop=e=>{e.preventDefault();dz5.classList.remove('drag');queueM5(e.dataTransfer.files);};
+fi5.onchange=()=>{queueM5(fi5.files);fi5.value='';};
+async function queueM5(flist){
+  for(const f of flist){
+    try{
+      const upPath=await streamUploadFile(f);
+      S.m5Files.push({name:f.name, path:upPath});
+    }catch(e){toast('Upload failed: '+e.message);}
+  }
+  $('#m5FileList').textContent=S.m5Files.length?`${S.m5Files.length} document(s) ready: `+S.m5Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded documents queued yet.';
+}
+$('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent='No uploaded documents queued yet.';};
+$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
+
+// Bilingual ID / EN UI toggle
+const LUNA_I18N={
+  id:{m1:'1. Gabung HTML',m2:'2. WARC & Mirror',m3:'3. MediaWiki',m4:'4. E-Learning / Docs',m5:'5. PDF & EPUB',lib:'6. Pustaka ZIM',
+      b1:'▶ Gabung & Buat ZIM',b5:'▶ Buat Pustaka PDF / EPUB ZIM',log:'Siap. Pilih salah satu dari 5 metode pengarsipan di atas.'},
+  en:{m1:'1. HTML Stitcher',m2:'2. WARC & Mirror',m3:'3. MediaWiki',m4:'4. E-Learning / Docs',m5:'5. PDF & EPUB',lib:'6. ZIM Library',
+      b1:'▶ Stitch & Build ZIM',b5:'▶ Build PDF / EPUB Library ZIM',log:'Ready. Choose one of the 5 archiving methods above.'}
+};
+function applyLunaLang(lang){
+  localStorage.setItem('zmk_lang', lang);
+  const t=LUNA_I18N[lang]||LUNA_I18N.en;
+  $('#btnLang').textContent='🌐 '+lang.toUpperCase();
+  const map={m1:t.m1,m2:t.m2,m3:t.m3,m4:t.m4,m5:t.m5};
+  Object.entries(map).forEach(([k,v])=>{const b=$(`.tab[data-tab="${k}"]`);if(b)b.textContent=v;});
+  const lb=$('.tab[data-tab="lib"]'); if(lb){const c=$('#libCnt')?.textContent||'0'; lb.innerHTML=`${t.lib} <span class="pill" id="libCnt" style="margin-left:4px">${c}</span>`;}
+  if($('#btnM1Build')) $('#btnM1Build').textContent=t.b1;
+  if($('#btnM5Build')) $('#btnM5Build').textContent=t.b5;
+}
+$('#btnLang').onclick=()=>applyLunaLang((localStorage.getItem('zmk_lang')||'en')==='en'?'id':'en');
+applyLunaLang(localStorage.getItem('zmk_lang')||'id');
+
+$('#btnCancel').onclick=()=>fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+$('#btnClearLog').onclick=async()=>{await fetch('/api/job/clear-log',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});$('#logBox').textContent='Cleared.';};
+
+function startPoll(){if(S.poll)clearInterval(S.poll);tick();S.poll=setInterval(tick,600);}
+async function tick(){
+  const r=await fetch('/api/job'); if(r.status===401){location.href='/login';return;}
+  const j=await r.json();
+  const run=j.state==='running';
+  $('#btnCancel').disabled=!run;
+  $('#jobPill').textContent=run?`Running · ${j.phase}`:j.state.toUpperCase();
+  $('#jobPill').className='pill '+(run?'run':j.state==='done'?'ok':j.state==='error'?'err':'');
+  $('#jobDetail').textContent=j.detail||'';
+  $('#progBar').style.width=Math.min(100,j.pct||0)+'%';
+  if(j.log?.length){$('#logBox').textContent=j.log.join('\n');$('#logBox').scrollTop=$('#logBox').scrollHeight;}
+  const rb=$('#resBox');
+  if(j.state==='done'&&j.result){
+    clearInterval(S.poll); S.poll=null; refreshLib();
+    rb.className='resbox';
+    rb.innerHTML=`<div class="rb"><div><b>✓ Built: ${esc(j.result.filename)}</b> (${fmtB(j.result.size)} · ${j.result.items} items)</div>
+      <div class="row"><a href="/preview/${encodeURIComponent(j.result.filename)}/" target="_blank"><button class="ok sm" type="button">▶ Preview</button></a>
+      <button class="ghost sm" type="button" onclick="killZimServers()">⏹ Stop Preview</button>
+      <a href="/api/download/${encodeURIComponent(j.result.filename)}"><button class="sec sm" type="button">⬇ Download</button></a></div></div>`;
+  }else if(j.state==='error'||j.state==='cancelled'){
+    clearInterval(S.poll); S.poll=null;
+    rb.className='resbox err'; rb.textContent='✗ '+(j.error||j.state);
+    checkServing();
+  }
+}
+
+async function checkServing(){
+  try{
+    const r=await fetch('/api/system/serving'); if(!r.ok) return;
+    const d=await r.json();
+    const parts=[];
+    if(d.external&&d.external.length) parts.push('Running: '+d.external.map(x=>`${x.name} (PID ${x.pid})`).join(', '));
+    if(d.preview_locks&&d.preview_locks.length) parts.push('Preview open: '+d.preview_locks.join(', '));
+    $('#lockDesc').textContent=parts.join(' · ');
+    $('#lockBanner').classList.toggle('hidden',!d.active);
+  }catch(_){}
+}
+async function killZimServers(){
+  const r=await fetch('/api/system/kill-servers',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const d=await r.json();
+  const msg=[];
+  if(d.killed&&d.killed.length) msg.push('Stopped: '+d.killed.map(x=>x.name).join(', '));
+  if(d.released_previews) msg.push(`Released ${d.released_previews} preview handle(s)`);
+  if(d.errors&&d.errors.length) msg.push('Errors: '+d.errors.join('; '));
+  toast(msg.length?msg.join(' · '):'No active preview ZIMs open. Stop Kiwix in the Hub or close external readers manually.');
+  checkServing(); refreshLib();
+}
+window.killZimServers=killZimServers;
+$('#btnKillSrv').onclick=killZimServers;
+$('#btnLibUnlock').onclick=killZimServers;
+$('#btnStopPrevTop').onclick=killZimServers;
+
+async function refreshLib(){
+  const r=await fetch('/api/zims'); if(!r.ok) return;
+  const d=await r.json(); const z=d.zims||[];
+  $('#libCnt').textContent=z.length;
+  $('#libWrap').innerHTML=z.length?`<div class="twrap"><table><thead><tr><th>Archive</th><th>Size</th><th style="text-align:right">Actions</th></tr></thead><tbody>${
+    z.map(x=>`<tr><td><b>${esc(x.filename)}</b></td><td>${fmtB(x.size)}</td><td style="text-align:right">
+      <a href="/preview/${encodeURIComponent(x.filename)}/" target="_blank"><button class="ok xs" type="button">▶ Preview</button></a>
+      <a href="/api/download/${encodeURIComponent(x.filename)}"><button class="sec xs" type="button">⬇ Download</button></a>
+      <button class="ghost xs" data-del="${esc(x.filename)}" style="color:var(--err)">Delete</button></td></tr>`).join('')
+  }</tbody></table></div>`:'<p class="sub">No ZIM archives built yet.</p>';
+}
+$('#btnRefLib').onclick=refreshLib;
+async function openServerFolder(){
+  try{
+    const r=await fetch('/open'); const d=await r.json();
+    if(d.opened_native){ toast('Opened folder: '+(d.path||'')); return; }
+    $('#outFolderPath').value=d.path||'';
+    const files=d.files||[];
+    $('#outFolderList').innerHTML=files.length
+      ? files.map(f=>`<div class="rb" style="padding:6px 4px;border-bottom:1px solid var(--line);font-size:12.5px">
+          <div>${f.is_dir?'📁':(f.is_zim?'📦':'📄')} <b>${esc(f.name)}</b> ${f.is_dir?'':`<span class="sub">(${fmtB(f.size)})</span>`}</div>
+          <div>${f.is_zim?`<a href="/api/download/${encodeURIComponent(f.name)}"><button class="sec xs" type="button">⬇ Download</button></a>`:''}</div>
+        </div>`).join('')
+      : '<p class="sub" style="text-align:center;padding:16px">Output folder is empty.</p>';
+    openM('#outFolderModal');
+  }catch(e){ toast('Failed to open folder: '+e.message); }
+}
+$('#btnOpenOut').onclick=openServerFolder;
+$('#btnCopyOutPath').onclick=()=>{ navigator.clipboard?.writeText($('#outFolderPath').value||'').then(()=>toast('Path copied!')); };
+$('#libWrap').onclick=async e=>{
+  const b=e.target.closest('[data-del]'); if(!b) return;
+  if(!confirm('Delete '+b.dataset.del+'?')) return;
+  const r=await fetch('/api/zims/'+encodeURIComponent(b.dataset.del),{method:'DELETE'});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok||d.error) toast('✗ '+(d.error||'Delete failed'));
+  refreshLib(); checkServing();
+};
+
+// Modals
+async function loadCfg(){
+  const r=await fetch('/api/config'); if(r.status===401){location.href='/login';return;}
+  const d=await r.json(); S.cfg=d; S.provs=d.providers||{};
+  $('#aiProv').value=d.ai.provider||'gemini'; $('#aiModel').value=d.ai.model||''; $('#aiUrl').value=d.ai.base_url||'';
+  $('#aiKey').value=d.ai.has_api_key?'__KEEP__':''; $('#aiKeyH').textContent=d.ai.has_api_key?'(saved)':'';
+  $('#aiPrompt').value=d.ai.custom_prompt||'';
+  $('#crDelay').value=d.crawl.delay_sec; $('#crTimeout').value=d.crawl.timeout_sec;
+  $('#crProxy').value=d.crawl.proxy||''; $('#crUa').value=d.crawl.user_agent||'';
+  $('#crRobots').checked=d.crawl.respect_robots===true;
+  $('#crBypass').checked=d.crawl.bypass_antibot!==false;
+  $('#auOn').checked=d.auth.enabled; $('#auUser').value=d.auth.username; $('#auHrs').value=String(d.auth.session_hours||24);
+  const on=d.auth.enabled&&d.auth.has_password;
+  $('#btnAuthCfg').textContent=on?'🔒 Login ON':'🔓 Login';
+  $('#btnLogout').classList.toggle('hidden',!on);
+}
+$('#btnAiCfg').onclick=()=>{loadCfg();$('#aiModal').classList.remove('hidden');};
+$('#btnCrawlCfg').onclick=()=>{loadCfg();$('#crawlModal').classList.remove('hidden');};
+$('#btnAuthCfg').onclick=()=>{loadCfg();$('#authModal').classList.remove('hidden');};
+$('#aiProv').onchange=()=>{const p=S.provs[$('#aiProv').value];if(p){$('#aiUrl').value=p.base_url||'';$('#aiModel').value=p.model||'';}};
+$('#btnSaveAi').onclick=async()=>{
+  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:{provider:$('#aiProv').value,model:$('#aiModel').value.trim(),api_key:$('#aiKey').value.trim(),base_url:$('#aiUrl').value.trim(),custom_prompt:$('#aiPrompt').value.trim()}})});
+  const d=await r.json(); if(d.error) return toast(d.error); toast('AI saved'); closeM('#aiModal');
+};
+$('#btnTestAi').onclick=async()=>{
+  const r=await fetch('/api/ai/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ai:{provider:$('#aiProv').value,model:$('#aiModel').value.trim(),api_key:$('#aiKey').value.trim(),base_url:$('#aiUrl').value.trim()}})});
+  const d=await r.json(); toast(d.ok?`✓ Connected (${d.model})`:'✗ '+d.error);
+};
+$('#btnSaveCrawl').onclick=async()=>{
+  const dv=$('#crDelay').value.trim(), tv=$('#crTimeout').value.trim();
+  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),respect_robots:$('#crRobots').checked,bypass_antibot:$('#crBypass').checked}})});
+  toast('Crawl settings saved'); closeM('#crawlModal');
+};
+$('#btnSaveAuth').onclick=async()=>{
+  if($('#auP1').value && $('#auP1').value!==$('#auP2').value) return toast('Passwords do not match');
+  const au={enabled:$('#auOn').checked,username:$('#auUser').value.trim()||'admin',session_hours:Number($('#auHrs').value)};
+  if($('#auP1').value) au.password=$('#auP1').value;
+  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({auth:au})});
+  const d=await r.json(); if(d.error) return toast(d.error);
+  toast('Security saved'); closeM('#authModal'); loadCfg();
+};
+
+(async()=>{
+  const r=await fetch('/api/info'); if(r.status===401){location.href='/login';return;}
+  const info=await r.json();
+  if(info.disk_free) $('#diskPill').textContent='Disk: '+(info.disk_free/1073741824).toFixed(1)+' GB free';
+  loadCfg(); refreshLib(); checkServing();
+  setInterval(checkServing, 8000);
+})();
+</script>
+</body>
+</html>

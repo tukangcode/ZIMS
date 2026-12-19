@@ -1,0 +1,217 @@
+"""
+core/zim_builder.py — Unified libzim 4.x / 3.x ZIM packager for Luna.
+Supports full-text indexing, 48x48 Pillow illustration generation, progress callbacks & cancel.
+"""
+import datetime
+import gc
+import html as html_mod
+import io
+import os
+import re
+import time
+
+_TITLE_RE = re.compile(r'<title[^>]*>(.*?)</title>', re.I | re.S)
+
+
+def _extract_html_title(full_path, fallback):
+    try:
+        with open(full_path, 'rb') as fh:
+            head = fh.read(16384).decode('utf-8', errors='replace')
+        m = _TITLE_RE.search(head)
+        if m:
+            t = re.sub(r'\s+', ' ', html_mod.unescape(m.group(1))).strip()
+            if t:
+                return t[:180]
+    except Exception:
+        pass
+    return fallback
+
+
+def _graceful_release_terra():
+    import ssl
+    import urllib.request
+    ctx = ssl._create_unverified_context()
+    for url in ('https://127.0.0.1:8443/api/terra/unload', 'http://127.0.0.1:8443/api/terra/unload'):
+        try:
+            req = urllib.request.Request(
+                url, data=b'{}',
+                headers={'Content-Type': 'application/json', 'X-ZMK-Requested-With': '1'},
+                method='POST',
+            )
+            with urllib.request.urlopen(req, timeout=1.5, context=ctx if url.startswith('https') else None) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            continue
+    return False
+
+MIMES = {
+    '.html': 'text/html; charset=utf-8',
+    '.htm':  'text/html; charset=utf-8',
+    '.css':  'text/css; charset=utf-8',
+    '.js':   'application/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.jpg':  'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png':  'image/png',
+    '.gif':  'image/gif',
+    '.webp': 'image/webp',
+    '.svg':  'image/svg+xml',
+    '.ico':  'image/x-icon',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+    '.ttf':  'font/ttf',
+    '.pdf':  'application/pdf',
+    '.mp4':  'video/mp4',
+    '.webm': 'video/webm',
+    '.mp3':  'audio/mpeg',
+    '.vtt':  'text/vtt',
+    '.txt':  'text/plain; charset=utf-8',
+    '.xml':  'application/xml',
+}
+
+
+class JobCancelled(Exception):
+    """Raised when user cancels an active Luna job."""
+
+
+def _make_luna_illustration(ws_dir):
+    """Build a crisp 48x48 PNG illustration using Pillow (from first archive image or Luna crescent)."""
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return None
+
+    # Try first image in assets/
+    assets = os.path.join(ws_dir, 'assets')
+    if os.path.isdir(assets):
+        for f in sorted(os.listdir(assets)):
+            if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp')):
+                try:
+                    im = Image.open(os.path.join(assets, f)).convert('RGBA')
+                    w, h = im.size
+                    side = min(w, h)
+                    im = im.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2))
+                    im = im.resize((48, 48), Image.Resampling.LANCZOS)
+                    buf = io.BytesIO()
+                    im.save(buf, format='PNG')
+                    return buf.getvalue()
+                except Exception:
+                    continue
+
+    # Default sleek Luna crescent badge (48x48 PNG)
+    im = Image.new('RGBA', (48, 48), (18, 22, 38, 255))
+    dr = ImageDraw.Draw(im)
+    dr.rounded_rectangle([2, 2, 45, 45], radius=12, fill=(32, 38, 68, 255), outline=(124, 108, 246, 255), width=2)
+    dr.ellipse([11, 10, 36, 35], fill=(238, 224, 255, 255))
+    dr.ellipse([19, 8, 41, 31], fill=(32, 38, 68, 255))
+    buf = io.BytesIO()
+    im.save(buf, format='PNG')
+    return buf.getvalue()
+
+
+def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
+                             description='', creator_name='', publisher='Luna',
+                             main_path='index.html', enable_ftindex=True,
+                             progress_cb=None, stop_event=None):
+    """Package all files inside ws_dir into a Kiwix-ready .zim file."""
+    from libzim.writer import Creator, FileProvider, Hint
+
+    if stop_event and stop_event.is_set():
+        raise JobCancelled('Cancelled by user')
+
+    files = []
+    for root, dirs, fnames in os.walk(ws_dir):
+        # Skip internal staging / sqlite files
+        dirs[:] = sorted(d for d in dirs if not d.startswith('_') and d not in ('raw',))
+        for fn in sorted(fnames):
+            if fn.startswith('_') or fn.endswith(('.sqlite', '.db', '.tmp')):
+                continue
+            full = os.path.join(root, fn)
+            if os.path.realpath(full) == os.path.realpath(zim_path):
+                continue
+            rel = os.path.relpath(full, ws_dir).replace('\\', '/')
+            files.append((rel, full))
+
+    if not files:
+        raise RuntimeError('No files found in workspace to package into ZIM.')
+
+    if not any(rel == main_path for rel, _ in files):
+        raise ValueError('Missing main page in workspace')
+    parent = os.path.dirname(os.path.abspath(zim_path))
+    os.makedirs(parent, exist_ok=True)
+    import tempfile
+    from libzim.reader import Archive
+    # Keep the last known good ZIM until the new archive is closed and verified.
+    with tempfile.TemporaryDirectory(dir=parent, prefix='.zmk-') as staging:
+        pending = os.path.join(staging, 'output.zim')
+        illu_bytes = _make_luna_illustration(ws_dir)
+    
+        class FileItem:
+            def __init__(self, full, mime, rel, item_title, is_front):
+                self._p = full
+                self._m = mime
+                self._path = rel
+                self._t = item_title
+                self._front = is_front
+            def get_path(self): return self._path
+            def get_mimetype(self): return self._m
+            def get_title(self): return self._t
+            def get_hints(self): return {Hint.FRONT_ARTICLE: self._front}
+            def get_contentprovider(self): return FileProvider(self._p)
+            def get_filename(self): return self._p
+    
+        creator = Creator(pending)
+        creator.config_verbose(False)
+        creator.config_clustersize(1024 * 1024)
+        lang3 = (language or 'eng').strip()[:3] or 'eng'
+        creator.config_indexing(bool(enable_ftindex), lang3)
+    
+        total = len(files)
+        count = 0
+        with creator:
+            if illu_bytes:
+                try:
+                    creator.add_illustration(illu_bytes, 48)
+                except TypeError:
+                    creator.add_illustration(48, illu_bytes)
+            creator.add_metadata('Title', title or name)
+            creator.add_metadata('Name', name)
+            creator.add_metadata('Language', lang3)
+            creator.add_metadata('Date', datetime.date.today().isoformat())
+            creator.add_metadata('Publisher', publisher or 'Luna')
+            if creator_name:
+                creator.add_metadata('Creator', creator_name)
+            if description:
+                creator.add_metadata('Description', description)
+            ft_tag = 'yes' if enable_ftindex else 'no'
+            creator.add_metadata('Tags', f'_pictures:yes;_ftindex:{ft_tag}')
+
+            for rel, full in files:
+                if stop_event and stop_event.is_set():
+                    raise JobCancelled('Cancelled during ZIM packaging')
+                ext = os.path.splitext(rel)[1].lower()
+                mime = MIMES.get(ext, 'application/octet-stream')
+                is_html = ext in ('.html', '.htm')
+                is_front = (rel == main_path) or (is_html and rel.startswith(('articles/', 'lessons/', 'wiki/', 'books/', 'site/')))
+                fallback_t = title if rel == main_path else os.path.splitext(os.path.basename(rel))[0].replace('_', ' ')
+                item_title = title if rel == main_path else (_extract_html_title(full, fallback_t) if is_html else fallback_t)
+                creator.add_item(FileItem(full, mime, rel, item_title, is_front))
+                count += 1
+                if progress_cb:
+                    progress_cb(count, total)
+
+            creator.set_mainpath(main_path)
+        if stop_event and stop_event.is_set():
+            raise JobCancelled('Build cancelled')
+        archive = Archive(pending)
+        try:
+            if not archive.has_main_entry or not archive.check():
+                raise RuntimeError('Archive validation failed')
+        finally:
+            del archive
+        if stop_event and stop_event.is_set():
+            raise JobCancelled('Build cancelled')
+        os.replace(pending, zim_path)
+
+    return {'path': zim_path, 'items': count, 'size': os.path.getsize(zim_path)}

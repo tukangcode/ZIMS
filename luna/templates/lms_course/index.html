@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna Offline Course</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button class="mbtn" id="menuBtn" type="button" title="Toggle syllabus">☰</button>
+  <div class="brand">
+    <span class="moon">☾</span>
+    <div><b id="brand">Offline Course</b><small id="brandsub"></small></div>
+  </div>
+  <div class="prog-wrap">
+    <span id="progTxt">0 / 0 completed</span>
+    <div class="pbar"><i id="progFill"></i></div>
+  </div>
+  <button class="tbtn" id="themeBtn" type="button" title="Toggle Dark/Light">◐</button>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="sbox">
+      <input id="q" type="search" placeholder="Search lessons…">
+    </div>
+    <nav id="tree"></nav>
+  </aside>
+
+  <main class="stage">
+    <div id="welcome" class="card">
+      <h1 id="wTitle">Welcome</h1>
+      <p id="wDesc"></p>
+      <button class="pri" id="btnStart" type="button">Start First Lesson →</button>
+    </div>
+
+    <div id="lessonView" hidden>
+      <div class="lbar">
+        <div>
+          <small id="lMod" class="mod-tag"></small>
+          <h1 id="lTitle"></h1>
+        </div>
+        <label class="done-toggle">
+          <input type="checkbox" id="chkDone"> Mark Lesson Completed
+        </label>
+      </div>
+      <div id="lSummary" class="takeaway" hidden></div>
+      <div id="lContent" class="lcontent"></div>
+      <div class="lnav">
+        <button class="sec" id="btnPrev" type="button">← Previous</button>
+        <button class="pri" id="btnNext" type="button">Next Lesson →</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

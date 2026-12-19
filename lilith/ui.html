@@ -1,0 +1,2769 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lilith — YouTube to Offline ZIM Studio</title>
+<style>
+  :root {
+    --bg: #0b0c10;
+    --bg2: #11131a;
+    --panel: #161923;
+    --panel2: #1d2130;
+    --line: #282e40;
+    --line2: #363e56;
+    --txt: #eef1f7;
+    --mut: #8e97ad;
+    --mut2: #626b82;
+    --acc: #e14d7b;
+    --acc-h: #f05f8c;
+    --acc-soft: rgba(225, 77, 123, 0.14);
+    --acc2: #7c6cf6;
+    --acc2-soft: rgba(124, 108, 246, 0.16);
+    --ok: #38c172;
+    --ok-soft: rgba(56, 193, 114, 0.14);
+    --warn: #f0a830;
+    --warn-soft: rgba(240, 168, 48, 0.14);
+    --err: #ef5350;
+    --err-soft: rgba(239, 83, 80, 0.15);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    --radius: 12px;
+  }
+  [data-theme="light"] {
+    --bg: #f4f5f8;
+    --bg2: #ffffff;
+    --panel: #ffffff;
+    --panel2: #f0f2f7;
+    --line: #dfe3ee;
+    --line2: #c6cde0;
+    --txt: #161925;
+    --mut: #5c6478;
+    --mut2: #8a92a6;
+    --acc: #d63a6b;
+    --acc-h: #be2b59;
+    --acc-soft: rgba(214, 58, 107, 0.10);
+    --acc2: #5d4ce6;
+    --acc2-soft: rgba(93, 76, 230, 0.10);
+    --shadow: 0 6px 20px rgba(20, 26, 45, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--txt);
+    font: 13.5px/1.48 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    min-height: 100vh; }
+
+  /* ---------- Top Header ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 10px 20px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--line);
+    box-shadow: var(--shadow);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: 8px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--acc), var(--acc2));
+    display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px;
+    box-shadow: 0 4px 14px rgba(225, 77, 123, 0.35);
+    letter-spacing: -0.5px;
+  }
+  .brand-txt b { font-size: 16px; letter-spacing: 0.3px; display: block; line-height: 1.1; }
+  .brand-txt span { font-size: 11px; color: var(--mut); }
+
+  .tabs { display: flex; gap: 4px; flex: 1; min-width: 300px; overflow-x: auto; }
+  .tab {
+    background: transparent; color: var(--mut); border: 1px solid transparent;
+    border-radius: 9px; padding: 7px 13px; font-weight: 600; font-size: 13px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .tab:hover { background: var(--panel2); color: var(--txt); }
+  .tab.active { background: var(--acc-soft); color: var(--acc); border-color: rgba(225,77,123,0.35); }
+  .badge {
+    font-size: 11px; padding: 1px 7px; border-radius: 99px;
+    background: var(--panel2); color: var(--mut); font-weight: 700;
+  }
+  .tab.active .badge { background: var(--acc); color: #fff; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut2); display: inline-block; }
+  .dot.run { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); animation: pulse 1.2s infinite; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .health { display: flex; gap: 5px; margin-right: 4px; }
+  .hpill {
+    font-size: 11px; padding: 2px 7px; border-radius: 6px;
+    border: 1px solid var(--line); color: var(--mut); background: var(--panel);
+  }
+  .hpill.ok { color: var(--ok); border-color: rgba(56,193,114,0.35); }
+  .hpill.bad { color: var(--err); border-color: rgba(239,83,80,0.4); }
+
+  /* ---------- Layout & Panels ---------- */
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 18px 20px 40px; }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px 18px; margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+  .panel-h {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .panel-h h2 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .panel-h .sub { margin: 0; font-size: 12px; color: var(--mut); }
+
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .split-curate { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; align-items: start; }
+  @media (max-width: 1020px) {
+    .grid2, .split-curate { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 700px) {
+    .grid3 { grid-template-columns: 1fr; }
+    .health { display: none; }
+  }
+
+  /* ---------- Form Controls & Buttons ---------- */
+  label { display: block; font-size: 12px; color: var(--mut); font-weight: 600; margin: 0 0 5px; }
+  .field { margin-bottom: 12px; }
+  input[type=text], input[type=number], input[type=search], select, textarea {
+    width: 100%; background: var(--bg); color: var(--txt);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px;
+    font: inherit; transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: none; border-color: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft);
+  }
+  textarea { resize: vertical; min-height: 92px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+
+  button {
+    font: inherit; font-weight: 600; border-radius: 8px; padding: 8px 14px;
+    border: 1px solid transparent; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: all 0.14s; white-space: nowrap;
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-pri { background: linear-gradient(135deg, var(--acc), #c73869); color: #fff; }
+  .btn-pri:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+  .btn-acc2 { background: var(--acc2); color: #fff; }
+  .btn-acc2:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn-ok { background: var(--ok); color: #052010; }
+  .btn-ok:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn-err { background: var(--err); color: #fff; }
+  .btn-err:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn-sec { background: var(--panel2); color: var(--txt); border-color: var(--line); }
+  .btn-sec:hover:not(:disabled) { border-color: var(--line2); background: var(--line); }
+  .btn-ghost { background: transparent; color: var(--mut); border-color: var(--line); }
+  .btn-ghost:hover:not(:disabled) { color: var(--txt); border-color: var(--line2); background: var(--panel2); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+  .btn-xs { padding: 3px 7px; font-size: 11.5px; border-radius: 6px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  /* ---------- Dropzone ---------- */
+  .dropzone {
+    border: 2px dashed var(--line2); border-radius: 10px;
+    padding: 22px 16px; text-align: center; background: var(--bg);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--acc); background: var(--acc-soft); }
+  .dropzone b { display: block; font-size: 14px; margin-bottom: 4px; }
+  .dropzone small { color: var(--mut); display: block; }
+
+  /* ---------- Pills & Chips ---------- */
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--line); color: var(--mut); background: var(--panel2);
+  }
+  .pill.run { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-soft); }
+  .pill.err { color: var(--err); border-color: var(--err); background: var(--err-soft); }
+
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600;
+    background: var(--acc2-soft); color: var(--acc2); border: 1px solid rgba(124,108,246,0.3);
+    margin: 1px 3px 1px 0;
+  }
+  .tag button {
+    all: unset; cursor: pointer; font-size: 13px; line-height: 1; padding: 0 2px; opacity: 0.7;
+  }
+  .tag button:hover { opacity: 1; color: var(--err); }
+  .tag-add {
+    display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 99px;
+    font-size: 11px; border: 1px dashed var(--line2); color: var(--mut);
+    background: transparent; cursor: pointer;
+  }
+  .tag-add:hover { border-color: var(--acc); color: var(--acc); }
+
+  /* ---------- Filter Bar & Table ---------- */
+  .filter-bar {
+    display: grid; grid-template-columns: 2fr 1.1fr 1.1fr 1fr 1fr auto; gap: 8px;
+    margin-bottom: 10px; align-items: end;
+  }
+  @media (max-width: 960px) { .filter-bar { grid-template-columns: 1fr 1fr; } }
+
+  .kw-bar {
+    display: grid; grid-template-columns: 1fr 1fr auto auto auto; gap: 8px;
+    padding: 10px 12px; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 9px; margin-bottom: 10px; align-items: center;
+  }
+  @media (max-width: 960px) { .kw-bar { grid-template-columns: 1fr; } }
+
+  .table-wrap {
+    max-height: 490px; overflow: auto; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--bg);
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; vertical-align: middle; }
+  th { position: sticky; top: 0; z-index: 5; background: var(--panel2); color: var(--mut); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+  tr:hover td { background: rgba(124, 108, 246, 0.05); }
+  tr.row-fail td { background: var(--err-soft); }
+  .v-title { font-weight: 600; color: var(--txt); }
+  .v-sub { font-size: 11.5px; color: var(--mut); margin-top: 2px; }
+  .v-id { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--mut); }
+  .yt-link { color: var(--mut); text-decoration: none; font-size: 12px; margin-left: 6px; }
+  .yt-link:hover { color: var(--acc); }
+
+  /* ---------- Category Sidebar ---------- */
+  .cat-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--bg); margin-bottom: 7px;
+  }
+  .cat-info { min-width: 0; flex: 1; }
+  .cat-name { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  .cat-kw { font-size: 11.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .cat-acts { display: flex; gap: 3px; flex-shrink: 0; }
+
+  /* ---------- Progress & Stepper ---------- */
+  .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 16px; }
+  .step {
+    padding: 9px 10px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--bg); font-size: 12px; font-weight: 600; color: var(--mut);
+    display: flex; align-items: center; gap: 7px;
+  }
+  .step .snum {
+    width: 20px; height: 20px; border-radius: 50%; background: var(--panel2);
+    display: grid; place-items: center; font-size: 11px; flex-shrink: 0;
+  }
+  .step.active { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+  .step.active .snum { background: var(--warn); color: #161206; }
+  .step.done { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+  .step.done .snum { background: var(--ok); color: #052010; }
+  @media (max-width: 780px) { .stepper { grid-template-columns: 1fr 1fr; } }
+
+  .bar-wrap { margin: 10px 0 14px; }
+  .bar-meta { display: flex; justify-content: space-between; font-size: 12.5px; margin-bottom: 5px; gap: 8px; flex-wrap: wrap; }
+  .bar {
+    height: 12px; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 99px; overflow: hidden;
+  }
+  .bar.sm { height: 8px; }
+  .bar > i {
+    display: block; height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--acc), var(--acc2));
+    transition: width 0.25s ease;
+    border-radius: 99px;
+  }
+  .bar.sub > i { background: linear-gradient(90deg, var(--acc2), var(--ok)); }
+
+  .stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+  .stat-card {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 9px;
+    padding: 10px 12px;
+  }
+  .stat-card small { color: var(--mut); font-size: 11.5px; display: block; }
+  .stat-card b { font-size: 19px; display: block; margin-top: 2px; }
+
+  .logbox {
+    background: #07090e; color: #b9c3d8; border: 1px solid var(--line);
+    border-radius: 9px; padding: 11px 13px;
+    font: 12px/1.55 ui-monospace, Consolas, monospace;
+    max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .log-err { color: #ff7b72; }
+  .log-warn { color: #f0a830; }
+  .log-ok { color: #56d364; }
+
+  .result-box {
+    padding: 14px 16px; border-radius: 10px; margin-top: 14px;
+    border: 1px solid var(--ok); background: var(--ok-soft);
+  }
+  .result-box.err { border-color: var(--err); background: var(--err-soft); }
+
+  /* ---------- Toast & Popover ---------- */
+  .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    background: var(--panel2); color: var(--txt); border: 1px solid var(--line2);
+    border-left: 4px solid var(--acc); border-radius: 9px; padding: 10px 14px;
+    box-shadow: var(--shadow); font-size: 13px; max-width: 360px;
+    animation: slideIn 0.2s ease;
+  }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.err { border-left-color: var(--err); }
+  .toast.warn { border-left-color: var(--warn); }
+  @keyframes slideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  .popover {
+    position: fixed; z-index: 150; background: var(--panel); border: 1px solid var(--line2);
+    border-radius: 10px; padding: 10px; box-shadow: var(--shadow); min-width: 210px;
+  }
+  .popover h4 { margin: 0 0 8px; font-size: 12px; color: var(--mut); }
+  .pop-opt {
+    display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; cursor: pointer;
+    font-size: 12.5px;
+  }
+  .pop-opt:hover { background: var(--panel2); }
+
+  .switch-grp {
+    display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px;
+  }
+  .switch-grp button {
+    border: 0; background: transparent; color: var(--mut); padding: 5px 11px; font-size: 12px; border-radius: 6px;
+  }
+  .switch-grp button.active { background: var(--acc); color: #fff; }
+  .choice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .choice-grid.cols3 { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 720px) { .choice-grid, .choice-grid.cols3 { grid-template-columns: 1fr 1fr; } }
+  .choice-card {
+    background: var(--bg); border: 1.5px solid var(--line); border-radius: 10px;
+    padding: 10px 11px; cursor: pointer; text-align: left; transition: all 0.14s;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .choice-card:hover { border-color: var(--line2); background: var(--panel2); }
+  .choice-card.active { border-color: var(--acc); background: var(--acc-soft); }
+  .choice-card b { font-size: 13.5px; color: var(--txt); display: flex; align-items: center; justify-content: space-between; }
+  .choice-card small { font-size: 11px; color: var(--mut); line-height: 1.3; font-weight: 400; white-space: normal; }
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,0.65);
+    display: grid; place-items: center; padding: 16px;
+  }
+  .modal {
+    width: 560px; max-width: 100%; max-height: 92vh; overflow-y: auto;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 14px;
+    padding: 18px 20px; box-shadow: var(--shadow);
+  }
+  .empty-state { text-align: center; padding: 36px 16px; color: var(--mut); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">L</div>
+    <div class="brand-txt">
+      <b>Lilith</b>
+      <span>YouTube → Offline ZIM Studio</span>
+    </div>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-tab="sources">1. Import &amp; Sources</button>
+    <button class="tab" data-tab="curate">2. Filter &amp; Categorize <span class="badge" id="tabCount">0</span></button>
+    <button class="tab" data-tab="build"><span class="dot" id="jobDot"></span> 3. Build &amp; Progress</button>
+    <button class="tab" data-tab="library">4. ZIM Library <span class="badge" id="libCount">0</span></button>
+  </nav>
+
+  <div class="top-actions">
+    <div class="health" id="healthPills">
+      <span class="hpill" id="hYtdlp">yt-dlp</span>
+      <span class="hpill" id="hFfmpeg">ffmpeg</span>
+      <span class="hpill" id="hLibzim">libzim</span>
+      <span class="hpill" id="hDisk" title="Free disk space in output folder">Disk</span>
+    </div>
+    <button class="btn-ghost btn-sm" id="btnOpenCookiesModal" title="Configure YouTube Cookies &amp; Update yt-dlp">🍪 Cookies / yt-dlp</button>
+    <button class="btn-ghost btn-sm" id="btnOpenProxyModal" title="Configure Proxy / Proxy Pool for YouTube downloads">🌐 Proxy</button>
+    <button class="btn-ghost btn-sm" id="btnOpenAuthModal" title="Configure Secure Login Page">🔒 Login</button>
+    <button class="btn-acc2 btn-sm" id="btnOpenAiModal" title="Configure AI Categorization provider &amp; model">✨ AI</button>
+    <button class="btn-ghost btn-sm" id="btnTheme" title="Toggle Dark / Light theme">Theme</button>
+    <button class="btn-ghost btn-sm" id="btnStopKiwix" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
+    <button class="btn-ghost btn-sm" id="btnOpenOut" title="Open output folder (or view server folder on Linux VPS)">Folder</button>
+    <button class="btn-ghost btn-sm hidden" id="btnLogout" title="Sign out of Lilith">Logout</button>
+    <button class="btn-ghost btn-sm" id="btnQuit" title="Stop server and exit Lilith">Quit</button>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <!-- ==================== TAB 1: SOURCES & IMPORT ==================== -->
+  <section class="view active" id="view-sources">
+    <div class="panel">
+      <div class="row-between">
+        <div>
+          <h2 style="margin:0 0 3px;font-size:15px">Import Mode</h2>
+          <div style="font-size:12px;color:var(--mut)">Choose whether new sources append to your current list (auto-deduplicated) or replace it.</div>
+        </div>
+        <div class="switch-grp" id="importMode">
+          <button type="button" data-mode="append" class="active">Append &amp; Dedupe</button>
+          <button type="button" data-mode="replace">Replace List</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <!-- Source A: YouTube URL -->
+      <div class="panel">
+        <div class="panel-h">
+          <h2>YouTube Channel, Playlist, or Video URL</h2>
+          <span class="pill" id="listState">Ready</span>
+        </div>
+        <div class="field">
+          <label>YouTube URL</label>
+          <input type="text" id="srcUrl" placeholder="https://www.youtube.com/@channel/shorts  or  .../playlist?list=...">
+        </div>
+        <div class="row">
+          <button class="btn-pri" id="btnFetchUrl">Fetch Videos</button>
+          <button class="btn-ghost btn-sm" id="btnClearUrl">Clear</button>
+        </div>
+        <p style="font-size:12px;color:var(--mut);margin:12px 0 0">
+          Fast flat-playlist extraction via <code>yt-dlp</code>. Supports channels, <code>/shorts</code>, <code>/videos</code>, playlists, and single video links.
+        </p>
+      </div>
+
+      <!-- Source B: File Import (JSON / CSV / TSV / TXT) -->
+      <div class="panel">
+        <div class="panel-h">
+          <h2>Import from JSON / CSV / TXT</h2>
+          <div class="row" style="gap:6px">
+            <a href="/lilith_harvester.user.js" target="_blank" style="text-decoration:none" title="Install Tampermonkey companion script to harvest YouTube links">
+              <button class="btn-acc2 btn-xs" type="button">Harvester (.user.js)</button>
+            </a>
+            <button class="btn-ghost btn-xs" id="btnSampleJson">Sample JSON</button>
+            <button class="btn-ghost btn-xs" id="btnSampleCsv">Sample CSV</button>
+          </div>
+        </div>
+        <div class="dropzone" id="dropzone">
+          <b>Drop .json, .csv, .tsv, or .txt file here</b>
+          <small>or click to browse · Supports URL arrays, CSV columns (url, title, category, duration), food100.json &amp; manifest.json</small>
+          <input type="file" id="fileInput" accept=".json,.csv,.tsv,.txt" class="hidden">
+        </div>
+      </div>
+    </div>
+
+    <!-- Source C: Paste URLs -->
+    <div class="panel">
+      <div class="panel-h">
+        <h2>Paste Multiple YouTube URLs or Video IDs</h2>
+        <span class="sub">One URL or 11-char video ID per line (watch?v=, youtu.be/, shorts/, embed/)</span>
+      </div>
+      <textarea id="pasteBox" placeholder="https://www.youtube.com/watch?v=Q3wUFiQGLSg&#10;https://youtu.be/d4FGJvdLMt8&#10;https://www.youtube.com/shorts/9KkOlcBeR7w"></textarea>
+      <div class="row-between" style="margin-top:10px">
+        <div class="row">
+          <button class="btn-acc2" id="btnImportPaste">Import Pasted URLs</button>
+          <button class="btn-ghost btn-sm" id="btnClearPaste">Clear Box</button>
+        </div>
+        <div class="row">
+          <span id="sourceSummary" style="font-size:12.5px;color:var(--mut)">No videos loaded yet</span>
+          <button class="btn-pri" id="btnGoCurate">Filter &amp; Categorize →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Source C: Local Video / Audio Folder -> Offline ZIM (Zero Internet!) -->
+    <div class="panel">
+      <div class="panel-h">
+        <h2>📂 Local Video / Audio Folder → Offline ZIM (Zero Internet)</h2>
+        <span class="pill ok">Sneakernet Ready</span>
+      </div>
+      <div class="row" style="gap:8px">
+        <input type="text" id="localFolderInput" placeholder="C:\Lectures\Physics  or  /home/user/videos (supports MP4, WebM, MKV, MP3, M4A)" style="flex:1">
+        <button class="btn-sec btn-sm" id="btnBrowseLocalFolder" type="button">📁 Browse…</button>
+        <button class="btn-pri btn-sm" id="btnScanLocalFolder" type="button">Scan Local Folder</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: FILTER & CATEGORIZE ==================== -->
+  <section class="view" id="view-curate">
+    <div class="split-curate">
+      <!-- Left: Filter + Video Table -->
+      <div>
+        <div class="panel">
+          <div class="panel-h">
+            <h2>Filter &amp; Search Videos <span class="pill" id="filterStats">0 / 0</span></h2>
+            <div class="row" style="gap:6px">
+              <button class="btn-ghost btn-xs" id="btnToggleKw">Keyword Include/Exclude</button>
+              <button class="btn-ghost btn-xs" id="btnResetFilters">Reset Filters</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <div>
+              <label>Search</label>
+              <input type="search" id="fSearch" placeholder="Title, ID, channel, category…">
+            </div>
+            <div>
+              <label>Category</label>
+              <select id="fCat"><option value="__all__">All Categories</option></select>
+            </div>
+            <div>
+              <label>Duration</label>
+              <select id="fDur">
+                <option value="all">All Durations</option>
+                <option value="shorts">Shorts (≤ 60s)</option>
+                <option value="short">Short (1–5m)</option>
+                <option value="med">Medium (5–20m)</option>
+                <option value="long">Long (&gt; 20m)</option>
+                <option value="unknown">Unknown</option>
+                <option value="custom">Custom Range…</option>
+              </select>
+            </div>
+            <div>
+              <label>Selection</label>
+              <select id="fSel">
+                <option value="all">All</option>
+                <option value="selected">Selected Only</option>
+                <option value="unselected">Unselected Only</option>
+                <option value="failed">Failed Last Run</option>
+              </select>
+            </div>
+            <div>
+              <label>Sort By</label>
+              <select id="fSort">
+                <option value="orig">Original Order</option>
+                <option value="title_asc">Title A → Z</option>
+                <option value="title_desc">Title Z → A</option>
+                <option value="dur_asc">Duration Shortest</option>
+                <option value="dur_desc">Duration Longest</option>
+                <option value="cat">Category</option>
+              </select>
+            </div>
+            <div id="customDurWrap" class="hidden" style="display:flex;gap:5px">
+              <input type="number" id="fDurMin" placeholder="Min s" style="width:74px" min="0">
+              <input type="number" id="fDurMax" placeholder="Max s" style="width:74px" min="0">
+            </div>
+          </div>
+
+          <!-- Advanced Keyword Include / Exclude Filter -->
+          <div class="kw-bar hidden" id="kwBar">
+            <input type="text" id="fIncKw" placeholder="Include keywords (comma-separated, e.g. recipe, bread, soup)">
+            <input type="text" id="fExcKw" placeholder="Exclude keywords (comma-separated, e.g. promo, q&a, kickstarter)">
+            <label style="margin:0;display:flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer">
+              <input type="checkbox" id="fRegex"> Regex
+            </label>
+            <button class="btn-sec btn-xs" id="btnSelMatch">Select Filtered</button>
+            <button class="btn-sec btn-xs" id="btnDeselMatch">Deselect Filtered</button>
+          </div>
+
+          <!-- Bulk Selection & Utility Buttons -->
+          <div class="row-between" style="margin-bottom:10px;gap:8px">
+            <div class="row" style="gap:6px">
+              <button class="btn-sec btn-xs" id="btnSelFiltered">Select Filtered</button>
+              <button class="btn-sec btn-xs" id="btnDeselFiltered">Deselect Filtered</button>
+              <button class="btn-sec btn-xs" id="btnInvertFiltered">Invert Filtered</button>
+              <button class="btn-ghost btn-xs" id="btnSelAll">All</button>
+              <button class="btn-ghost btn-xs" id="btnSelNone">None</button>
+              <button class="btn-ghost btn-xs" id="btnDedupeTitles" title="Deselect videos with near-identical titles">Dedupe Titles</button>
+              <button class="btn-ghost btn-xs" id="btnRemoveUnsel" title="Remove unselected rows from list">Remove Unselected</button>
+              <button class="btn-ghost btn-xs" id="btnClearList" style="color:var(--err)">Clear List</button>
+            </div>
+            <div class="row" style="gap:6px">
+              <button class="btn-acc2 btn-xs" id="btnFetchMeta" title="Resolve missing titles &amp; durations via yt-dlp">Fetch Missing Info</button>
+              <button class="btn-ghost btn-xs" id="btnExportJson">Export JSON</button>
+              <button class="btn-ghost btn-xs" id="btnExportCsv">Export CSV</button>
+            </div>
+          </div>
+
+          <!-- Bulk Category Assign Bar -->
+          <div class="row" style="margin-bottom:10px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+            <span style="font-size:12px;color:var(--mut);font-weight:600">Bulk Category:</span>
+            <select id="bulkCatSel" style="width:auto;min-width:170px;padding:5px 8px;font-size:12.5px">
+              <option value="">-- pick category --</option>
+            </select>
+            <button class="btn-sec btn-xs" id="btnBulkAssign">Assign to Selected</button>
+            <button class="btn-ghost btn-xs" id="btnBulkRemove">Remove from Selected</button>
+            <span style="flex:1"></span>
+            <span id="selSummary" style="font-size:12.5px;font-weight:700;color:var(--acc)">0 selected</span>
+            <button class="btn-pri btn-sm" id="btnGoBuild">Configure &amp; Build →</button>
+          </div>
+
+          <!-- Video Table -->
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:34px"><input type="checkbox" id="chkHead"></th>
+                  <th style="width:38px">#</th>
+                  <th>Title &amp; Channel</th>
+                  <th style="width:68px">Dur</th>
+                  <th style="width:230px">Categories</th>
+                  <th style="width:110px">ID</th>
+                  <th style="width:34px"></th>
+                </tr>
+              </thead>
+              <tbody id="vidRows"></tbody>
+            </table>
+            <div class="empty-state hidden" id="emptyTable">
+              No videos match your current filter. Import URLs in Tab 1 or click <b>Reset Filters</b>.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Sidebar: Category Manager & Auto-Categorize -->
+      <aside class="panel">
+        <div class="panel-h">
+          <h2>Categories &amp; Auto-Tag</h2>
+          <span class="sub">Order = ZIM chips</span>
+        </div>
+
+        <div class="field">
+          <label>New Category Name</label>
+          <input type="text" id="newCatName" placeholder="e.g. Drinks, Tutorials, Recipes">
+        </div>
+        <div class="field">
+          <label>Auto-Tag Keywords (comma-separated, optional)</label>
+          <input type="text" id="newCatKw" placeholder="e.g. beer, wine, brew, drink">
+        </div>
+        <button class="btn-acc2 btn-sm" id="btnAddCat" style="width:100%;margin-bottom:14px">+ Add Category</button>
+
+        <div id="catList"></div>
+        <div id="catEmpty" style="font-size:12px;color:var(--mut);text-align:center;padding:12px 0">
+          No categories yet. Add categories above or load a rule preset below.
+        </div>
+
+        <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+
+        <div class="field">
+          <label>Keyword Auto-Tag Mode</label>
+          <select id="autoCatMode">
+            <option value="merge">Add matching tags (keep existing)</option>
+            <option value="uncat">Only tag uncategorized videos</option>
+            <option value="overwrite">Replace all existing tags</option>
+          </select>
+        </div>
+        <button class="btn-sec btn-sm" id="btnAutoCat" style="width:100%;margin-bottom:8px">Run Keyword Auto-Tag</button>
+
+        <div class="row" style="gap:6px;margin-bottom:10px">
+          <button class="btn-pri btn-sm" id="btnAiCat" style="flex:1" title="Use configured AI to categorize videos by title, channel &amp; description">✨ AI Categorize</button>
+          <button class="btn-ghost btn-sm" id="btnAiCatCfg" title="Configure AI provider">⚙</button>
+        </div>
+
+        <div class="row" style="gap:6px">
+          <button class="btn-ghost btn-xs" id="btnSaveRules" style="flex:1">Save Rules</button>
+          <button class="btn-ghost btn-xs" id="btnLoadRules" style="flex:1">Load Rules</button>
+          <input type="file" id="rulesFileInput" accept=".json" class="hidden">
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: BUILD & PROGRESS ==================== -->
+  <section class="view" id="view-build">
+    <div class="grid2">
+      <!-- Archive Metadata -->
+      <div class="panel">
+        <div class="panel-h">
+          <h2>Archive Details &amp; ZIM Metadata</h2>
+        </div>
+        <div class="grid2" style="gap:10px">
+          <div class="field">
+            <label>ZIM Filename Slug *</label>
+            <input type="text" id="mSlug" placeholder="my_video_archive">
+          </div>
+          <div class="field">
+            <label>Display Title *</label>
+            <input type="text" id="mTitle" placeholder="My Offline Video Archive">
+          </div>
+          <div class="field">
+            <label>Creator / Channel Name</label>
+            <input type="text" id="mCreator" placeholder="Channel or Author">
+          </div>
+          <div class="field">
+            <label>Language (ISO-639-3)</label>
+            <input type="text" id="mLang" value="eng" maxlength="3" placeholder="eng / ind">
+          </div>
+          <div class="field">
+            <label>Publisher</label>
+            <input type="text" id="mPub" value="Lilith" placeholder="Lilith">
+          </div>
+          <div class="field">
+            <label>Description</label>
+            <input type="text" id="mDesc" placeholder="Short description shown in Kiwix">
+          </div>
+        </div>
+      </div>
+
+      <!-- Encoding & Subtitles -->
+      <div class="panel">
+        <div class="panel-h">
+          <h2>Video Quality &amp; Encoding Speed</h2>
+          <span class="pill" id="estSizePill">Est. 0 MB</span>
+        </div>
+
+        <label>Ready-Click Quality Preset</label>
+        <div class="choice-grid" id="qualityCards">
+          <button type="button" class="choice-card" data-q="audio">
+            <b>🎵 Audio Only</b>
+            <small>Podcast/Lecture M4A (~0.5 MB/m)</small>
+          </button>
+          <button type="button" class="choice-card" data-q="360p">
+            <b>360p</b>
+            <small>Smallest &amp; fastest (~2–3 MB/m)</small>
+          </button>
+          <button type="button" class="choice-card" data-q="480p">
+            <b>480p</b>
+            <small>Balanced mobile (~4–6 MB/m)</small>
+          </button>
+          <button type="button" class="choice-card active" data-q="720p">
+            <b>720p ★</b>
+            <small>Crisp HD default (~8–12 MB/m)</small>
+          </button>
+          <button type="button" class="choice-card" data-q="custom">
+            <b>Custom</b>
+            <small>Tune CRF, FPS, audio &amp; threads</small>
+          </button>
+        </div>
+
+        <div class="grid2" style="gap:10px">
+          <div class="field">
+            <label>Encoding Speed Mode</label>
+            <select id="encSpeedMode">
+              <option value="smart_copy" selected>⚡ Smart Remux (Fastest — Zero re-encode when H.264/AAC)</option>
+              <option value="fast_encode">🚀 Fast Re-encode (veryfast — 3–5× faster, uniform bitrate)</option>
+              <option value="compress">📦 Max Compression (medium — smallest ZIM size)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>CPU Threads (helpful on 3-core VPS)</label>
+            <select id="encThreads">
+              <option value="0" selected>Auto (all cores)</option>
+              <option value="1">1 thread (low CPU)</option>
+              <option value="2">2 threads (recommended for 3-core Xeon)</option>
+              <option value="3">3 threads</option>
+              <option value="4">4 threads</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid3 hidden" id="customEncFields" style="gap:8px">
+          <div class="field">
+            <label>CRF (18–42)</label>
+            <input type="number" id="encCrf" value="26" min="18" max="45">
+          </div>
+          <div class="field">
+            <label>Max Height (px)</label>
+            <input type="number" id="encMaxh" value="720" min="240" max="2160">
+          </div>
+          <div class="field">
+            <label>FPS</label>
+            <input type="number" id="encFps" value="30" min="15" max="60">
+          </div>
+          <div class="field">
+            <label>Audio Bitrate</label>
+            <select id="encAudio">
+              <option value="64k">64k</option>
+              <option value="96k">96k</option>
+              <option value="128k" selected>128k</option>
+              <option value="160k">160k</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>FFmpeg Preset</label>
+            <select id="encSpeed">
+              <option value="ultrafast">ultrafast</option>
+              <option value="superfast">superfast</option>
+              <option value="veryfast" selected>veryfast</option>
+              <option value="fast">fast</option>
+              <option value="medium">medium</option>
+              <option value="slow">slow</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Caption Languages</label>
+            <input type="text" id="encSubsLangs" value="en.*,id.*" placeholder="en.*,id.*">
+          </div>
+        </div>
+
+        <div class="row" style="gap:14px;margin-top:4px">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0">
+            <input type="checkbox" id="encSubsOn" checked> Bundle WebVTT captions
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0" title="Delete cached MP4s from workspace/ right after ZIM finishes (great for 30 GB SSDs)">
+            <input type="checkbox" id="encCleanWs"> Clean workspace MP4s after ZIM (SSD saver)
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- ZIM UI Template + AI Build Option -->
+    <div class="panel">
+      <div class="panel-h">
+        <h2>Offline ZIM Viewer Template &amp; AI Build Options</h2>
+        <span class="sub">All templates include Search, Category Chips, Video Metadata Details &amp; Up Next</span>
+      </div>
+      <div class="choice-grid cols3" id="templateCards">
+        <button type="button" class="choice-card active" data-tpl="youtube">
+          <b>YouTube Style <span class="badge">Default</span></b>
+          <small>Modern dark tube grid, sticky search &amp; chips, Watch page with metadata card &amp; Up Next sidebar.</small>
+        </button>
+        <button type="button" class="choice-card" data-tpl="classic">
+          <b>Old Classic</b>
+          <small>Retro 2008–2012 light-mode video archive with crisp bordered cards, classic search &amp; About box.</small>
+        </button>
+        <button type="button" class="choice-card" data-tpl="minimal">
+          <b>Minimalist Archive</b>
+          <small>Distraction-free dark editorial catalog with clean typography, search, category pills &amp; metadata.</small>
+        </button>
+      </div>
+      <div class="row-between" style="padding-top:6px;border-top:1px solid var(--line)">
+        <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+          <input type="checkbox" id="buildAiAuto">
+          <span><b>✨ Auto-categorize uncategorized videos with AI during build</b> (uses full downloaded YouTube descriptions &amp; tags)</span>
+        </label>
+        <div class="row" style="gap:8px">
+          <span class="pill" id="buildProxyPill">Direct IP</span>
+          <button class="btn-ghost btn-xs" type="button" id="btnBuildProxyCfg">Proxy Pool →</button>
+          <button class="btn-ghost btn-xs" type="button" id="btnBuildAiCfg">Configure AI →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Bar + Progress -->
+    <div class="panel">
+      <div class="row-between" style="margin-bottom:14px">
+        <div class="row">
+          <button class="btn-pri" id="btnBuild">▶ Start Build ZIM</button>
+          <button class="btn-err" id="btnCancel" disabled>■ Cancel Build</button>
+          <button class="btn-sec" id="btnRetryFailed" disabled>↻ Retry Failed</button>
+          <button class="btn-ghost" id="btnRepackage" title="Rebuild manifest, categories &amp; ZIM from already-downloaded videos in this workspace">Repackage ZIM Only</button>
+        </div>
+        <span class="pill" id="jobStatePill">Idle</span>
+      </div>
+
+      <!-- 5-Step Pipeline Stepper -->
+      <div class="stepper" id="stepper">
+        <div class="step" data-st="preparing"><span class="snum">1</span> Prepare</div>
+        <div class="step" data-st="downloading"><span class="snum">2</span> Download &amp; Encode</div>
+        <div class="step" data-st="manifest"><span class="snum">3</span> Thumbs &amp; Manifest</div>
+        <div class="step" data-st="zim"><span class="snum">4</span> Package ZIM</div>
+        <div class="step" data-st="done"><span class="snum">5</span> Complete</div>
+      </div>
+
+      <!-- Overall Progress Bar -->
+      <div class="bar-wrap">
+        <div class="bar-meta">
+          <b id="overallLabel">Overall Progress: 0%</b>
+          <span id="overallMeta" style="color:var(--mut)">0 / 0 videos · Elapsed 0:00 · ETA --</span>
+        </div>
+        <div class="bar"><i id="overallBar"></i></div>
+      </div>
+
+      <!-- Current Video Sub-Progress Bar -->
+      <div class="bar-wrap" style="margin-bottom:10px">
+        <div class="bar-meta">
+          <span id="curLabel" style="color:var(--mut)">Waiting to start…</span>
+          <span id="curDetail" style="color:var(--acc2);font-weight:600"></span>
+        </div>
+        <div class="bar sm sub"><i id="curBar"></i></div>
+      </div>
+
+      <!-- Live Counters -->
+      <div class="stats4">
+        <div class="stat-card"><small>Downloaded</small><b id="stOk" style="color:var(--ok)">0</b></div>
+        <div class="stat-card"><small>Cached / Skipped</small><b id="stSkip" style="color:var(--acc2)">0</b></div>
+        <div class="stat-card"><small>Failed</small><b id="stFail" style="color:var(--err)">0</b></div>
+        <div class="stat-card"><small>Remaining</small><b id="stRem">0</b></div>
+      </div>
+
+      <!-- Build Result Banner -->
+      <div id="resultBox" class="result-box hidden"></div>
+
+      <!-- Live Log -->
+      <div class="row-between" style="margin:14px 0 6px">
+        <b style="font-size:13px">Build Log</b>
+        <div class="row" style="gap:8px">
+          <label style="margin:0;display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-weight:500">
+            <input type="checkbox" id="logAutoScroll" checked> Auto-scroll
+          </label>
+          <button class="btn-ghost btn-xs" id="btnCopyLog">Copy Log</button>
+          <button class="btn-ghost btn-xs" id="btnClearLog">Clear Log</button>
+        </div>
+      </div>
+      <div class="logbox" id="logBox">Ready.</div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: ZIM LIBRARY & WORKSPACES ==================== -->
+  <section class="view" id="view-library">
+    <div class="panel">
+      <div class="panel-h">
+        <h2>Built Offline ZIM Archives</h2>
+        <div class="row" style="gap:8px">
+          <button class="btn-sec btn-sm" id="btnLibStopKiwix" type="button">⏹ Stop Preview</button>
+          <button class="btn-sec btn-sm" id="btnRefreshLib">↻ Refresh</button>
+          <button class="btn-ghost btn-sm" id="btnLibOpenOut">Open Output Folder</button>
+        </div>
+      </div>
+      <div id="zimListWrap"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">
+        <h2>Saved Workspaces (Cached Videos)</h2>
+        <span class="sub">Load a workspace back into the editor or repackage it into a ZIM without re-downloading</span>
+      </div>
+      <div id="wsListWrap"></div>
+    </div>
+  </section>
+
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<!-- ==================== AI CONFIGURATION MODAL ==================== -->
+<div class="modal-bg hidden" id="aiModalBg">
+  <div class="modal">
+    <div class="panel-h">
+      <h2>✨ AI Categorization Settings</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseAiModal">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--mut);margin:0 0 12px">
+      Categorize videos automatically using titles, channels, descriptions &amp; YouTube tags. Supports cloud APIs or 100% offline <b>Ollama</b>.
+    </p>
+    <div class="grid2" style="gap:10px">
+      <div class="field">
+        <label>AI Provider</label>
+        <select id="aiProvider">
+          <option value="gemini">Google Gemini (AI Studio)</option>
+          <option value="openai">OpenAI</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="groq">Groq (Fast Free Tier)</option>
+          <option value="deepseek">DeepSeek</option>
+          <option value="ollama">Ollama (Local Offline)</option>
+          <option value="custom">Custom OpenAI-Compatible</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Model Name</label>
+        <input type="text" id="aiModel" placeholder="gemini-2.5-flash">
+      </div>
+    </div>
+    <div class="field">
+      <label>API Key <span id="aiKeyHint" style="color:var(--ok);font-weight:400"></span></label>
+      <input type="password" id="aiKey" placeholder="Paste API key (leave empty for local Ollama)">
+    </div>
+    <div class="field">
+      <label>Base URL (auto-filled per provider)</label>
+      <input type="text" id="aiBaseUrl" placeholder="https://generativelanguage.googleapis.com/v1beta">
+    </div>
+    <div class="grid2" style="gap:10px">
+      <div class="field">
+        <label>Categorization Mode</label>
+        <select id="aiMode">
+          <option value="discover">Auto-discover 4–8 categories</option>
+          <option value="existing">Strictly use my existing categories</option>
+          <option value="hybrid">Hybrid (prefer existing, allow new)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Videos per AI Batch</label>
+        <input type="number" id="aiBatch" value="35" min="10" max="80">
+      </div>
+    </div>
+    <div class="field">
+      <label>Custom Instructions (optional)</label>
+      <input type="text" id="aiPrompt" placeholder="e.g. Group by topic in Indonesian, or Beginner/Intermediate/Advanced">
+    </div>
+    <div class="row-between" style="margin-top:14px">
+      <button class="btn-sec btn-sm" id="btnTestAi">Test Connection</button>
+      <div class="row" style="gap:8px">
+        <button class="btn-ghost btn-sm" id="btnCancelAiModal">Cancel</button>
+        <button class="btn-pri btn-sm" id="btnSaveAi">Save AI Settings</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== COOKIES & YT-DLP MODAL ==================== -->
+<div class="modal-bg hidden" id="cookiesModalBg">
+  <div class="modal">
+    <div class="panel-h">
+      <h2>🍪 YouTube Cookies &amp; yt-dlp Updater</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseCookiesModal">✕</button>
+    </div>
+    <p style="font-size:12.5px;color:var(--mut);margin:0 0 12px">
+      Helps prevent YouTube <i>"Sign in to confirm you're not a bot"</i> errors (especially on VPS IPs) and keeps <code>yt-dlp</code> up to date.
+    </p>
+    <div class="field">
+      <label>Cookie Source Mode</label>
+      <select id="ckMode">
+        <option value="none">None (Default — Anonymous)</option>
+        <option value="file">Netscape cookies.txt File (Recommended for VPS)</option>
+        <option value="browser">Read Cookies from Installed Local Browser</option>
+      </select>
+    </div>
+    <div class="field" id="ckFileWrap">
+      <label>Upload cookies.txt (or enter local path)</label>
+      <div class="row" style="gap:8px;margin-bottom:6px">
+        <input type="file" id="ckFileInput" accept=".txt">
+        <button class="btn-sec btn-sm" type="button" id="btnUploadCookies">Upload cookies.txt</button>
+      </div>
+      <input type="text" id="ckFilePath" placeholder="Path to cookies.txt (auto-filled after upload)">
+      <details open style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);font-size:12px;line-height:1.55">
+        <summary style="cursor:pointer;font-weight:700;color:var(--txt)">📖 How to grab <code>cookies.txt</code> from your browser (Step-by-Step)</summary>
+        <ol style="margin:8px 0 6px 18px;padding:0;color:var(--mut)">
+          <li><b>Install a local cookie exporter extension</b> (runs 100% offline in your browser):
+            <br>• <b>Chrome / Edge / Brave:</b> install <code>Get cookies.txt LOCALLY</code> from Chrome Web Store.
+            <br>• <b>Firefox:</b> install <code>cookies.txt</code> from Mozilla Add-ons.
+          </li>
+          <li><b>Prevent YouTube from rotating cookies (Important):</b> open a new <b>Incognito / Private</b> window (allow the extension in Incognito), log in to <code>youtube.com</code> (secondary account recommended), then open <code>https://www.youtube.com/robots.txt</code> in that same tab.</li>
+          <li><b>Export:</b> click the extension icon → <b>Export</b> (Netscape format <code>cookies.txt</code>), then <b>immediately close the Incognito window</b> so YouTube does not invalidate the exported session.</li>
+          <li><b>Upload here:</b> click <b>Choose File</b> above → select <code>cookies.txt</code> → click <b>Upload cookies.txt</b> → <b>Save Cookies Settings</b>.</li>
+        </ol>
+        <div style="color:var(--mut);font-size:11.5px">💡 <b>Linux / NAT VPS tip:</b> Always use <b>Netscape cookies.txt File</b> mode (not <i>Local Browser</i>, since a headless VPS has no desktop browser).</div>
+      </details>
+    </div>
+    <div class="field" id="ckBrowserWrap">
+      <label>Local Browser</label>
+      <select id="ckBrowser">
+        <option value="">-- Choose browser --</option>
+        <option value="edge">Microsoft Edge</option>
+        <option value="chrome">Google Chrome</option>
+        <option value="firefox">Mozilla Firefox</option>
+        <option value="brave">Brave</option>
+      </select>
+    </div>
+    <div style="border-top:1px solid var(--line);margin:14px 0;padding-top:12px">
+      <div class="row-between">
+        <div>
+          <b>yt-dlp Engine Update</b>
+          <div id="ytdlpVerInfo" style="font-size:12px;color:var(--mut)">Checking version…</div>
+        </div>
+        <button class="btn-acc2 btn-sm" type="button" id="btnUpdateYtdlp">↻ Update yt-dlp Now</button>
+      </div>
+    </div>
+    <div class="row-between">
+      <button class="btn-ghost btn-sm" id="btnCancelCookiesModal">Cancel</button>
+      <button class="btn-pri btn-sm" id="btnSaveCookies">Save Cookies Settings</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SERVER OUTPUT FOLDER MODAL (HEADLESS LINUX/VPS) ==================== -->
+<div class="modal-bg hidden" id="outFolderModalBg">
+  <div class="modal" style="max-width:660px">
+    <div class="panel-h">
+      <h2>📁 Server Output Folder</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseOutFolder">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--mut);margin:0 0 10px">
+      Running on headless Linux / VPS (no desktop file manager). You can copy the folder path or download files directly below.
+    </p>
+    <div class="row" style="gap:8px;margin-bottom:10px">
+      <input type="text" id="outFolderPath" readonly style="flex:1;font-family:monospace;font-size:12px">
+      <button class="btn-sec btn-sm" type="button" id="btnCopyOutPath">📋 Copy Path</button>
+    </div>
+    <div id="outFolderList" style="max-height:320px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px"></div>
+  </div>
+</div>
+
+<!-- ==================== SERVER FOLDER BROWSER MODAL (LOCAL MEDIA PICKER) ==================== -->
+<div class="modal-bg hidden" id="fsBrowseModalBg">
+  <div class="modal" style="max-width:640px">
+    <div class="panel-h">
+      <h2>📂 Browse Server Folders</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseFsBrowse">✕</button>
+    </div>
+    <div class="row" style="gap:6px;margin-bottom:8px">
+      <button class="btn-sec btn-sm" type="button" id="btnFsUp">⬆ Up</button>
+      <input type="text" id="fsCurPath" style="flex:1;font-family:monospace;font-size:12px" placeholder="/opt or /root">
+      <button class="btn-sec btn-sm" type="button" id="btnFsGo">Go</button>
+    </div>
+    <div id="fsBrowseMeta" style="font-size:12px;color:var(--mut);margin-bottom:8px"></div>
+    <div id="fsDirList" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:6px"></div>
+    <div class="row-between" style="margin-top:12px">
+      <button class="btn-ghost btn-sm" type="button" id="btnCancelFsBrowse">Cancel</button>
+      <button class="btn-pri btn-sm" type="button" id="btnSelectFsDir">✓ Use This Folder</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== PROXY & PROXY POOL MODAL ==================== -->
+<div class="modal-bg hidden" id="proxyModalBg">
+  <div class="modal">
+    <div class="panel-h">
+      <h2>🌐 Proxy &amp; Proxy Pool Settings</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseProxyModal">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--mut);margin:0 0 12px">
+      Route <code>yt-dlp</code> downloads through a single proxy or rotating proxy pool (HTTP, HTTPS, SOCKS5). Ideal for Linux VPS datacenter IPs.
+    </p>
+    <div class="row-between" style="margin-bottom:12px;padding:9px 11px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--txt)">
+        <input type="checkbox" id="pxEnabled"> <b>Enable Proxy / Proxy Pool</b>
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+        <input type="checkbox" id="pxListing" checked> Use for URL listing &amp; metadata too
+      </label>
+    </div>
+    <div class="grid2" style="gap:10px">
+      <div class="field">
+        <label>Pool Rotation Mode</label>
+        <select id="pxMode">
+          <option value="round_robin">Round Robin (rotate every video)</option>
+          <option value="random">Random (pick random healthy proxy)</option>
+          <option value="sticky_failover">Sticky + Auto-Failover (switch on error)</option>
+          <option value="single">Single Proxy (always use first)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Failover Retries per Video</label>
+        <input type="number" id="pxRetries" value="2" min="1" max="10">
+      </div>
+    </div>
+    <div class="field">
+      <div class="row-between" style="margin-bottom:5px">
+        <label style="margin:0">Proxy List (one per line)</label>
+        <button class="btn-ghost btn-xs" type="button" id="btnImportProxyFile">Import .txt/.csv</button>
+        <input type="file" id="proxyFileInput" accept=".txt,.csv" class="hidden">
+      </div>
+      <textarea id="pxPool" style="min-height:115px" placeholder="http://user:pass@1.2.3.4:8080&#10;socks5://user:pass@5.6.7.8:1080&#10;12.34.56.78:8080:user:pass&#10;98.76.54.32:3128"></textarea>
+      <div style="font-size:11px;color:var(--mut);margin-top:4px">
+        Accepts <code>http://...</code>, <code>socks5://...</code>, <code>ip:port</code>, or <code>ip:port:user:pass</code>. Passwords are masked in logs.
+      </div>
+    </div>
+    <div id="pxTestOut" class="hidden" style="max-height:130px;overflow:auto;margin-bottom:10px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font:12px/1.5 ui-monospace,Consolas,monospace"></div>
+    <div class="row-between" style="margin-top:12px">
+      <button class="btn-sec btn-sm" id="btnTestProxies">Test Proxies</button>
+      <div class="row" style="gap:8px">
+        <button class="btn-ghost btn-sm" id="btnCancelProxyModal">Cancel</button>
+        <button class="btn-pri btn-sm" id="btnSaveProxy">Save Proxy Settings</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LOGIN & SECURITY MODAL ==================== -->
+<div class="modal-bg hidden" id="authModalBg">
+  <div class="modal">
+    <div class="panel-h">
+      <h2>🔒 Secure Login Settings</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseAuthModal">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--mut);margin:0 0 12px">
+      Protect Lilith behind a password login page (PBKDF2-SHA256 + HttpOnly session cookies + brute-force rate limit). Strongly recommended when hosting on a Linux VPS.
+    </p>
+    <div style="margin-bottom:12px;padding:9px 11px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--txt)">
+        <input type="checkbox" id="auEnabled"> <b>Require Login Page to Access Lilith</b>
+      </label>
+    </div>
+    <div class="grid2" style="gap:10px">
+      <div class="field">
+        <label>Username</label>
+        <input type="text" id="auUser" value="admin" placeholder="admin">
+      </div>
+      <div class="field">
+        <label>Session Duration</label>
+        <select id="auHours">
+          <option value="24">24 hours</option>
+          <option value="168">7 days</option>
+          <option value="720">30 days</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid2" style="gap:10px">
+      <div class="field">
+        <label>New Password <span id="auPwHint" style="color:var(--ok);font-weight:400"></span></label>
+        <input type="password" id="auPass" placeholder="Enter strong password">
+      </div>
+      <div class="field">
+        <label>Confirm Password</label>
+        <input type="password" id="auPass2" placeholder="Repeat password">
+      </div>
+    </div>
+    <div class="row-between" style="margin-top:14px">
+      <button class="btn-ghost btn-sm" id="btnRevokeSessions">Revoke Other Sessions</button>
+      <div class="row" style="gap:8px">
+        <button class="btn-ghost btn-sm" id="btnCancelAuthModal">Cancel</button>
+        <button class="btn-pri btn-sm" id="btnSaveAuth">Save Security</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  // Automatic CSRF protection header for all same-origin mutating requests
+  const _origFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    const opts = Object.assign({}, init || {});
+    const m = (opts.method || 'GET').toUpperCase();
+    if (m !== 'GET' && m !== 'HEAD') {
+      const h = new Headers(opts.headers || {});
+      if (!h.has('X-ZMK-Requested-With')) h.set('X-ZMK-Requested-With', '1');
+      opts.headers = h;
+    }
+    return _origFetch(input, opts);
+  };
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  /* ================= App State ================= */
+  const STATE = {
+    importMode: 'append',
+    quality: '720p',
+    template: 'youtube',
+    videos: [],       // {id, url, title, duration, channel, desc, yt_tags, tags:[], selected:true}
+    categories: [],   // {name, keywords:[]} — order = chipOrder
+    failedIds: new Set(),
+    presets: {},
+    aiProviders: {},
+    aiConfig: {},
+    proxyConfig: {},
+    authConfig: {},
+    pollTimer: null,
+    activePopover: null,
+  };
+
+  /* ================= Helpers ================= */
+  function toast(msg, type = 'info') {
+    const t = document.createElement('div');
+    t.className = 'toast ' + type;
+    t.textContent = msg;
+    $('#toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+
+  function fmtDur(sec) {
+    if (sec === null || sec === undefined || sec === '') return '—';
+    sec = Math.max(0, Math.round(Number(sec)));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    return h > 0
+      ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`
+      : `${m}:${String(s).padStart(2,'0')}`;
+  }
+
+  function fmtBytes(b) {
+    if (!b) return '0 MB';
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+    return (b / 1048576).toFixed(1) + ' MB';
+  }
+
+  function fmtTime(sec) {
+    if (sec === null || sec === undefined || isNaN(sec)) return '--';
+    sec = Math.max(0, Math.round(sec));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return `${m}:${String(s).padStart(2,'0')}`;
+  }
+
+  function slugify(s) {
+    return (s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'archive';
+  }
+
+  function downloadFile(filename, content, mime = 'application/octet-stream') {
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 100);
+  }
+
+  function switchTab(name) {
+    $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+    $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+    if (name === 'library') refreshLibrary();
+    if (name === 'build') updateEstimate();
+  }
+
+  /* ================= Boot & Theme ================= */
+  $$('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+  const savedTheme = localStorage.getItem('lilith_theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', savedTheme);
+  $('#btnTheme').onclick = () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    const nxt = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', nxt);
+    localStorage.setItem('lilith_theme', nxt);
+  };
+
+  async function openServerFolder() {
+    try {
+      const r = await fetch('/open');
+      const d = await r.json();
+      if (d.opened_native) {
+        toast('Opened folder: ' + (d.path || ''), 'ok');
+        return;
+      }
+      $('#outFolderPath').value = d.path || '';
+      const files = d.files || [];
+      const fmtSz = b => b >= 1e9 ? (b/1e9).toFixed(2)+' GB' : b >= 1e6 ? (b/1e6).toFixed(1)+' MB' : b >= 1e3 ? (b/1e3).toFixed(1)+' KB' : b+' B';
+      $('#outFolderList').innerHTML = files.length
+        ? files.map(f => `<div class="row-between" style="padding:6px 4px;border-bottom:1px solid var(--line);font-size:12.5px">
+            <div>${f.is_dir ? '📁' : (f.is_zim ? '📦' : '📄')} <b>${esc(f.name)}</b> ${f.is_dir ? '' : `<span style="color:var(--mut)">(${fmtSz(f.size)})</span>`}</div>
+            <div>${f.is_zim ? `<a href="/api/download/${encodeURIComponent(f.name)}"><button class="btn-sec btn-xs" type="button">⬇ Download</button></a>` : ''}</div>
+          </div>`).join('')
+        : '<div style="padding:18px;text-align:center;color:var(--mut);font-size:12.5px">Output folder is empty. Build a ZIM first and it will appear here.</div>';
+      $('#outFolderModalBg').classList.remove('hidden');
+    } catch (e) {
+      toast('Failed to open folder: ' + e.message, 'err');
+    }
+  }
+  window.openServerFolder = openServerFolder;
+  $('#btnOpenOut').onclick = $('#btnLibOpenOut').onclick = openServerFolder;
+  $('#btnCloseOutFolder').onclick = () => $('#outFolderModalBg').classList.add('hidden');
+  $('#btnCopyOutPath').onclick = () => {
+    navigator.clipboard?.writeText($('#outFolderPath').value || '').then(() => toast('Path copied!', 'ok'));
+  };
+
+  async function stopServedKiwix() {
+    try {
+      const r = await fetch('/api/stop-preview', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+      const d = await r.json();
+      toast(d.message || 'Done', d.ok ? 'ok' : 'err');
+    } catch (e) {
+      toast('Stop preview error: ' + e.message, 'err');
+    }
+  }
+  window.stopServedKiwix = stopServedKiwix;
+  $('#btnStopKiwix').onclick = $('#btnLibStopKiwix').onclick = stopServedKiwix;
+
+  let _fsBrowseState = { path: '', parent: '' };
+  async function loadFsDir(p) {
+    try {
+      const r = await fetch('/api/fs/list?path=' + encodeURIComponent(p || ''));
+      const d = await r.json();
+      if (!d.ok) { toast(d.error || 'Cannot read folder', 'err'); return; }
+      _fsBrowseState = { path: d.path || '', parent: d.parent || '' };
+      $('#fsCurPath').value = d.path || '';
+      $('#fsBrowseMeta').textContent = d.is_root
+        ? 'Select a drive below'
+        : `${(d.dirs || []).length} subfolder(s) · ${d.media_count || 0} video/audio file(s) in this folder`;
+      const dirs = d.dirs || [];
+      $('#fsDirList').innerHTML = dirs.length
+        ? dirs.map(x => `<div class="row-between" style="padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12.5px" data-fspath="${esc(x.path)}">
+            <span>📁 ${esc(x.name)}</span><span style="color:var(--mut);font-size:11px">Open →</span>
+          </div>`).join('')
+        : '<div style="padding:14px;text-align:center;color:var(--mut);font-size:12px">No subfolders here.</div>';
+    } catch (e) {
+      toast('Browse error: ' + e.message, 'err');
+    }
+  }
+  $('#btnBrowseLocalFolder').onclick = () => {
+    $('#fsBrowseModalBg').classList.remove('hidden');
+    loadFsDir($('#localFolderInput').value.trim());
+  };
+  $('#btnCloseFsBrowse').onclick = $('#btnCancelFsBrowse').onclick = () => $('#fsBrowseModalBg').classList.add('hidden');
+  $('#btnFsUp').onclick = () => loadFsDir(_fsBrowseState.parent);
+  $('#btnFsGo').onclick = () => loadFsDir($('#fsCurPath').value.trim());
+  $('#fsDirList').onclick = e => {
+    const row = e.target.closest('[data-fspath]');
+    if (row) loadFsDir(row.dataset.fspath);
+  };
+  $('#btnSelectFsDir').onclick = () => {
+    if (_fsBrowseState.path) $('#localFolderInput').value = _fsBrowseState.path;
+    $('#fsBrowseModalBg').classList.add('hidden');
+  };
+  $('#btnLogout').onclick = async () => {
+    await fetch('/api/auth/logout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    location.href = '/login';
+  };
+  $('#btnQuit').onclick = async () => {
+    if (!confirm('Stop Lilith server and exit the application?')) return;
+    try { await fetch('/api/shutdown', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch (e) {}
+    document.body.innerHTML = '<div style="padding:60px;text-align:center;font-family:sans-serif"><h2>Lilith has shut down</h2><p style="color:#888">You can safely close this window now.</p></div>';
+  };
+
+  async function initInfo() {
+    try {
+      const r = await fetch('/api/info');
+      const d = await r.json();
+      STATE.presets = d.presets || {};
+      STATE.aiProviders = d.ai_providers || {};
+      const setH = (id, ok, lbl) => {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = (ok ? '✓ ' : '✗ ') + lbl;
+        el.className = 'hpill ' + (ok ? 'ok' : 'bad');
+      };
+      setH('#hYtdlp', d.tools.ytdlp, 'yt-dlp');
+      setH('#hFfmpeg', d.tools.ffmpeg, 'ffmpeg');
+      setH('#hLibzim', d.tools.libzim, 'libzim');
+      if (d.disk_free && $('#hDisk')) {
+        const gb = d.disk_free / 1073741824;
+        $('#hDisk').textContent = `Disk: ${gb.toFixed(1)} GB free`;
+        $('#hDisk').className = 'hpill ' + (gb < 3 ? 'bad' : 'ok');
+      }
+      selectQuality('720p');
+      selectTemplate('youtube');
+    } catch (e) {}
+    loadAiConfig();
+    refreshLibrary();
+    try {
+      const r = await fetch('/api/job');
+      const j = await r.json();
+      renderJob(j);
+      if (j.state === 'running') startPoll();
+    } catch (e) {}
+  }
+
+  /* ================= Sources & Import ================= */
+  $$('#importMode button').forEach(b => {
+    b.onclick = () => {
+      STATE.importMode = b.dataset.mode;
+      $$('#importMode button').forEach(x => x.classList.toggle('active', x === b));
+    };
+  });
+
+  function mergeVideos(incoming, opts = {}) {
+    const replace = STATE.importMode === 'replace' || opts.forceReplace;
+    if (replace) STATE.videos = [];
+    const byId = new Map(STATE.videos.map(v => [v.id, v]));
+    let added = 0, dupes = 0;
+
+    for (const raw of (incoming || [])) {
+      const id = raw.id;
+      if (!id) continue;
+      if (byId.has(id)) {
+        dupes++;
+        const ex = byId.get(id);
+        if (!ex.title && raw.title) ex.title = raw.title;
+        if (ex.duration == null && raw.duration != null) ex.duration = raw.duration;
+        if (!ex.channel && raw.channel) ex.channel = raw.channel;
+        for (const t of (raw.tags || [])) {
+          if (t && !ex.tags.includes(t)) ex.tags.push(t);
+        }
+      } else {
+        const item = {
+          id,
+          url: raw.url || `https://www.youtube.com/watch?v=${id}`,
+          local_path: raw.local_path || '',
+          title: (raw.title || '').trim(),
+          duration: raw.duration ?? null,
+          channel: (raw.channel || '').trim(),
+          desc: (raw.desc || '').trim(),
+          yt_tags: Array.isArray(raw.yt_tags) ? raw.yt_tags : [],
+          tags: [...new Set((raw.tags || []).filter(Boolean))],
+          selected: true,
+        };
+        STATE.videos.push(item);
+        byId.set(id, item);
+        added++;
+      }
+    }
+
+    // Ensure categories exist for any imported tags/chipOrder
+    const catNames = new Set(STATE.categories.map(c => c.name.toLowerCase()));
+    const ensureCat = name => {
+      const n = (name || '').trim();
+      if (n && !catNames.has(n.toLowerCase())) {
+        catNames.add(n.toLowerCase());
+        STATE.categories.push({ name: n, keywords: [] });
+      }
+    };
+    (opts.chipOrder || []).forEach(ensureCat);
+    STATE.videos.forEach(v => v.tags.forEach(ensureCat));
+
+    // Pre-fill metadata if empty
+    if (opts.channel && !$('#mCreator').value.trim()) $('#mCreator').value = opts.channel;
+    if (opts.title && !$('#mTitle').value.trim()) {
+      $('#mTitle').value = opts.title;
+      if (!$('#mSlug').value.trim()) $('#mSlug').value = slugify(opts.title);
+    } else if (opts.channel && !$('#mTitle').value.trim()) {
+      $('#mTitle').value = opts.channel;
+      if (!$('#mSlug').value.trim()) $('#mSlug').value = slugify(opts.channel);
+    }
+
+    renderCategories();
+    renderTable();
+    updateSummaries();
+    return { added, dupes };
+  }
+
+  $('#btnClearUrl').onclick = () => { $('#srcUrl').value = ''; };
+  $('#btnClearPaste').onclick = () => { $('#pasteBox').value = ''; };
+  $('#btnGoCurate').onclick = () => switchTab('curate');
+  $('#btnGoBuild').onclick = () => switchTab('build');
+
+  $('#btnFetchUrl').onclick = async () => {
+    const url = $('#srcUrl').value.trim();
+    if (!url) return toast('Enter a YouTube channel, playlist, or video URL', 'warn');
+    $('#btnFetchUrl').disabled = true;
+    $('#listState').textContent = 'Fetching…';
+    $('#listState').className = 'pill run';
+    try {
+      const r = await fetch('/api/list', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ url }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      const { added, dupes } = mergeVideos(d.videos, { channel: d.channel });
+      $('#listState').textContent = `${d.channel || 'Loaded'} · ${d.count} videos`;
+      $('#listState').className = 'pill ok';
+      toast(`Loaded ${added} videos` + (dupes ? ` (${dupes} duplicates skipped)` : ''), 'ok');
+    } catch (e) {
+      $('#listState').textContent = 'Error';
+      $('#listState').className = 'pill err';
+      toast('Fetch failed: ' + e.message, 'err');
+    } finally {
+      $('#btnFetchUrl').disabled = false;
+    }
+  };
+
+  async function importText(content, filename) {
+    try {
+      const r = await fetch('/api/import', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ content, filename }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      const { added, dupes } = mergeVideos(d.videos, {
+        chipOrder: d.chipOrder, channel: d.channel, title: d.title,
+      });
+      const totalDupes = dupes + (d.stats?.duplicates || 0);
+      const inv = d.stats?.invalid || 0;
+      toast(`Imported ${added} videos` + (totalDupes ? `, ${totalDupes} dupes` : '') + (inv ? `, ${inv} invalid` : ''), added ? 'ok' : 'warn');
+    } catch (e) {
+      toast('Import error: ' + e.message, 'err');
+    }
+  }
+
+  // Drag & Drop + File Picker
+  const dz = $('#dropzone');
+  const fi = $('#fileInput');
+  dz.onclick = () => fi.click();
+  dz.ondragover = e => { e.preventDefault(); dz.classList.add('drag'); };
+  dz.ondragleave = () => dz.classList.remove('drag');
+  dz.ondrop = e => {
+    e.preventDefault(); dz.classList.remove('drag');
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  };
+  fi.onchange = () => { if (fi.files[0]) handleFile(fi.files[0]); fi.value = ''; };
+
+  function handleFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => importText(reader.result, file.name);
+    reader.readAsText(file, 'utf-8');
+  }
+
+  $('#btnImportPaste').onclick = () => {
+    const txt = $('#pasteBox').value.trim();
+    if (!txt) return toast('Paste at least one YouTube URL or ID', 'warn');
+    importText(txt, 'pasted.txt');
+  };
+
+  // Sample JSON / CSV downloads
+  $('#btnSampleJson').onclick = () => {
+    const sample = {
+      title: 'My Video Archive',
+      channel: 'Example Channel',
+      chipOrder: ['Tutorials', 'Quick Tips'],
+      videos: [
+        { url: 'https://www.youtube.com/watch?v=Q3wUFiQGLSg', title: 'Sample Video 1', category: 'Tutorials', duration: 55 },
+        { id: 'd4FGJvdLMt8', title: 'Sample Video 2', tags: ['Quick Tips'], duration: 42 },
+      ],
+    };
+    downloadFile('lilith_sample.json', JSON.stringify(sample, null, 2), 'application/json');
+  };
+  $('#btnSampleCsv').onclick = () => {
+    const csv = 'url,title,category,duration\nhttps://www.youtube.com/watch?v=Q3wUFiQGLSg,"Sample Video 1","Tutorials",55\nhttps://youtu.be/d4FGJvdLMt8,"Sample Video 2","Quick Tips|Tutorials",42\n';
+    downloadFile('lilith_sample.csv', csv, 'text/csv');
+  };
+
+  /* ================= Filtering & Sorting ================= */
+  $('#btnToggleKw').onclick = () => $('#kwBar').classList.toggle('hidden');
+  $('#fDur').onchange = () => {
+    $('#customDurWrap').classList.toggle('hidden', $('#fDur').value !== 'custom');
+    renderTable();
+  };
+  ['#fSearch', '#fIncKw', '#fExcKw', '#fDurMin', '#fDurMax'].forEach(id => {
+    $(id).addEventListener('input', renderTable);
+  });
+  ['#fCat', '#fSel', '#fSort', '#fRegex'].forEach(id => {
+    $(id).addEventListener('change', renderTable);
+  });
+
+  $('#btnResetFilters').onclick = () => {
+    $('#fSearch').value = '';
+    $('#fCat').value = '__all__';
+    $('#fDur').value = 'all';
+    $('#fSel').value = 'all';
+    $('#fSort').value = 'orig';
+    $('#fIncKw').value = '';
+    $('#fExcKw').value = '';
+    $('#fRegex').checked = false;
+    $('#fDurMin').value = '';
+    $('#fDurMax').value = '';
+    $('#customDurWrap').classList.add('hidden');
+    renderTable();
+  };
+
+  function matchKwList(hay, raw, isRegex) {
+    const parts = raw.split(',').map(s => s.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    return parts.some(p => {
+      if (isRegex) {
+        try { return new RegExp(p, 'i').test(hay); } catch (e) { return false; }
+      }
+      return hay.includes(p.toLowerCase());
+    });
+  }
+
+  function getFilteredVideos() {
+    const q = $('#fSearch').value.trim().toLowerCase();
+    const cat = $('#fCat').value;
+    const dur = $('#fDur').value;
+    const sel = $('#fSel').value;
+    const sort = $('#fSort').value;
+    const incKw = $('#fIncKw').value.trim();
+    const excKw = $('#fExcKw').value.trim();
+    const isRe = $('#fRegex').checked;
+    const dMin = $('#fDurMin').value !== '' ? Number($('#fDurMin').value) : null;
+    const dMax = $('#fDurMax').value !== '' ? Number($('#fDurMax').value) : null;
+
+    let list = STATE.videos.filter(v => {
+      if (sel === 'selected' && !v.selected) return false;
+      if (sel === 'unselected' && v.selected) return false;
+      if (sel === 'failed' && !STATE.failedIds.has(v.id)) return false;
+
+      if (cat === '__uncat__' && v.tags.length > 0) return false;
+      if (cat !== '__all__' && cat !== '__uncat__' && !v.tags.includes(cat)) return false;
+
+      const d = v.duration;
+      if (dur === 'shorts' && (d == null || d > 60)) return false;
+      if (dur === 'short' && (d == null || d <= 60 || d > 300)) return false;
+      if (dur === 'med' && (d == null || d <= 300 || d > 1200)) return false;
+      if (dur === 'long' && (d == null || d <= 1200)) return false;
+      if (dur === 'unknown' && d != null) return false;
+      if (dur === 'custom') {
+        if (dMin !== null && (d == null || d < dMin)) return false;
+        if (dMax !== null && (d == null || d > dMax)) return false;
+      }
+
+      const hay = (v.title + ' ' + v.id + ' ' + v.channel + ' ' + v.tags.join(' ')).toLowerCase();
+      if (q && !q.split(/\s+/).every(tok => hay.includes(tok))) return false;
+      if (incKw && !matchKwList(hay, incKw, isRe)) return false;
+      if (excKw && matchKwList(hay, excKw, isRe)) return false;
+      return true;
+    });
+
+    if (sort === 'title_asc') list = [...list].sort((a,b) => (a.title||a.id).localeCompare(b.title||b.id));
+    else if (sort === 'title_desc') list = [...list].sort((a,b) => (b.title||b.id).localeCompare(a.title||a.id));
+    else if (sort === 'dur_asc') list = [...list].sort((a,b) => (a.duration ?? 9e9) - (b.duration ?? 9e9));
+    else if (sort === 'dur_desc') list = [...list].sort((a,b) => (b.duration ?? -1) - (a.duration ?? -1));
+    else if (sort === 'cat') list = [...list].sort((a,b) => (a.tags[0] || 'zzz').localeCompare(b.tags[0] || 'zzz'));
+    return list;
+  }
+
+  /* ================= Render Video Table ================= */
+  function renderTable() {
+    closePopover();
+    const list = getFilteredVideos();
+    const tb = $('#vidRows');
+    tb.innerHTML = '';
+
+    $('#filterStats').textContent = `${list.length} / ${STATE.videos.length}`;
+    $('#emptyTable').classList.toggle('hidden', list.length > 0);
+
+    const frag = document.createDocumentFragment();
+    list.forEach((v, idx) => {
+      const tr = document.createElement('tr');
+      if (STATE.failedIds.has(v.id)) tr.className = 'row-fail';
+
+      const tagsHtml = v.tags.map(t =>
+        `<span class="tag">${esc(t)}<button type="button" data-rmtag="${esc(t)}" data-vid="${esc(v.id)}" title="Remove">×</button></span>`
+      ).join('') + `<button type="button" class="tag-add" data-addtag="${esc(v.id)}">+ tag</button>`;
+
+      tr.innerHTML = `
+        <td><input type="checkbox" class="vck" data-vid="${esc(v.id)}" ${v.selected ? 'checked' : ''}></td>
+        <td style="color:var(--mut);font-size:12px">${idx + 1}</td>
+        <td>
+          <div class="v-title">${esc(v.title || '(untitled — click Fetch Missing Info)')}
+            <a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open on YouTube">↗</a>
+          </div>
+          ${v.channel ? `<div class="v-sub">${esc(v.channel)}</div>` : ''}
+        </td>
+        <td style="color:var(--mut);font-size:12px;white-space:nowrap">${fmtDur(v.duration)}</td>
+        <td>${tagsHtml}</td>
+        <td class="v-id">${esc(v.id)}</td>
+        <td><button type="button" class="btn-ghost btn-xs" data-delvid="${esc(v.id)}" title="Remove row" style="padding:2px 6px">✕</button></td>
+      `;
+      frag.appendChild(tr);
+    });
+    tb.appendChild(frag);
+
+    const allVisSel = list.length > 0 && list.every(v => v.selected);
+    $('#chkHead').checked = allVisSel;
+    updateSummaries();
+  }
+
+  function updateSummaries() {
+    const total = STATE.videos.length;
+    const sel = STATE.videos.filter(v => v.selected).length;
+    const uncat = STATE.videos.filter(v => v.selected && v.tags.length === 0).length;
+    $('#tabCount').textContent = total;
+    $('#selSummary').textContent = `${sel} selected`;
+    $('#sourceSummary').textContent = total
+      ? `${total} videos loaded · ${sel} selected · ${uncat} uncategorized`
+      : 'No videos loaded yet';
+    updateEstimate();
+  }
+
+  // Delegated table events
+  $('#vidRows').addEventListener('change', e => {
+    if (e.target.classList.contains('vck')) {
+      const v = STATE.videos.find(x => x.id === e.target.dataset.vid);
+      if (v) { v.selected = e.target.checked; updateSummaries(); }
+    }
+  });
+  $('#vidRows').addEventListener('click', e => {
+    const rmBtn = e.target.closest('[data-rmtag]');
+    if (rmBtn) {
+      const v = STATE.videos.find(x => x.id === rmBtn.dataset.vid);
+      if (v) {
+        v.tags = v.tags.filter(t => t !== rmBtn.dataset.rmtag);
+        renderTable(); renderCategories();
+      }
+      return;
+    }
+    const addBtn = e.target.closest('[data-addtag]');
+    if (addBtn) {
+      e.stopPropagation();
+      openTagPopover(addBtn, addBtn.dataset.addtag);
+      return;
+    }
+    const delBtn = e.target.closest('[data-delvid]');
+    if (delBtn) {
+      STATE.videos = STATE.videos.filter(x => x.id !== delBtn.dataset.delvid);
+      renderTable(); renderCategories();
+    }
+  });
+
+  $('#chkHead').onchange = () => {
+    const on = $('#chkHead').checked;
+    getFilteredVideos().forEach(v => v.selected = on);
+    renderTable();
+  };
+
+  // Selection & list buttons
+  const setFiltered = fn => { getFilteredVideos().forEach(fn); renderTable(); };
+  $('#btnSelFiltered').onclick = $('#btnSelMatch').onclick = () => setFiltered(v => v.selected = true);
+  $('#btnDeselFiltered').onclick = $('#btnDeselMatch').onclick = () => setFiltered(v => v.selected = false);
+  $('#btnInvertFiltered').onclick = () => setFiltered(v => v.selected = !v.selected);
+  $('#btnSelAll').onclick = () => { STATE.videos.forEach(v => v.selected = true); renderTable(); };
+  $('#btnSelNone').onclick = () => { STATE.videos.forEach(v => v.selected = false); renderTable(); };
+
+  $('#btnDedupeTitles').onclick = () => {
+    const seen = new Set();
+    let count = 0;
+    for (const v of STATE.videos) {
+      if (!v.selected || !v.title) continue;
+      const key = v.title.toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (key && seen.has(key)) { v.selected = false; count++; }
+      else if (key) seen.add(key);
+    }
+    renderTable();
+    toast(count ? `Deselected ${count} duplicate-title videos` : 'No duplicate titles found', 'ok');
+  };
+
+  $('#btnRemoveUnsel').onclick = () => {
+    const before = STATE.videos.length;
+    STATE.videos = STATE.videos.filter(v => v.selected);
+    const removed = before - STATE.videos.length;
+    renderTable(); renderCategories();
+    toast(`Removed ${removed} unselected videos`, 'info');
+  };
+
+  $('#btnClearList').onclick = () => {
+    if (!STATE.videos.length) return;
+    if (!confirm(`Clear all ${STATE.videos.length} videos from the current list?`)) return;
+    STATE.videos = [];
+    STATE.failedIds.clear();
+    renderTable(); renderCategories();
+    toast('Video list cleared', 'info');
+  };
+
+  // Fetch missing metadata for imported URLs
+  $('#btnFetchMeta').onclick = async () => {
+    const missing = STATE.videos.filter(v => !v.title || v.duration == null).map(v => v.id);
+    if (!missing.length) return toast('All videos already have titles & durations!', 'ok');
+    $('#btnFetchMeta').disabled = true;
+    $('#btnFetchMeta').textContent = `Fetching (${missing.length})…`;
+    try {
+      const r = await fetch('/api/fetch-meta', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ ids: missing }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      let updated = 0;
+      for (const v of STATE.videos) {
+        const info = d.resolved?.[v.id];
+        if (info) {
+          if (!v.title && info.title) v.title = info.title;
+          if (v.duration == null && info.duration != null) v.duration = info.duration;
+          if (!v.channel && info.channel) v.channel = info.channel;
+          if (!v.desc && info.desc) v.desc = info.desc;
+          if ((!v.yt_tags || !v.yt_tags.length) && info.yt_tags) v.yt_tags = info.yt_tags;
+          updated++;
+        }
+      }
+      renderTable();
+      toast(`Resolved metadata for ${updated} video(s)` + (d.failed?.length ? ` (${d.failed.length} failed)` : ''), 'ok');
+    } catch (e) {
+      toast('Metadata fetch error: ' + e.message, 'err');
+    } finally {
+      $('#btnFetchMeta').disabled = false;
+      $('#btnFetchMeta').textContent = 'Fetch Missing Info';
+    }
+  };
+
+  // Export JSON / CSV
+  $('#btnExportJson').onclick = () => {
+    const sel = STATE.videos.filter(v => v.selected);
+    const out = {
+      title: $('#mTitle').value.trim(),
+      channel: $('#mCreator').value.trim(),
+      chipOrder: STATE.categories.map(c => c.name),
+      videos: sel.map(({id, url, title, duration, channel, tags}) => ({id, url, title, duration, channel, tags})),
+    };
+    downloadFile((slugify($('#mSlug').value || $('#mTitle').value || 'lilith_list')) + '.json', JSON.stringify(out, null, 2), 'application/json');
+    toast(`Exported ${sel.length} selected videos to JSON`, 'ok');
+  };
+  $('#btnExportCsv').onclick = () => {
+    const sel = STATE.videos.filter(v => v.selected);
+    const csvEsc = s => '"' + String(s ?? '').replace(/"/g, '""') + '"';
+    const rows = ['url,id,title,duration,channel,categories'];
+    sel.forEach(v => rows.push([v.url, v.id, v.title, v.duration ?? '', v.channel, v.tags.join('|')].map(csvEsc).join(',')));
+    downloadFile((slugify($('#mSlug').value || $('#mTitle').value || 'lilith_list')) + '.csv', rows.join('\n'), 'text/csv');
+    toast(`Exported ${sel.length} selected videos to CSV`, 'ok');
+  };
+
+  /* ================= Category Manager & Auto-Categorize ================= */
+  function closePopover() {
+    if (STATE.activePopover) { STATE.activePopover.remove(); STATE.activePopover = null; }
+  }
+  document.addEventListener('click', closePopover);
+
+  function openTagPopover(anchor, vid) {
+    closePopover();
+    const v = STATE.videos.find(x => x.id === vid);
+    if (!v) return;
+    const pop = document.createElement('div');
+    pop.className = 'popover';
+    pop.onclick = e => e.stopPropagation();
+
+    let html = `<h4>Assign Categories</h4>`;
+    if (!STATE.categories.length) {
+      html += `<div style="font-size:12px;color:var(--mut);margin-bottom:8px">Add a category below or in the sidebar:</div>`;
+    } else {
+      STATE.categories.forEach(c => {
+        const has = v.tags.includes(c.name);
+        html += `<label class="pop-opt"><input type="checkbox" data-pcat="${esc(c.name)}" ${has ? 'checked' : ''}> ${esc(c.name)}</label>`;
+      });
+    }
+    html += `<div style="display:flex;gap:5px;margin-top:8px">
+      <input type="text" id="popNewCat" placeholder="Quick new tag…" style="padding:5px 7px;font-size:12px">
+      <button type="button" class="btn-pri btn-xs" id="popAddBtn">Add</button>
+    </div>`;
+    pop.innerHTML = html;
+    document.body.appendChild(pop);
+
+    const rect = anchor.getBoundingClientRect();
+    pop.style.top = Math.min(window.innerHeight - 240, rect.bottom + 4) + 'px';
+    pop.style.left = Math.min(window.innerWidth - 230, rect.left) + 'px';
+    STATE.activePopover = pop;
+
+    pop.querySelectorAll('[data-pcat]').forEach(ck => {
+      ck.onchange = () => {
+        const name = ck.dataset.pcat;
+        if (ck.checked && !v.tags.includes(name)) v.tags.push(name);
+        else if (!ck.checked) v.tags = v.tags.filter(t => t !== name);
+        renderTable(); renderCategories();
+      };
+    });
+    const quickAdd = () => {
+      const nm = pop.querySelector('#popNewCat').value.trim();
+      if (!nm) return;
+      if (!STATE.categories.some(c => c.name.toLowerCase() === nm.toLowerCase())) {
+        STATE.categories.push({ name: nm, keywords: [] });
+      }
+      if (!v.tags.includes(nm)) v.tags.push(nm);
+      closePopover(); renderCategories(); renderTable();
+    };
+    pop.querySelector('#popAddBtn').onclick = quickAdd;
+    pop.querySelector('#popNewCat').onkeydown = e => { if (e.key === 'Enter') quickAdd(); };
+  }
+
+  function renderCategories() {
+    const wrap = $('#catList');
+    wrap.innerHTML = '';
+    $('#catEmpty').classList.toggle('hidden', STATE.categories.length > 0);
+
+    // Refresh Category Filter & Bulk dropdowns
+    const curFilter = $('#fCat').value;
+    const curBulk = $('#bulkCatSel').value;
+    $('#fCat').innerHTML = '<option value="__all__">All Categories</option><option value="__uncat__">Uncategorized</option>' +
+      STATE.categories.map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+    $('#fCat').value = curFilter || '__all__';
+
+    $('#bulkCatSel').innerHTML = '<option value="">-- pick category --</option>' +
+      STATE.categories.map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+    if ([...$('#bulkCatSel').options].some(o => o.value === curBulk)) $('#bulkCatSel').value = curBulk;
+
+    STATE.categories.forEach((c, idx) => {
+      const cnt = STATE.videos.filter(v => v.tags.includes(c.name)).length;
+      const div = document.createElement('div');
+      div.className = 'cat-item';
+      div.innerHTML = `
+        <div class="cat-info">
+          <div class="cat-name">${esc(c.name)} <span class="badge">${cnt}</span></div>
+          <div class="cat-kw" title="${esc(c.keywords.join(', '))}">${c.keywords.length ? 'kw: ' + esc(c.keywords.join(', ')) : 'no auto-tag keywords'}</div>
+        </div>
+        <div class="cat-acts">
+          <button type="button" class="btn-ghost btn-xs" data-up="${idx}" ${idx===0?'disabled':''} title="Move up">▲</button>
+          <button type="button" class="btn-ghost btn-xs" data-dn="${idx}" ${idx===STATE.categories.length-1?'disabled':''} title="Move down">▼</button>
+          <button type="button" class="btn-ghost btn-xs" data-edit="${idx}" title="Edit keywords">✎</button>
+          <button type="button" class="btn-ghost btn-xs" data-del="${idx}" title="Delete" style="color:var(--err)">✕</button>
+        </div>
+      `;
+      wrap.appendChild(div);
+    });
+  }
+
+  $('#btnAddCat').onclick = () => {
+    const name = $('#newCatName').value.trim();
+    if (!name) return toast('Enter a category name', 'warn');
+    const kws = $('#newCatKw').value.split(',').map(s => s.trim()).filter(Boolean);
+    const existing = STATE.categories.find(c => c.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      existing.keywords = [...new Set([...existing.keywords, ...kws])];
+      toast(`Updated keywords for "${existing.name}"`, 'ok');
+    } else {
+      STATE.categories.push({ name, keywords: kws });
+      toast(`Added category "${name}"`, 'ok');
+    }
+    $('#newCatName').value = '';
+    $('#newCatKw').value = '';
+    renderCategories();
+  };
+
+  $('#catList').addEventListener('click', e => {
+    const up = e.target.closest('[data-up]');
+    if (up) {
+      const i = Number(up.dataset.up);
+      if (i > 0) { [STATE.categories[i-1], STATE.categories[i]] = [STATE.categories[i], STATE.categories[i-1]]; renderCategories(); }
+      return;
+    }
+    const dn = e.target.closest('[data-dn]');
+    if (dn) {
+      const i = Number(dn.dataset.dn);
+      if (i < STATE.categories.length - 1) { [STATE.categories[i+1], STATE.categories[i]] = [STATE.categories[i], STATE.categories[i+1]]; renderCategories(); }
+      return;
+    }
+    const ed = e.target.closest('[data-edit]');
+    if (ed) {
+      const c = STATE.categories[Number(ed.dataset.edit)];
+      const newName = prompt('Category name:', c.name);
+      if (newName === null) return;
+      const cleanName = newName.trim();
+      if (cleanName && cleanName !== c.name) {
+        STATE.videos.forEach(v => { v.tags = v.tags.map(t => t === c.name ? cleanName : t); });
+        c.name = cleanName;
+      }
+      const newKw = prompt('Auto-tag keywords (comma-separated):', c.keywords.join(', '));
+      if (newKw !== null) c.keywords = newKw.split(',').map(s => s.trim()).filter(Boolean);
+      renderCategories(); renderTable();
+      return;
+    }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      const i = Number(del.dataset.del);
+      const name = STATE.categories[i].name;
+      if (!confirm(`Delete category "${name}"?`)) return;
+      STATE.categories.splice(i, 1);
+      STATE.videos.forEach(v => { v.tags = v.tags.filter(t => t !== name); });
+      renderCategories(); renderTable();
+    }
+  });
+
+  $('#btnBulkAssign').onclick = () => {
+    const cat = $('#bulkCatSel').value;
+    if (!cat) return toast('Pick a category first', 'warn');
+    let n = 0;
+    STATE.videos.forEach(v => {
+      if (v.selected && !v.tags.includes(cat)) { v.tags.push(cat); n++; }
+    });
+    renderTable(); renderCategories();
+    toast(`Assigned "${cat}" to ${n} selected video(s)`, 'ok');
+  };
+  $('#btnBulkRemove').onclick = () => {
+    const cat = $('#bulkCatSel').value;
+    if (!cat) return toast('Pick a category first', 'warn');
+    let n = 0;
+    STATE.videos.forEach(v => {
+      if (v.selected && v.tags.includes(cat)) { v.tags = v.tags.filter(t => t !== cat); n++; }
+    });
+    renderTable(); renderCategories();
+    toast(`Removed "${cat}" from ${n} selected video(s)`, 'info');
+  };
+
+  $('#btnAutoCat').onclick = () => {
+    const rules = STATE.categories.filter(c => c.keywords.length > 0);
+    if (!rules.length) return toast('Add keywords to at least one category first', 'warn');
+    const mode = $('#autoCatMode').value;
+    const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const compiled = rules.map(c => ({
+      name: c.name,
+      res: c.keywords.map(k => new RegExp('\\b' + escRe(k.toLowerCase()) + '\\b', 'i')),
+    }));
+
+    let touched = 0;
+    STATE.videos.forEach(v => {
+      if (mode === 'uncat' && v.tags.length > 0) return;
+      const hay = (v.title + ' ' + v.channel).toLowerCase().replace(/[’‘]/g, "'");
+      const matched = compiled.filter(r => r.res.some(re => re.test(hay))).map(r => r.name);
+      if (mode === 'overwrite') {
+        v.tags = matched;
+        if (matched.length) touched++;
+      } else {
+        let added = false;
+        matched.forEach(m => { if (!v.tags.includes(m)) { v.tags.push(m); added = true; } });
+        if (added) touched++;
+      }
+    });
+    renderTable(); renderCategories();
+    toast(`Auto-categorized ${touched} video(s)`, 'ok');
+  };
+
+  $('#btnSaveRules').onclick = () => {
+    downloadFile('lilith_category_rules.json', JSON.stringify({ categories: STATE.categories }, null, 2), 'application/json');
+    toast('Saved category rules JSON', 'ok');
+  };
+  $('#btnLoadRules').onclick = () => $('#rulesFileInput').click();
+  $('#rulesFileInput').onchange = () => {
+    const f = $('#rulesFileInput').files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const d = JSON.parse(rd.result);
+        const list = Array.isArray(d) ? d : (d.categories || []);
+        STATE.categories = list.map(c => ({
+          name: String(c.name || '').trim(),
+          keywords: Array.isArray(c.keywords) ? c.keywords.map(String) : [],
+        })).filter(c => c.name);
+        renderCategories();
+        toast(`Loaded ${STATE.categories.length} category rule(s)`, 'ok');
+      } catch (e) { toast('Invalid rules JSON', 'err'); }
+    };
+    rd.readAsText(f, 'utf-8');
+    $('#rulesFileInput').value = '';
+  };
+
+  /* ================= AI, Proxy Pool & Login Security Configuration ================= */
+  async function loadAiConfig() {
+    try {
+      const r = await fetch('/api/config');
+      if (r.status === 401) { location.href = '/login'; return; }
+      const d = await r.json();
+      STATE.aiConfig = d.ai || {};
+      STATE.proxyConfig = d.proxy || {};
+      STATE.authConfig = d.auth || {};
+      if (d.providers) STATE.aiProviders = d.providers;
+      syncAiModalUI();
+      syncProxyUI();
+      syncAuthUI();
+    } catch (e) {}
+  }
+
+  function syncProxyUI() {
+    const p = STATE.proxyConfig || {};
+    const cnt = (p.pool || []).length;
+    const on = Boolean(p.enabled && cnt > 0);
+    $('#pxEnabled').checked = !!p.enabled;
+    $('#pxListing').checked = p.apply_to_listing !== false;
+    $('#pxMode').value = p.mode || 'round_robin';
+    $('#pxRetries').value = p.retries_per_video || 2;
+    $('#pxPool').value = (p.pool || []).join('\n');
+    const hdrBtn = $('#btnOpenProxyModal');
+    hdrBtn.textContent = on ? `🌐 Proxy (${cnt})` : '🌐 Proxy';
+    hdrBtn.style.borderColor = on ? 'var(--ok)' : '';
+    hdrBtn.style.color = on ? 'var(--ok)' : '';
+    const bp = $('#buildProxyPill');
+    if (bp) {
+      bp.textContent = on ? `Proxy: ${p.mode || 'pool'} (${cnt})` : 'Direct IP';
+      bp.className = 'pill ' + (on ? 'ok' : '');
+    }
+  }
+
+  function syncAuthUI() {
+    const a = STATE.authConfig || {};
+    const on = Boolean(a.enabled && a.has_password);
+    $('#auEnabled').checked = !!a.enabled;
+    $('#auUser').value = a.username || 'admin';
+    $('#auHours').value = String(a.session_hours || 24);
+    $('#auPass').value = '';
+    $('#auPass2').value = '';
+    $('#auPwHint').textContent = a.has_password ? '(password set — leave blank to keep)' : '(required to enable)';
+    const hdrBtn = $('#btnOpenAuthModal');
+    hdrBtn.textContent = on ? '🔒 Login ON' : '🔓 Login';
+    hdrBtn.style.borderColor = on ? 'var(--ok)' : '';
+    hdrBtn.style.color = on ? 'var(--ok)' : '';
+    $('#btnLogout').classList.toggle('hidden', !on);
+  }
+
+  // Proxy modal events
+  const openProxyModal = () => { syncProxyUI(); $('#pxTestOut').classList.add('hidden'); $('#proxyModalBg').classList.remove('hidden'); };
+  const closeProxyModal = () => $('#proxyModalBg').classList.add('hidden');
+  $('#btnOpenProxyModal').onclick = $('#btnBuildProxyCfg').onclick = openProxyModal;
+  $('#btnCloseProxyModal').onclick = $('#btnCancelProxyModal').onclick = closeProxyModal;
+  $('#proxyModalBg').onclick = e => { if (e.target === $('#proxyModalBg')) closeProxyModal(); };
+  $('#btnImportProxyFile').onclick = () => $('#proxyFileInput').click();
+  $('#proxyFileInput').onchange = () => {
+    const f = $('#proxyFileInput').files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      const cur = $('#pxPool').value.trim();
+      $('#pxPool').value = (cur ? cur + '\n' : '') + rd.result.trim();
+      toast('Loaded proxy list file — click Save Proxy Settings', 'ok');
+    };
+    rd.readAsText(f, 'utf-8');
+    $('#proxyFileInput').value = '';
+  };
+  $('#btnTestProxies').onclick = async () => {
+    const poolTxt = $('#pxPool').value.trim();
+    if (!poolTxt) return toast('Enter at least one proxy to test', 'warn');
+    $('#btnTestProxies').disabled = true;
+    $('#btnTestProxies').textContent = 'Testing…';
+    const out = $('#pxTestOut');
+    out.classList.remove('hidden');
+    out.textContent = 'Testing TCP reachability & latency…';
+    try {
+      const r = await fetch('/api/proxy/test', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ pool: poolTxt }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      out.innerHTML = (d.results || []).map(x =>
+        x.ok
+          ? `<div style="color:var(--ok)">✓ ${esc(x.proxy)} — ${x.ms} ms</div>`
+          : `<div style="color:var(--err)">✗ ${esc(x.proxy)} — ${esc(x.error)}</div>`
+      ).join('') || 'No valid proxy entries found.';
+      toast(`Proxy test: ${d.ok}/${d.total} reachable`, d.ok > 0 ? 'ok' : 'warn');
+    } catch (e) { out.textContent = 'Error: ' + e.message; }
+    finally { $('#btnTestProxies').disabled = false; $('#btnTestProxies').textContent = 'Test Proxies'; }
+  };
+  $('#btnSaveProxy').onclick = async () => {
+    try {
+      const r = await fetch('/api/config', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          proxy: {
+            enabled: $('#pxEnabled').checked,
+            apply_to_listing: $('#pxListing').checked,
+            mode: $('#pxMode').value,
+            retries_per_video: Number($('#pxRetries').value || 2),
+            pool: $('#pxPool').value,
+          },
+        }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      STATE.proxyConfig = d.proxy || {};
+      syncProxyUI();
+      closeProxyModal();
+      toast(`Saved proxy config (${(STATE.proxyConfig.pool || []).length} proxies)`, 'ok');
+    } catch (e) { toast('Save failed: ' + e.message, 'err'); }
+  };
+
+  // Auth / Security modal events
+  const openAuthModal = () => { syncAuthUI(); $('#authModalBg').classList.remove('hidden'); };
+  const closeAuthModal = () => $('#authModalBg').classList.add('hidden');
+  $('#btnOpenAuthModal').onclick = openAuthModal;
+  $('#btnCloseAuthModal').onclick = $('#btnCancelAuthModal').onclick = closeAuthModal;
+  $('#authModalBg').onclick = e => { if (e.target === $('#authModalBg')) closeAuthModal(); };
+  $('#btnRevokeSessions').onclick = async () => {
+    const r = await fetch('/api/auth/revoke-all', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (d.ok) toast('Revoked all other active sessions', 'ok');
+  };
+  $('#btnSaveAuth').onclick = async () => {
+    const p1 = $('#auPass').value, p2 = $('#auPass2').value;
+    if (p1 && p1 !== p2) return toast('Passwords do not match!', 'err');
+    if (p1 && p1.length < 6) return toast('Use a password of at least 6 characters', 'warn');
+    const authPayload = {
+      enabled: $('#auEnabled').checked,
+      username: $('#auUser').value.trim() || 'admin',
+      session_hours: Number($('#auHours').value || 24),
+    };
+    if (p1) authPayload.password = p1;
+    try {
+      const r = await fetch('/api/config', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ auth: authPayload }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      STATE.authConfig = d.auth || {};
+      syncAuthUI();
+      closeAuthModal();
+      toast(STATE.authConfig.enabled ? '🔒 Secure login enabled!' : 'Login protection disabled', 'ok');
+    } catch (e) { toast('Security save failed: ' + e.message, 'err'); }
+  };
+
+  function syncAiModalUI() {
+    const a = STATE.aiConfig || {};
+    $('#aiProvider').value = a.provider || 'gemini';
+    const pdef = STATE.aiProviders[a.provider || 'gemini'] || {};
+    $('#aiModel').value = a.model || pdef.model || '';
+    $('#aiBaseUrl').value = a.base_url || pdef.base_url || '';
+    $('#aiKey').value = a.has_api_key ? '__KEEP__' : '';
+    $('#aiKeyHint').textContent = a.has_api_key ? '(saved key stored — leave as-is to keep)' : '';
+    $('#aiMode').value = a.mode || 'discover';
+    $('#aiBatch').value = a.batch_size || 35;
+    $('#aiPrompt').value = a.custom_prompt || '';
+  }
+
+  function readAiForm() {
+    return {
+      provider: $('#aiProvider').value,
+      model: $('#aiModel').value.trim(),
+      api_key: $('#aiKey').value.trim(),
+      base_url: $('#aiBaseUrl').value.trim(),
+      mode: $('#aiMode').value,
+      batch_size: Number($('#aiBatch').value || 35),
+      custom_prompt: $('#aiPrompt').value.trim(),
+    };
+  }
+
+  function openAiModal() { syncAiModalUI(); $('#aiModalBg').classList.remove('hidden'); }
+  function closeAiModal() { $('#aiModalBg').classList.add('hidden'); }
+  $('#btnOpenAiModal').onclick = $('#btnAiCatCfg').onclick = $('#btnBuildAiCfg').onclick = openAiModal;
+  $('#btnCloseAiModal').onclick = $('#btnCancelAiModal').onclick = closeAiModal;
+  $('#aiModalBg').onclick = e => { if (e.target === $('#aiModalBg')) closeAiModal(); };
+
+  $('#aiProvider').onchange = () => {
+    const p = STATE.aiProviders[$('#aiProvider').value];
+    if (p) {
+      $('#aiBaseUrl').value = p.base_url || '';
+      $('#aiModel').value = p.model || '';
+    }
+  };
+
+  $('#btnSaveAi').onclick = async () => {
+    try {
+      const r = await fetch('/api/config', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ ai: readAiForm() }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      STATE.aiConfig = d.ai || {};
+      syncAiModalUI();
+      closeAiModal();
+      toast('AI settings saved!', 'ok');
+    } catch (e) { toast('Save failed: ' + e.message, 'err'); }
+  };
+
+  $('#btnTestAi').onclick = async () => {
+    $('#btnTestAi').disabled = true;
+    $('#btnTestAi').textContent = 'Testing…';
+    try {
+      const r = await fetch('/api/ai/test', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ ai: readAiForm() }),
+      });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Connection failed');
+      toast(`✓ Connected to ${d.provider} (${d.model})`, 'ok');
+    } catch (e) { toast('AI test failed: ' + e.message, 'err'); }
+    finally { $('#btnTestAi').disabled = false; $('#btnTestAi').textContent = 'Test Connection'; }
+  };
+
+  $('#btnAiCat').onclick = async () => {
+    const mode = $('#autoCatMode').value;
+    const targets = STATE.videos.filter(v => v.selected && (mode !== 'uncat' || v.tags.length === 0));
+    if (!targets.length) return toast('No matching selected videos to categorize', 'warn');
+    $('#btnAiCat').disabled = true;
+    $('#btnAiCat').textContent = `✨ Categorizing (${targets.length})…`;
+    try {
+      const r = await fetch('/api/ai/categorize', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          videos: targets.map(v => ({ id: v.id, title: v.title, channel: v.channel, desc: v.desc, yt_tags: v.yt_tags })),
+          existing_categories: STATE.categories.map(c => c.name),
+        }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      // Merge newly discovered categories
+      const catSet = new Set(STATE.categories.map(c => c.name.toLowerCase()));
+      (d.categories || []).forEach(name => {
+        if (name && !catSet.has(name.toLowerCase())) {
+          catSet.add(name.toLowerCase());
+          STATE.categories.push({ name, keywords: [] });
+        }
+      });
+      const assign = d.assignments || {};
+      let updated = 0;
+      STATE.videos.forEach(v => {
+        const tags = assign[v.id];
+        if (!tags || !tags.length) return;
+        if (mode === 'overwrite') v.tags = [...tags];
+        else tags.forEach(t => { if (!v.tags.includes(t)) v.tags.push(t); });
+        updated++;
+      });
+      renderCategories(); renderTable();
+      toast(`✨ AI categorized ${updated} video(s) into ${STATE.categories.length} categories!`, 'ok');
+    } catch (e) {
+      toast('AI Categorize error: ' + e.message, 'err');
+      if (String(e.message).toLowerCase().includes('api key')) openAiModal();
+    } finally {
+      $('#btnAiCat').disabled = false;
+      $('#btnAiCat').textContent = '✨ AI Categorize';
+    }
+  };
+
+  /* ================= Quality Cards, Template Cards & Size Estimate ================= */
+  function selectQuality(q) {
+    STATE.quality = q;
+    $$('#qualityCards .choice-card').forEach(b => b.classList.toggle('active', b.dataset.q === q));
+    $('#customEncFields').classList.toggle('hidden', q !== 'custom');
+    const p = STATE.presets[q];
+    if (p) {
+      $('#encCrf').value = p.crf;
+      $('#encMaxh').value = p.maxh;
+      $('#encFps').value = p.fps;
+      $('#encAudio').value = p.audio;
+      $('#encSpeed').value = p.preset;
+    }
+    updateEstimate();
+  }
+  $$('#qualityCards .choice-card').forEach(b => b.onclick = () => selectQuality(b.dataset.q));
+
+  function selectTemplate(tpl) {
+    STATE.template = tpl || 'youtube';
+    $$('#templateCards .choice-card').forEach(b => b.classList.toggle('active', b.dataset.tpl === STATE.template));
+  }
+  $$('#templateCards .choice-card').forEach(b => b.onclick = () => selectTemplate(b.dataset.tpl));
+
+  $('#encSpeedMode').onchange = () => {
+    const sm = $('#encSpeedMode').value;
+    if (sm === 'compress') $('#encSpeed').value = 'medium';
+    else $('#encSpeed').value = 'veryfast';
+  };
+  ['#encCrf', '#encMaxh', '#encAudio'].forEach(id => $(id).addEventListener('change', updateEstimate));
+
+  function updateEstimate() {
+    const sel = STATE.videos.filter(v => v.selected);
+    const totalSec = sel.reduce((s, v) => s + (v.duration || 55), 0);
+    const isAudio = STATE.quality === 'audio';
+    const maxh = isAudio ? 0 : Number($('#encMaxh').value || 720);
+    const kbps = isAudio ? 72 : (maxh <= 360 ? 380 : maxh <= 480 ? 750 : maxh <= 720 ? 1450 : 2600);
+    const estBytes = (totalSec * kbps * 1000) / 8;
+    $('#estSizePill').textContent = `${sel.length} item(s) · ${isAudio ? 'Audio M4A' : maxh + 'p'} · Est. ~${fmtBytes(estBytes)}`;
+  }
+
+  /* ================= Build, Cancel, Retry, Repackage ================= */
+  function collectBuildPayload(videoList) {
+    const title = $('#mTitle').value.trim() || 'Offline Archive';
+    const slug = slugify($('#mSlug').value.trim() || title);
+    $('#mSlug').value = slug;
+    const isAudio = STATE.quality === 'audio';
+    return {
+      name: slug,
+      title,
+      channel: $('#mCreator').value.trim(),
+      template: STATE.template,
+      chipOrder: STATE.categories.map(c => c.name),
+      videos: videoList.map(v => ({
+        id: v.id, url: v.url || '', local_path: v.local_path || '',
+        title: v.title, duration: v.duration, channel: v.channel, desc: v.desc, tags: v.tags,
+      })),
+      encoding: {
+        preset: STATE.quality,
+        audio_only: isAudio,
+        speed_mode: $('#encSpeedMode').value,
+        threads: Number($('#encThreads').value || 0),
+        crf: $('#encCrf').value,
+        maxh: isAudio ? 0 : Number($('#encMaxh').value || 720),
+        fps: Number($('#encFps').value || 30),
+        audio: $('#encAudio').value,
+        ff_preset: $('#encSpeed').value,
+        subs_enabled: isAudio ? false : $('#encSubsOn').checked,
+        subs_langs: $('#encSubsLangs').value.trim(),
+        clean_workspace: $('#encCleanWs').checked,
+      },
+      ai: {
+        enabled: $('#buildAiAuto').checked,
+        overwrite: false,
+      },
+      metadata: {
+        language: $('#mLang').value.trim() || 'eng',
+        creator: $('#mCreator').value.trim(),
+        publisher: $('#mPub').value.trim() || 'Lilith',
+        description: $('#mDesc').value.trim(),
+      },
+    };
+  }
+
+  async function startBuild(videoList) {
+    if (!videoList.length) return toast('Select at least one video first', 'warn');
+    const payload = collectBuildPayload(videoList);
+    $('#resultBox').classList.add('hidden');
+    const r = await fetch('/api/build', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    if (d.error) return toast(d.error, 'err');
+    toast('Build started!', 'ok');
+    startPoll();
+  }
+
+  $('#btnBuild').onclick = () => startBuild(STATE.videos.filter(v => v.selected));
+  $('#btnRetryFailed').onclick = () => {
+    const list = STATE.videos.filter(v => STATE.failedIds.has(v.id));
+    if (!list.length) return toast('No failed videos to retry', 'info');
+    startBuild(list);
+  };
+  $('#btnCancel').onclick = async () => {
+    $('#btnCancel').disabled = true;
+    await fetch('/api/cancel', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    toast('Cancelling build…', 'warn');
+  };
+  $('#btnRepackage').onclick = async () => {
+    const slug = slugify($('#mSlug').value.trim() || $('#mTitle').value.trim());
+    if (!slug) return toast('Enter the ZIM Filename Slug of an existing workspace', 'warn');
+    const sel = STATE.videos.filter(v => v.selected);
+    const payload = collectBuildPayload(sel);
+    payload.slug = slug;
+    if (!sel.length) payload.videos = null; // use workspace's existing plan/videos
+    $('#resultBox').classList.add('hidden');
+    const r = await fetch('/api/repackage', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const d = await r.json();
+    if (d.error) return toast(d.error, 'err');
+    toast(`Repackaging workspace "${slug}"…`, 'ok');
+    startPoll();
+  };
+
+  $('#btnCopyLog').onclick = () => {
+    navigator.clipboard.writeText($('#logBox').textContent || '');
+    toast('Log copied to clipboard', 'ok');
+  };
+  $('#btnClearLog').onclick = async () => {
+    await fetch('/api/job/clear-log', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    $('#logBox').textContent = 'Log cleared.';
+  };
+
+  function startPoll() {
+    if (STATE.pollTimer) clearInterval(STATE.pollTimer);
+    tickJob();
+    STATE.pollTimer = setInterval(tickJob, 650);
+  }
+
+  async function tickJob() {
+    try {
+      const r = await fetch('/api/job');
+      const j = await r.json();
+      renderJob(j);
+      if (j.state !== 'running') {
+        clearInterval(STATE.pollTimer);
+        STATE.pollTimer = null;
+        if (j.state === 'done') refreshLibrary();
+      }
+    } catch (e) {}
+  }
+
+  function renderJob(j) {
+    const running = j.state === 'running';
+    $('#btnBuild').disabled = running;
+    $('#btnRepackage').disabled = running;
+    $('#btnCancel').disabled = !running;
+
+    STATE.failedIds = new Set(j.failed_ids || []);
+    $('#btnRetryFailed').disabled = running || STATE.failedIds.size === 0;
+
+    // Header dot & pill
+    $('#jobDot').className = 'dot ' + (running ? 'run' : j.state === 'done' ? 'ok' : j.state === 'error' ? 'err' : '');
+    const stText = running ? `Running · ${j.phase}` : j.state.toUpperCase();
+    $('#jobStatePill').textContent = stText;
+    $('#jobStatePill').className = 'pill ' + (running ? 'run' : j.state === 'done' ? 'ok' : (j.state === 'error' || j.state === 'cancelled') ? 'err' : '');
+
+    // Stepper
+    const order = ['preparing', 'downloading', 'manifest', 'zim', 'done'];
+    const curIdx = j.state === 'done' ? 4 : order.indexOf(j.phase);
+    $$('#stepper .step').forEach(el => {
+      const idx = order.indexOf(el.dataset.st);
+      el.classList.remove('active', 'done');
+      if (j.state === 'done' || (curIdx > idx && idx >= 0)) el.classList.add('done');
+      else if (running && idx === curIdx) el.classList.add('active');
+    });
+
+    // Overall progress
+    const pct = Math.min(100, Math.max(0, Number(j.overall_pct || 0)));
+    $('#overallBar').style.width = pct + '%';
+    $('#overallLabel').textContent = `Overall Progress: ${pct.toFixed(0)}%`;
+    $('#overallMeta').textContent = `${j.done} / ${j.total} videos · Elapsed ${fmtTime(j.elapsed)} · ETA ${fmtTime(j.eta_sec)}`;
+
+    // Current video sub-progress
+    const cur = j.current || {};
+    const cpct = Math.min(100, Math.max(0, Number(cur.pct || 0)));
+    $('#curBar').style.width = cpct + '%';
+    $('#curLabel').textContent = cur.title
+      ? `[${(cur.stage || 'working').toUpperCase()}] ${cur.title}`
+      : (running ? 'Working…' : 'Idle');
+    $('#curDetail').textContent = cur.detail || '';
+
+    // Stats
+    $('#stOk').textContent = j.ok || 0;
+    $('#stSkip').textContent = j.skipped || 0;
+    $('#stFail').textContent = j.failed || 0;
+    $('#stRem').textContent = Math.max(0, (j.total || 0) - (j.done || 0));
+
+    // Color-coded log
+    const box = $('#logBox');
+    if (j.log && j.log.length) {
+      box.innerHTML = j.log.map(line => {
+        const cls = line.includes('[ERR]') || line.includes('FAIL ') ? 'log-err'
+          : line.includes('[WARN]') ? 'log-warn'
+          : line.includes('[OK]') || line.includes('✓ ') ? 'log-ok' : '';
+        return cls ? `<span class="${cls}">${esc(line)}</span>` : esc(line);
+      }).join('\n');
+      if ($('#logAutoScroll').checked) box.scrollTop = box.scrollHeight;
+    }
+
+    // Result banner
+    const rb = $('#resultBox');
+    if (j.state === 'done' && j.result) {
+      rb.className = 'result-box';
+      rb.innerHTML = `
+        <div class="row-between">
+          <div>
+            <b style="color:var(--ok);font-size:14.5px">✓ ZIM Ready: ${esc(j.result.filename)}</b>
+            <div style="font-size:12.5px;color:var(--mut);margin-top:3px">
+              ${fmtBytes(j.result.size)} · ${j.result.videos} videos · ${j.result.categories || 0} categories · ${j.result.items} ZIM items
+            </div>
+          </div>
+          <div class="row">
+            <a href="/preview/${encodeURIComponent(j.result.filename)}/" target="_blank" style="text-decoration:none">
+              <button class="btn-ok btn-sm" type="button">▶ Preview in Browser</button>
+            </a>
+            <button class="btn-ghost btn-sm" type="button" onclick="stopServedKiwix()">⏹ Stop Preview</button>
+            <a href="/api/download/${encodeURIComponent(j.result.filename)}" style="text-decoration:none">
+              <button class="btn-sec btn-sm" type="button">⬇ Download .zim</button>
+            </a>
+            <button class="btn-ghost btn-sm" type="button" onclick="openServerFolder()">Open Folder</button>
+          </div>
+        </div>`;
+    } else if (j.state === 'error' || j.state === 'cancelled') {
+      rb.className = 'result-box err';
+      rb.innerHTML = `<b style="color:var(--err)">✗ ${esc(j.error || j.state)}</b>`;
+    } else {
+      rb.classList.add('hidden');
+    }
+  }
+
+  /* ================= Library & Workspaces ================= */
+  $('#btnRefreshLib').onclick = refreshLibrary;
+
+  async function refreshLibrary() {
+    try {
+      const [zr, wr] = await Promise.all([fetch('/api/zims'), fetch('/api/workspaces')]);
+      const zd = await zr.json();
+      const wd = await wr.json();
+      const zims = zd.zims || [];
+      const wss = wd.workspaces || [];
+      $('#libCount').textContent = zims.length;
+
+      const zw = $('#zimListWrap');
+      if (!zims.length) {
+        zw.innerHTML = '<div class="empty-state">No ZIM archives built yet. Build one in Tab 3 and it will appear here.</div>';
+      } else {
+        zw.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>Archive</th><th>Size</th><th>Modified</th><th style="text-align:right">Actions</th></tr></thead>
+          <tbody>${zims.map(z => `
+            <tr>
+              <td><b>${esc(z.filename)}</b><div class="v-sub">${esc(z.path)}</div></td>
+              <td>${fmtBytes(z.size)}</td>
+              <td style="color:var(--mut)">${new Date(z.mtime * 1000).toLocaleString()}</td>
+              <td style="text-align:right;white-space:nowrap">
+                <a href="/preview/${encodeURIComponent(z.filename)}/" target="_blank" style="text-decoration:none"><button class="btn-ok btn-xs" type="button">▶ Preview</button></a>
+                <a href="/api/download/${encodeURIComponent(z.filename)}" style="text-decoration:none"><button class="btn-sec btn-xs" type="button">⬇ Download</button></a>
+                <button class="btn-ghost btn-xs" type="button" data-copypath="${esc(z.path)}">Copy Path</button>
+                <button class="btn-ghost btn-xs" type="button" data-delzim="${esc(z.filename)}" style="color:var(--err)">Delete</button>
+              </td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+
+      const ww = $('#wsListWrap');
+      if (!wss.length) {
+        ww.innerHTML = '<div class="empty-state">No cached workspaces yet.</div>';
+      } else {
+        ww.innerHTML = `<div class="table-wrap"><table>
+          <thead><tr><th>Workspace</th><th>Videos Cached</th><th>Disk Usage</th><th>Categories</th><th style="text-align:right">Actions</th></tr></thead>
+          <tbody>${wss.map(w => `
+            <tr>
+              <td><b>${esc(w.title)}</b><div class="v-sub">slug: ${esc(w.slug)}</div></td>
+              <td>${w.video_count}</td>
+              <td>${fmtBytes(w.size)}</td>
+              <td>${(w.chipOrder || []).map(c => `<span class="tag">${esc(c)}</span>`).join('') || '<span style="color:var(--mut)">—</span>'}</td>
+              <td style="text-align:right;white-space:nowrap">
+                <button class="btn-acc2 btn-xs" type="button" data-loadws="${esc(w.slug)}">Load into Editor</button>
+                <button class="btn-sec btn-xs" type="button" data-repackws="${esc(w.slug)}">Repackage ZIM</button>
+              </td>
+            </tr>`).join('')}
+          </tbody></table></div>`;
+      }
+    } catch (e) {}
+  }
+
+  $('#zimListWrap').addEventListener('click', async e => {
+    const cp = e.target.closest('[data-copypath]');
+    if (cp) { navigator.clipboard.writeText(cp.dataset.copypath); toast('Path copied', 'ok'); return; }
+    const del = e.target.closest('[data-delzim]');
+    if (del) {
+      const fn = del.dataset.delzim;
+      if (!confirm(`Delete ${fn}?`)) return;
+      const r = await fetch('/api/zims/' + encodeURIComponent(fn), { method: 'DELETE' });
+      const d = await r.json();
+      if (d.error) toast(d.error, 'err');
+      else { toast(`Deleted ${fn}`, 'info'); refreshLibrary(); }
+    }
+  });
+
+  $('#wsListWrap').addEventListener('click', async e => {
+    const lw = e.target.closest('[data-loadws]');
+    if (lw) {
+      const r = await fetch('/api/workspaces/' + encodeURIComponent(lw.dataset.loadws));
+      const d = await r.json();
+      if (d.error) return toast(d.error, 'err');
+      $('#mSlug').value = d.slug;
+      $('#mTitle').value = d.title || d.slug;
+      $('#mCreator').value = d.channel || d.metadata?.creator || '';
+      if (d.metadata?.language) $('#mLang').value = d.metadata.language;
+      if (d.metadata?.publisher) $('#mPub').value = d.metadata.publisher;
+      if (d.metadata?.description) $('#mDesc').value = d.metadata.description;
+      if (d.template) selectTemplate(d.template);
+      STATE.categories = (d.chipOrder || []).map(name => ({ name, keywords: [] }));
+      mergeVideos(d.videos, { forceReplace: true, chipOrder: d.chipOrder });
+      toast(`Loaded workspace "${d.slug}" (${d.videos.length} videos)`, 'ok');
+      switchTab('curate');
+      return;
+    }
+    const rp = e.target.closest('[data-repackws]');
+    if (rp) {
+      const slug = rp.dataset.repackws;
+      const r = await fetch('/api/repackage', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ slug }),
+      });
+      const d = await r.json();
+      if (d.error) return toast(d.error, 'err');
+      toast(`Repackaging "${slug}"…`, 'ok');
+      switchTab('build');
+      startPoll();
+    }
+  });
+
+  // Cookies / yt-dlp Modal & Local Folder Scan
+  const closeCookiesModal = () => $('#cookiesModalBg').classList.add('hidden');
+  $('#btnCloseCookiesModal').onclick = $('#btnCancelCookiesModal').onclick = closeCookiesModal;
+  $('#cookiesModalBg').onclick = e => { if (e.target === $('#cookiesModalBg')) closeCookiesModal(); };
+  $('#btnOpenCookiesModal').onclick = async () => {
+    $('#cookiesModalBg').classList.remove('hidden');
+    try {
+      const [cr, ir] = await Promise.all([fetch('/api/config'), fetch('/api/info')]);
+      const cd = await cr.json();
+      const id = await ir.json();
+      const ck = cd.cookies || {};
+      $('#ckMode').value = ck.mode || 'none';
+      $('#ckFilePath').value = ck.file_path || '';
+      $('#ckBrowser').value = ck.browser || '';
+      $('#ytdlpVerInfo').textContent = 'Installed version: ' + (id.tools?.ytdlp_version || (id.tools?.ytdlp ? 'detected' : 'missing'));
+    } catch (_) {}
+  };
+  $('#btnUploadCookies').onclick = async () => {
+    const f = $('#ckFileInput').files[0];
+    if (!f) return toast('Choose a cookies.txt file first', 'warn');
+    const txt = await f.text();
+    const r = await fetch('/api/cookies/upload', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ content: txt }),
+    });
+    const d = await r.json();
+    if (!d.ok) return toast(d.error || 'Upload failed', 'err');
+    $('#ckMode').value = 'file';
+    $('#ckFilePath').value = d.cookies?.file_path || '';
+    toast('🍪 cookies.txt uploaded & enabled!', 'ok');
+  };
+  $('#btnSaveCookies').onclick = async () => {
+    const r = await fetch('/api/config', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ cookies: { mode: $('#ckMode').value, file_path: $('#ckFilePath').value.trim(), browser: $('#ckBrowser').value } }),
+    });
+    const d = await r.json();
+    if (d.error) return toast(d.error, 'err');
+    toast('Cookies settings saved', 'ok');
+    closeCookiesModal();
+  };
+  $('#btnUpdateYtdlp').onclick = async () => {
+    $('#btnUpdateYtdlp').disabled = true;
+    $('#ytdlpVerInfo').textContent = 'Updating yt-dlp…';
+    try {
+      const r = await fetch('/api/ytdlp/update', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+      const d = await r.json();
+      $('#ytdlpVerInfo').textContent = d.ok ? ('Updated! Version: ' + (d.version || 'latest')) : ('Error: ' + (d.error || d.output || 'failed'));
+      toast(d.ok ? 'yt-dlp updated!' : ('Update issue: ' + (d.error || d.output)), d.ok ? 'ok' : 'warn');
+    } catch (e) {
+      toast('Update failed: ' + e.message, 'err');
+    } finally {
+      $('#btnUpdateYtdlp').disabled = false;
+    }
+  };
+  $('#btnScanLocalFolder').onclick = async () => {
+    const fp = $('#localFolderInput').value.trim();
+    if (!fp) return toast('Enter a local folder path first', 'warn');
+    $('#btnScanLocalFolder').disabled = true;
+    try {
+      const r = await fetch('/api/scan-local', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ folder_path: fp }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      const { added } = mergeVideos(d.videos, { channel: d.channel, chipOrder: d.chipOrder });
+      toast(`Imported ${added} local media file(s)!`, added ? 'ok' : 'warn');
+      if (added) switchTab('curate');
+    } catch (e) {
+      toast('Scan error: ' + e.message, 'err');
+    } finally {
+      $('#btnScanLocalFolder').disabled = false;
+    }
+  };
+
+  // Init
+  renderCategories();
+  renderTable();
+  initInfo();
+})();
+</script>
+</body>
+</html>

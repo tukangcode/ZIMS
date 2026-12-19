@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Offline video archive — browse and watch without internet.">
+<title>Offline Archive</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#/" aria-label="Home">
+    <span class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 2 9v13h7v-7h6v7h7V9z"/></svg>
+    </span>
+    <span class="brand-t">
+      <b id="brand">Offline Archive</b>
+      <i id="brandsub"></i>
+    </span>
+  </a>
+
+  <form class="searchwrap" id="searchform" role="search" autocomplete="off">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.6-3.6"></path>
+    </svg>
+    <input id="q" type="search" placeholder="Search videos by title…"
+           aria-label="Search videos" spellcheck="false">
+    <button class="go" type="submit" aria-label="Search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+           stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.6-3.6"></path>
+      </svg>
+      <span>Search</span>
+    </button>
+  </form>
+
+  <span class="hits" id="hits"></span>
+</header>
+
+<nav class="chips" id="chips" aria-label="Filter by category"></nav>
+
+<main>
+  <section id="browse">
+    <div class="grid" id="grid"></div>
+    <p class="empty" id="empty" hidden></p>
+  </section>
+
+  <section id="watch" hidden>
+    <button class="back" id="back" type="button">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 18l-6-6 6-6"></path>
+      </svg>
+      Back to archive
+    </button>
+
+    <div class="watch-layout">
+      <div class="player">
+        <video id="vid" controls playsinline preload="metadata"
+               controlslist="nodownload" disablepictureinpicture></video>
+      </div>
+      <aside class="winfo">
+        <h1 id="wtitle"></h1>
+        <div class="wmeta" id="wmeta"></div>
+        <div class="wtags" id="wtags"></div>
+        <p class="wdesc" id="wdesc" hidden></p>
+        <h2 class="sec">Up next</h2>
+        <div class="upnext" id="related"></div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>Offline video archive &mdash; no internet needed</span>
+  <span id="foot"></span>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Minimalist Video Archive</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="mn-top">
+  <a class="mn-brand" href="#/">
+    <b id="brand">Offline Archive</b>
+    <span id="brandsub"></span>
+  </a>
+
+  <form class="mn-search" id="searchform" role="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search archive…" aria-label="Search">
+    <button type="submit">Go</button>
+  </form>
+
+  <span class="mn-hits" id="hits"></span>
+</header>
+
+<nav class="mn-chips" id="chips" aria-label="Categories"></nav>
+
+<main class="mn-main">
+  <section id="browse">
+    <div class="mn-grid" id="grid"></div>
+    <p class="mn-empty" id="empty" hidden></p>
+  </section>
+
+  <section id="watch" hidden>
+    <button class="mn-back" id="back" type="button">← Index</button>
+    <div class="mn-watch">
+      <div class="mn-stage">
+        <video id="vid" controls playsinline preload="metadata"></video>
+      </div>
+      <div class="mn-details">
+        <h1 id="wtitle"></h1>
+        <div class="mn-stats" id="wstats"></div>
+        <div class="mn-wtags" id="wtags"></div>
+        <p class="mn-desc" id="wdesc"></p>
+      </div>
+      <div class="mn-more">
+        <h2>More in archive</h2>
+        <div class="mn-related" id="related"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="mn-foot">
+  <span>Minimalist Offline Archive</span>
+  <span id="foot"></span>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

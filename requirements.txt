@@ -1,0 +1,7 @@
+libzim>=4.0,<5
+lxml>=5,<7
+Pillow>=10
+cryptography>=43
+psutil>=7,<8
+pypdf>=5
+yt-dlp

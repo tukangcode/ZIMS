@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna Web Archive</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="badge">WEB ARCHIVE</span>
+    <div><b id="brand">Mirrored Website</b><small id="brandsub"></small></div>
+  </div>
+  <input id="q" type="search" placeholder="Search archived URLs &amp; page titles…">
+  <span class="hits" id="hits"></span>
+</header>
+<main class="wrap">
+  <div id="list" class="list"></div>
+  <p id="empty" class="empty" hidden>No archived pages match your search.</p>
+</main>
+<footer class="foot"><span>Offline Web Archive · Built with Luna</span><span id="footMeta"></span></footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

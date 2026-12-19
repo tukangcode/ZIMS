@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZIM Maker Kit 2.1 — Offline Archive &amp; Sneakernet Hub</title>
+<style>
+  :root{--bg:#090c14;--bg2:#101524;--panel:#151c2e;--panel2:#1d263d;--line:#283452;--line2:#3c4d75;
+        --txt:#eef4ff;--mut:#8fa2c4;--acc:#7c6cf6;--acc2:#38bdf8;--ok:#38c172;--warn:#f59e0b;--err:#ef4444;--r:13px}
+  [data-theme="light"]{--bg:#f4f6fb;--bg2:#fff;--panel:#fff;--panel2:#eef2f9;--line:#d8e1ef;--line2:#bac8e0;--txt:#111827;--mut:#58657d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+  .top{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 22px;background:var(--bg2);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--acc),var(--acc2));display:grid;place-items:center;font-weight:900;font-size:18px;color:#06121f}
+  .brand b{display:block;font-size:16px;line-height:1.1} .brand span{font-size:11.5px;color:var(--mut)}
+  .tabs{display:flex;gap:5px;flex-wrap:wrap}
+  .tab{background:transparent;color:var(--mut);border:1px solid transparent;border-radius:9px;padding:7px 13px;font-weight:600;cursor:pointer}
+  .tab:hover{background:var(--panel2);color:var(--txt)}
+  .tab.active{background:rgba(124,108,246,.18);color:#c3bcff;border-color:rgba(124,108,246,.45)}
+  .wrap{max-width:1240px;margin:0 auto;padding:20px 20px 60px}
+  .view{display:none} .view.active{display:block}
+  .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px} @media(max-width:920px){.g3{grid-template-columns:1fr}}
+  .g2{display:grid;grid-template-columns:1.1fr .9fr;gap:16px} @media(max-width:920px){.g2{grid-template-columns:1fr}}
+  .card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:16px}
+  .card{margin-bottom:0;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .rb{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--mut)}
+  .pill.ok{color:var(--ok);border-color:rgba(56,193,114,.5)} .pill.warn{color:var(--warn);border-color:rgba(245,158,11,.5)} .pill.err{color:var(--err);border-color:rgba(239,68,68,.5)}
+  button{font:600 12.5px inherit;border-radius:8px;padding:8px 13px;border:1px solid transparent;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .pri{background:linear-gradient(135deg,var(--acc),#5d4ce6);color:#fff}
+  .sky{background:linear-gradient(135deg,var(--acc2),#0284c7);color:#fff}
+  .okbtn{background:var(--ok);color:#042010}
+  .errbtn{background:var(--err);color:#fff}
+  .sec{background:var(--panel2);color:var(--txt);border-color:var(--line)}
+  .ghost{background:transparent;color:var(--mut);border-color:var(--line)} .ghost:hover{color:var(--txt)}
+  .sm{padding:5px 10px;font-size:12px}
+  input[type=text],input[type=number],select{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;outline:none}
+  label{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:0 0 5px}
+  .f{margin-bottom:12px}
+  table{width:100%;border-collapse:collapse} th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:12.5px}
+  th{color:var(--mut);font-size:11px;text-transform:uppercase}
+  .twrap{max-height:310px;overflow:auto;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+  .bar{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:8px 0}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .25s}
+  .log{background:#05080f;color:#a8b8d4;border:1px solid var(--line);border-radius:9px;padding:10px;font:12px/1.5 ui-monospace,Consolas,monospace;max-height:180px;overflow:auto;white-space:pre-wrap}
+  .toasts{position:fixed;right:16px;bottom:16px;z-index:300;display:flex;flex-direction:column;gap:8px}
+  .toast{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-left:4px solid var(--acc);border-radius:9px;padding:9px 13px;font-size:13px}
+
+  :root{--bg:#16152a;--bg2:#1c1b32;--panel:#211f37;--panel2:#2b2943;--line:#393755;--mut:#b8b5d0;--acc:#7561bb;--acc2:#9a7ad0}
+  [data-theme=light]{--bg:#faf8f5;--bg2:#fff;--line:#ded9e5;--panel2:#f4f1fa;--txt:#272442;--mut:#665f77;--ok:#237158}
+  .wrap{max-width:1140px;padding-top:32px}.top{position:static;padding:18px 4%;gap:16px}
+  button{font:600 13px system-ui;min-height:38px}.tab.active{background:#eae5f8;color:#493781;border-color:transparent}
+  .logo,.pri,.sky{background:#51418e;color:white}.okbtn{background:#d8f4e9;color:#124536}
+  .card,.panel{border-radius:16px;padding:21px;min-width:0;overflow-wrap:anywhere}.card{gap:24px}
+  .card h2{font:500 23px Georgia!important}.card p{font-size:14px!important}
+  .card .sm{font-size:13px}.card a{text-decoration:none}.card a[hidden],#hubQr[hidden]{display:none}
+  .hero{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:27px}
+  .hero h1,.bio h1{font:500 clamp(31px,4vw,43px) Georgia;letter-spacing:-1.4px;margin:0 0 6px}
+  .hero p,.bio p{margin:0;color:var(--mut);font-size:15px}
+  .hero a{padding:12px 19px;border-radius:10px;text-decoration:none;font-weight:600}
+  .bio{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:28px;padding:24px;max-width:880px;margin:auto}
+  .bio img{width:100%;border-radius:10px}.bio p{margin:13px 0;line-height:1.7}
+  @media(max-width:760px){.top{padding:14px}.wrap{padding:18px 12px}.bio{grid-template-columns:1fr}.g2,.g3{grid-template-columns:minmax(0,1fr)}.card,.panel{padding:17px}.sm{min-height:42px}.tab{padding:6px 9px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">Z</div>
+    <div><b>ZIM Maker Kit 2.1</b><span data-i18n="sub">Internet Archiving &amp; Sneakernet Studio (GPLv3)</span></div>
+  </div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="hub" data-i18n="t_hub">1. Control Hub</button>
+    <button class="tab" data-tab="usb" data-i18n="t_usb">2. Sneakernet USB Builder</button>
+    <button class="tab" data-tab="verify" data-i18n="t_ver">3. Archive Integrity Check</button>
+    <button class="tab" data-tab="about" data-i18n="about">About me</button>
+  </nav>
+  <div class="row">
+    <span class="pill" id="diskPill">Disk</span>
+    <span class="pill ok" id="zimPill">0 ZIMs</span>
+    <button class="ghost sm" id="btnLang">🌐 ID</button>
+    <button class="ghost sm" id="btnTheme">◐</button>
+    <button class="errbtn sm" id="btnQuit" data-i18n="quit">■ Quit All</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- TAB 1: UNIFIED STUDIOS CONTROL HUB -->
+  <section class="view active" id="view-hub">
+    <div class="hero"><div><h1 data-i18n="heading">Archive studio</h1><p data-i18n="intro">Choose a studio to build, verify, and share offline ZIM archives.</p></div></div>
+    <div class="g3" style="margin-bottom:16px">
+      <div class="card">
+        <div>
+          <div class="rb"><h2 style="margin:0;font-size:17px">Lilith Studio</h2><span class="pill" id="st-lilith">STOPPED</span></div>
+          <p style="color:var(--mut);font-size:12.5px" data-i18n="d_lilith">YouTube, 1000+ situs video, Audio-Only podcast, &amp; folder MP4 lokal → ZIM offline (dengan full-text search transkrip &amp; Cookies).</p>
+        </div>
+        <div class="row">
+          <button class="pri sm" onclick="svcStart('lilith')" data-i18n="start">▶ Start</button>
+          <a id="open-lilith" href="http://127.0.0.1:8788/" target="_blank"><button class="okbtn sm" type="button" data-i18n="open">Open UI ↗</button></a>
+          <button class="ghost sm" onclick="svcStop('lilith')">■ Stop</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="rb"><h2 style="margin:0;font-size:17px">Luna Studio</h2><span class="pill" id="st-luna">STOPPED</span></div>
+          <p style="color:var(--mut);font-size:12.5px" data-i18n="d_luna">Arsip Website, HTML/SingleFile, WARC/WACZ, MediaWiki, Kursus/Docs, &amp; <b>Perpustakaan PDF/EPUB</b> → ZIM offline.</p>
+        </div>
+        <div class="row">
+          <button class="pri sm" onclick="svcStart('luna')" data-i18n="start">▶ Start</button>
+          <a id="open-luna" href="http://127.0.0.1:8789/" target="_blank"><button class="okbtn sm" type="button" data-i18n="open">Open UI ↗</button></a>
+          <button class="ghost sm" onclick="svcStop('luna')">■ Stop</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <div class="rb"><h2 style="margin:0;font-size:17px">Terra · Kiwix</h2><span class="pill" id="st-terra">STOPPED</span></div>
+          <p style="color:var(--mut);font-size:12.5px" data-i18n="reader"></p>
+          <label><input type="checkbox" id="share"> <span data-i18n="share">Share all books on the LAN</span></label>
+          <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📂 <code id="hubZimDir">ZIM_Library</code></span>
+            <button class="ghost sm" type="button" id="btnOpenZimDir" style="padding:3px 8px;font-size:11px">Open</button>
+          </div>
+        </div>
+        <div class="row">
+          <button class="sky sm" onclick="svcStart('terra')" data-i18n="start">▶ Start</button>
+          <a id="open-terra" href="http://127.0.0.1:8443/" target="_blank"><button class="okbtn sm" type="button">Open Kiwix ↗</button></a>
+          <button class="sec sm" id="btnUnlockTerra" title="Stop official kiwix-serve and release ZIM file locks">🛑 Stop Kiwix</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="rb">
+        <div>
+          <h3 style="margin:0 0 4px" data-i18n="lan_box">📡 Akses Sneakernet Wi-Fi &amp; QR Code</h3>
+          <div style="font-size:12.5px;color:var(--mut)" id="lanInfo">Nyalakan Terra Server untuk membagikan seluruh ZIM ke HP/tablet di satu Wi-Fi tanpa internet.</div>
+        </div>
+        <img id="hubQr" hidden alt="LAN QR" style="width:128px;height:128px;border-radius:10px;background:#fff;border:1px solid var(--line)">
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-about"><div class="panel bio">
+    <img loading="lazy" src="/family.png" alt="Lilith and Luna">
+    <div><b data-i18n="about">About me</b><h1>Lilith &amp; Luna</h1><p data-i18n="mission"></p>
+    <p data-i18n="team"></p><small>Master &amp; Student · Our Little Family</small></div>
+  </div></section>
+  <!-- TAB 2: 1-CLICK SNEAKERNET USB BUILDER & SYNC -->
+  <section class="view" id="view-usb">
+    <div style="margin-bottom:14px;padding:11px 14px;border-radius:10px;border:1px solid rgba(240,168,48,0.55);background:rgba(240,168,48,0.12);font-size:12.5px;line-height:1.45" data-i18n="usb_warn">
+      <b>⚠ Experimental:</b> USB Sneakernet Builder is experimental — tested on one 16 GB FAT32 flash drive only (small archives &amp; synthetic splits). Use a <b>new empty folder or backed-up drive</b>, never unplug mid-copy, and verify the copied <code>.zim</code> files before distributing.
+    </div>
+    <div class="g2">
+      <div class="panel">
+        <div class="rb" style="margin-bottom:10px">
+          <h2 style="margin:0;font-size:15.5px" data-i18n="pick_zims">1. Pilih Arsip (.zim) untuk Sneakernet</h2>
+          <div class="row">
+            <button class="sec sm" id="btnSelAllZim">Select All</button>
+            <button class="ghost sm" id="btnRefZims">↻ Refresh</button>
+          </div>
+        </div>
+        <div class="twrap">
+          <table><thead><tr><th style="width:30px"></th><th>Archive</th><th>Source</th><th>Size</th></tr></thead>
+          <tbody id="snZimRows"></tbody></table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="rb" style="margin-bottom:10px">
+          <h2 style="margin:0;font-size:15.5px" data-i18n="pick_usb">2. Pilih Flashdisk / SD Card / Folder Tujuan</h2>
+          <button class="ghost sm" id="btnRefDrives">↻ Scan Drives</button>
+        </div>
+        <div class="f">
+          <label>Detected Drives (Removable USB/SD shown first)</label>
+          <select id="snDriveSelect"></select>
+        </div>
+        <div class="f">
+          <label>Target Folder Path (on USB / SD / External HDD)</label>
+          <input type="text" id="snTargetDir" placeholder="F:\Sneakernet_Library">
+        </div>
+        <div class="f">
+          <label>Bundle Title (shown on START_HERE.html)</label>
+          <input type="text" id="snTitle" value="Offline Sneakernet Knowledge Library">
+        </div>
+        <label style="display:flex;align-items:center;gap:7px;margin-bottom:7px;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="snIncReader"> <b>Sertakan Portable Windows Reader (~87 MB, Read-Only 1-Klik)</b>
+        </label>
+        <label style="display:flex;align-items:center;gap:7px;margin-bottom:7px;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="snSplitFat32" checked> <b>Auto-Split ZIM ≥ 4 GB untuk Flashdisk FAT32 (<code>.zimaa</code>/<code>.zimab</code>)</b>
+        </label>
+        <label style="display:flex;align-items:center;gap:7px;margin-bottom:14px;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="snSmartSync" checked> <b>Smart USB Sync</b> (lewati file yang SHA-256-nya sudah identik)
+        </label>
+        <div class="row">
+          <button class="pri" id="btnBuildUsb">🚀 Build / Sync Sneakernet Drive</button>
+          <button class="errbtn sm" id="btnCancelUsb" disabled>■ Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="rb"><div class="row"><b>Sneakernet Build Progress</b><span class="pill" id="snPill">IDLE</span><span id="snDetail" style="font-size:12px;color:var(--mut)"></span></div></div>
+      <div class="bar"><i id="snBar"></i></div>
+      <div class="log" id="snLog">Ready. Select ZIM files and target USB drive above.</div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ARCHIVE INTEGRITY CHECKER -->
+  <section class="view" id="view-verify">
+    <div class="panel">
+      <div class="rb" style="margin-bottom:12px">
+        <div>
+          <h2 style="margin:0 0 3px;font-size:16px">🛡 ZIM Integrity &amp; SHA-256 Verifier</h2>
+          <div style="font-size:12px;color:var(--mut)">Menjalankan verifikasi checksum internal <code>libzim.Archive.check()</code> + hash SHA-256 agar arsip Sneakernet dijamin tidak korup.</div>
+        </div>
+        <button class="pri sm" id="btnVerifyAll">✓ Verify All ZIM Archives</button>
+      </div>
+      <div class="twrap">
+        <table><thead><tr><th>Status</th><th>Archive</th><th>Items</th><th>Full-Text</th><th>Size</th><th>SHA-256</th></tr></thead>
+        <tbody id="verRows"><tr><td colspan="6" style="color:var(--mut);text-align:center">Click "Verify All ZIM Archives" to run native libzim checksum checks.</td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtB=b=>!b?'0 MB':b>=1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576).toFixed(2)+' MB';
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),3800);}
+
+async function api(url, body){
+  const opts=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-ZMK-Requested-With':'1'},body:JSON.stringify(body)};
+  const r=await fetch(url, opts);
+  const d=await r.json();
+  if(d.error && !d.ok) toast('✗ '+d.error);
+  return d;
+}
+
+const I18N={
+  id:{about:'Tentang saya',heading:'Studio arsip',intro:'Pilih studio untuk membuat, memeriksa, dan membagikan arsip ZIM offline.',
+      reader:'Baca koleksi dengan Kiwix. Aktifkan berbagi hanya di jaringan tepercaya.',share:'Bagikan semua arsip di LAN tanpa kata sandi',
+      mission:'Saya membuat ZIM Maker Kit agar kita bisa belajar dan berbagi pengetahuan saat internet tidak tersedia.',
+      team:'Lilith mengurus video dan audio. Luna menyusun halaman web dan buku. Terra membagikan perpustakaan lewat jaringan lokal.',
+      d_lilith:'Arsipkan video, daftar putar, rekaman lokal, dan podcast. Tambahkan transkrip agar mudah dicari.',
+      d_luna:'Susun halaman web, WARC, buku, dan materi pelajaran menjadi koleksi yang bisa dicari.',sub:'Studio Pengarsipan Internet & Sneakernet (GPLv3)',t_hub:'1. Control Hub',t_usb:'2. Sneakernet USB (Experimental)',t_ver:'3. Cek Integritas ZIM',
+      usb_warn:'⚠ Eksperimental: USB Sneakernet Builder masih eksperimental — baru diuji pada satu flashdisk FAT32 16 GB (arsip kecil & split uji). Gunakan folder kosong baru atau drive yang sudah dicadangkan, jangan cabut saat menyalin, dan verifikasi ulang file .zim sebelum dibagikan.',
+      quit:'■ Tutup Semua',start:'▶ Jalankan',open:'Buka UI ↗',lan_box:'📡 Akses Sneakernet Wi-Fi & QR Code',
+      pick_zims:'1. Pilih Arsip (.zim) untuk Sneakernet',pick_usb:'2. Pilih Flashdisk / SD Card / Folder Tujuan'},
+  en:{about:'About me',heading:'Archive studio',intro:'Choose a studio to build, verify, and share offline ZIM archives.',
+      reader:'Read your collection in Kiwix. Enable sharing only on a trusted network.',share:'Share all books on the LAN without a password',
+      mission:'I built ZIM Maker Kit so we can keep learning and sharing knowledge when the internet goes quiet.',
+      team:'Lilith handles video and audio. Luna collects pages and books. Terra shares the library across a local network.',
+      d_lilith:'Archive videos, playlists, local recordings and podcasts. Include transcripts for offline search.',
+      d_luna:'Turn websites, WARC files, books and course materials into a searchable collection.',sub:'Internet Archiving & Sneakernet Studio (GPLv3)',t_hub:'1. Control Hub',t_usb:'2. Sneakernet USB (Experimental)',t_ver:'3. Archive Integrity Check',
+      usb_warn:'⚠ Experimental: USB Sneakernet Builder is experimental — tested on one 16 GB FAT32 flash drive only (small archives & synthetic splits). Use a new empty folder or backed-up drive, never unplug mid-copy, and verify copied .zim files before distributing.',
+      quit:'■ Quit All',start:'▶ Start',open:'Open UI ↗',lan_box:'📡 Sneakernet Wi-Fi Access & QR Code',
+      pick_zims:'1. Select ZIM Archives for Sneakernet',pick_usb:'2. Select Target USB / SD Card / Folder'},
+};
+let LANG=localStorage.getItem('zmk_lang')||'id';
+function applyLang(){
+  $('#btnLang').textContent='🌐 '+LANG.toUpperCase();
+  const dict=I18N[LANG]||I18N.en;
+  $$('[data-i18n]').forEach(el=>{if(dict[el.dataset.i18n])el.textContent=dict[el.dataset.i18n];});
+}
+$('#btnLang').onclick=()=>{LANG=(LANG==='id'?'en':'id');localStorage.setItem('zmk_lang',LANG);applyLang();};
+$('#btnTheme').onclick=()=>{const n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',n);};
+
+$$('.tab').forEach(b=>b.onclick=()=>{
+  $$('.tab').forEach(x=>x.classList.toggle('active',x===b));
+  $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+b.dataset.tab));
+  if(b.dataset.tab==='usb'){refreshZims();refreshDrives();}
+});
+
+window.svcStart=async id=>{
+  toast(`Starting ${id}…`);
+  const d=await api('/api/hub/service/start', {id,share:id==='terra' && $('#share').checked});
+  if(d.ok) toast(`${id} ready at ${d.url}`);
+  refreshStatus();
+};
+window.svcStop=async id=>{await api('/api/hub/service/stop',{id});toast(`Stopped ${id}`);refreshStatus();};
+$('#btnUnlockTerra').onclick=async()=>{const d=await api('/api/hub/terra/unlock',{});if(d.ok)toast(d.message||'Stopped kiwix-serve');refreshStatus();};
+$('#btnOpenZimDir').onclick=async()=>{
+  const d=await api('/api/hub/open-zim-folder',{});
+  if(d.opened_native) toast('Opened '+d.path);
+  else if(d.path){ navigator.clipboard?.writeText(d.path); toast('Copied ZIM folder path: '+d.path); }
+};
+$('#btnQuit').onclick=async()=>{if(!confirm('Stop Hub and all running studios?'))return;await api('/api/hub/shutdown',{stop_services:true});document.body.innerHTML='<h2 style="padding:60px;text-align:center">ZIM Maker Kit Hub stopped.</h2>';};
+
+async function refreshStatus(){
+  const d=await api('/api/hub/status');
+  if(!d||!d.services) return;
+  $('#diskPill').textContent='Disk: '+fmtB(d.disk_free)+' free';
+  $('#zimPill').textContent=`${d.zim_count} ZIM(s) · ${fmtB(d.total_zim_bytes)}`;
+  for(const sid of ['lilith','luna','terra']){
+    const s=d.services[sid];
+    const el=$('#st-'+sid);
+    el.textContent=s.running?`RUNNING :${s.port}`:'STOPPED';
+    el.className='pill '+(s.running?'ok':'');
+    const link=$('#open-'+sid);
+    link.href=s.url;link.hidden=!s.running;
+    const card=link.closest('.card');
+    card.querySelector('button[onclick^="svcStart"]').disabled=s.running;
+    card.querySelector('button[onclick^="svcStop"],#btnUnlockTerra').disabled=!s.running;
+  }
+  if (d.primary_zim_dir && $('#hubZimDir')) {
+    $('#hubZimDir').textContent = d.primary_zim_dir;
+    $('#hubZimDir').title = d.primary_zim_dir;
+  }
+  const ts=d.services.terra;
+  $('#share').disabled=ts.running;
+  if(ts.running) $('#share').checked=Boolean(ts.lan_url);
+  const local=LANG==='id'?'Baca hanya di perangkat ini.':'Reader is local to this device.';
+  const help=LANG==='id'?'Centang berbagi sebelum menjalankan Terra untuk menampilkan kode QR.':'Select LAN sharing before starting Terra to show a QR code.';
+  $('#lanInfo').textContent=ts.running?(ts.lan_url||local):help;
+  $('#hubQr').hidden=!ts.lan_url;
+  if(ts.lan_url) $('#hubQr').src='/api/hub/qr.svg?text='+encodeURIComponent(ts.lan_url);
+}
+
+let ZIMS=[];
+async function refreshZims(){
+  const d=await api('/api/hub/zims');
+  ZIMS=d.zims||[];
+  $('#snZimRows').innerHTML=ZIMS.length
+    ? ZIMS.map(z=>`<tr><td><input type="checkbox" class="snck" value="${esc(z.path)}" checked></td>
+        <td><b>${esc(z.filename)}</b>${z.needs_fat32_split?' <span class="pill warn">≥4GB FAT32 split</span>':''}</td>
+        <td><span class="pill">${esc(z.source)}</span></td><td>${fmtB(z.size)}</td></tr>`).join('')
+    : '<tr><td colspan="4" style="color:var(--mut);text-align:center">No .zim files built yet in Lilith, Luna, or Terra.</td></tr>';
+}
+async function refreshDrives(){
+  const d=await api('/api/hub/drives');
+  const drv=d.drives||[];
+  $('#snIncReader').disabled=!d.reader_available;
+  $('#snDriveSelect').innerHTML='<option value="">-- Choose USB / Drive --</option>'+drv.map(x=>
+    `<option value="${esc(x.mountpoint)}">${x.is_removable?'💾 [USB/SD] ':'🖴 '}${esc(x.mountpoint)} (${esc(x.fstype)}${x.is_fat32?' ⚠4GB limit':''} · ${fmtB(x.free)} free)</option>`
+  ).join('');
+}
+$('#snDriveSelect').onchange=()=>{
+  const v=$('#snDriveSelect').value;
+  if(v) $('#snTargetDir').value=v.replace(/[\\/]+$/,'')+(v.includes('\\')?'\\Sneakernet_Library':'/Sneakernet_Library');
+};
+$('#btnSelAllZim').onclick=()=>$$('.snck').forEach(c=>c.checked=true);
+$('#btnRefZims').onclick=refreshZims;
+$('#btnRefDrives').onclick=refreshDrives;
+
+let snTimer=null;
+async function pollSn(){
+  const j=await api('/api/hub/sneakernet/job');
+  const run=j.state==='running';
+  $('#btnCancelUsb').disabled=!run;
+  $('#snPill').textContent=j.state.toUpperCase();
+  $('#snPill').className='pill '+(run?'warn':j.state==='done'?'ok':j.state==='error'?'err':'');
+  $('#snDetail').textContent=j.detail||'';
+  $('#snBar').style.width=Math.min(100,j.pct||0)+'%';
+  if(j.log&&j.log.length){$('#snLog').textContent=j.log.join('\n');$('#snLog').scrollTop=$('#snLog').scrollHeight;}
+  if(!run && snTimer){clearInterval(snTimer);snTimer=null;if(j.state==='done')toast('✓ Sneakernet drive ready!');}
+}
+$('#btnBuildUsb').onclick=async()=>{
+  const paths=$$('.snck:checked').map(c=>c.value);
+  const target=$('#snTargetDir').value.trim();
+  if(!paths.length) return toast('Select at least 1 .zim archive');
+  if(!target) return toast('Enter target USB / folder path');
+  const d=await api('/api/hub/sneakernet/build',{
+    target_dir:target, zim_paths:paths, bundle_title:$('#snTitle').value.trim(),
+    include_portable_reader:$('#snIncReader').checked, auto_split_fat32:$('#snSplitFat32').checked,
+    sync_skip_existing:$('#snSmartSync').checked,
+  });
+  if(d.started){if(snTimer)clearInterval(snTimer);pollSn();snTimer=setInterval(pollSn,600);}
+};
+$('#btnCancelUsb').onclick=()=>api('/api/hub/sneakernet/cancel',{});
+
+$('#btnVerifyAll').onclick=async()=>{
+  $('#btnVerifyAll').disabled=true;
+  $('#verRows').innerHTML='<tr><td colspan="6" style="text-align:center">Running libzim native checksum &amp; SHA-256 verification…</td></tr>';
+  try{
+    const d=await api('/api/hub/verify',{sha256:true});
+    const list=d.results||[];
+    $('#verRows').innerHTML=list.length ? list.map(x=>`<tr>
+      <td><span class="pill ${x.ok?'ok':'err'}">${x.ok?'✓ VALID':'✗ CORRUPT'}</span></td>
+      <td><b>${esc(x.filename)}</b><div style="font-size:11px;color:var(--mut)">${esc(x.title)}</div></td>
+      <td>${(x.article_count||0).toLocaleString()}</td>
+      <td>${x.has_fulltext_index?'<span class="pill ok">YES</span>':'<span class="pill">NO</span>'}</td>
+      <td>${fmtB(x.size)}</td>
+      <td><code>${esc(x.sha256||x.error||'')}</code></td>
+    </tr>`).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--mut)">No ZIM archives found.</td></tr>';
+  }finally{$('#btnVerifyAll').disabled=false;}
+};
+
+applyLang();
+refreshStatus();
+setInterval(refreshStatus, 3000);
+</script>
+</body>
+</html>

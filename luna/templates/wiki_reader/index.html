@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luna Offline Wiki</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html">
+    <span class="moon">☾</span>
+    <span><b id="brand">Offline Archive</b><small id="brandsub"></small></span>
+  </a>
+  <form class="search" id="sform" autocomplete="off">
+    <input id="q" type="search" placeholder="Search articles, headings, summaries…" aria-label="Search">
+  </form>
+  <span class="hits" id="hits"></span>
+  <button class="tbtn" id="themeBtn" type="button" title="Toggle Dark/Light">◐</button>
+</header>
+
+<nav class="chips" id="chips"></nav>
+
+<main class="wrap">
+  <div class="grid" id="grid"></div>
+  <p class="empty" id="empty" hidden>No matching articles found.</p>
+</main>
+
+<footer class="foot">
+  <span>Offline Archive · Built with Luna</span>
+  <span id="footMeta"></span>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+﻿# Python / caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Bundled / platform binaries & builds
+runtime/
+bin/
+ZIM_Maker_Kit.exe
+*.idx
+*.idx.tmp/
+
+# Local data, outputs & logs
+logs/
+ZIM_Library/
+lilith/workspace/
+lilith/out/
+luna/workspace/
+luna/out/
+terra/library/
+terra/certs/
+*.zim
+*.warc
+*.warc.gz
+*.wacz
+*.mp4
+*.mkv
+*.webm
+*.log
+
+# Secrets, cookies & local configs
+*_config.json
+.env
+cookies*.txt
+*.pem
+*.key
+*.pfx
+.env.*
+!.env.example
+/terra/library.xml
+/terra/library.xml.tmp

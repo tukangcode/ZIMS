@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en" data-ui="kindle" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline Library</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" id="brandMark" aria-hidden="true">📚</span>
+    <span><b id="brand">Offline Library</b><small id="brandSub"></small></span>
+  </a>
+  <form class="search" id="sform" autocomplete="off">
+    <input id="q" type="search" placeholder="Search title, author, topic…" aria-label="Search library">
+  </form>
+  <div class="top-acts">
+    <select id="sortSel" aria-label="Sort books">
+      <option value="default">Default Order</option>
+      <option value="title">Title A–Z</option>
+      <option value="author">Author A–Z</option>
+    </select>
+    <span class="hits" id="hits"></span>
+    <button class="tbtn" id="modeBtn" type="button" title="Toggle Dark / Light">◐</button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-block">
+      <h3>Shelves</h3>
+      <div class="side-list" id="sideCats"></div>
+    </div>
+    <div class="side-block">
+      <h3>Format</h3>
+      <div class="side-list" id="sideFmts"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="hero" id="hero">
+      <div>
+        <h1 id="heroTitle">Offline Library</h1>
+        <p id="heroSub"></p>
+      </div>
+      <div class="hero-stats" id="heroStats"></div>
+    </div>
+
+    <nav class="chips" id="chips"></nav>
+    <nav class="az" id="azBar" hidden></nav>
+
+    <div id="catalog"></div>
+    <p class="empty" id="empty" hidden>No matching books found.</p>
+  </main>
+</div>
+
+<footer class="foot">
+  <span id="footLeft">Offline Library · Built with Luna</span>
+  <span id="footRight"></span>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

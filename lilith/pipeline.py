@@ -1,0 +1,1998 @@
+"""
+pipeline.py — Lilith YouTube -> Offline ZIM engine (Windows + Linux cross-platform).
+
+Features:
+  - Frozen-safe & OS-safe path resolution (Windows dev, Windows Lilith.exe, Linux VPS/desktop)
+  - Ready-click 360p / 480p / 720p presets + Ultra-Fast Smart Remux (stream copy) + Fast Re-encode
+  - 3 selectable offline ZIM UI templates: YouTube Style, Old Classic, Minimalist Archive
+  - Built-in AI Categorization (Gemini, OpenAI, OpenRouter, Groq, Ollama, Custom) using stdlib only
+  - Flexible URL/video import from JSON, CSV, TSV, or plain-text lists
+  - Live download (%) & encode (%) progress callbacks + clean cancellation
+  - Workspace cleanup option for small SSDs (e.g., 30 GB Linux VPS)
+"""
+import csv
+import datetime
+import glob
+import hashlib
+import hmac
+import io
+import json
+import os
+import random
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+# ---------------- Path Resolution (Windows + Linux, Dev + Unified Frozen) ----------------
+_ENV_ROOT = (os.environ.get('LILITH_DATA_DIR') or '').strip()
+if _ENV_ROOT:
+    ROOT = os.path.abspath(_ENV_ROOT)
+    ASSET_ROOT = os.path.dirname(os.path.abspath(__file__))
+elif getattr(sys, 'frozen', False):
+    _EXE_DIR = os.path.dirname(os.path.abspath(sys.executable))
+    if os.path.isdir(os.path.join(_EXE_DIR, 'data', 'lilith')) or os.path.basename(sys.executable).lower().startswith('zimmakerkit'):
+        ROOT = os.path.join(_EXE_DIR, 'data', 'lilith')
+    else:
+        ROOT = _EXE_DIR
+    ASSET_ROOT = os.path.join(getattr(sys, '_MEIPASS', _EXE_DIR), 'lilith')
+    if not os.path.isdir(ASSET_ROOT):
+        ASSET_ROOT = _EXE_DIR
+else:
+    ROOT = os.path.dirname(os.path.abspath(__file__))
+    ASSET_ROOT = ROOT
+
+_SHARED_BIN = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), 'bin') if getattr(sys, 'frozen', False) else os.path.join(os.path.dirname(ASSET_ROOT), 'bin')
+BIN = _SHARED_BIN if (_SHARED_BIN and os.path.isdir(_SHARED_BIN)) else os.path.join(ROOT, 'bin')
+TEMPLATE = os.path.join(ROOT, 'template') if os.path.isdir(os.path.join(ROOT, 'template')) else os.path.join(ASSET_ROOT, 'template')
+WORKSPACES = os.path.join(ROOT, 'workspace')
+OUT_DIR = os.path.join(ROOT, 'out')
+CONFIG_PATH = os.path.join(ROOT, 'lilith_config.json')
+os.makedirs(WORKSPACES, exist_ok=True)
+os.makedirs(OUT_DIR, exist_ok=True)
+
+IS_WIN = (os.name == 'nt')
+
+
+def _find(name):
+    exe_name = name + '.exe' if IS_WIN else name
+    p = os.path.join(BIN, exe_name)
+    if os.path.exists(p):
+        return p
+    found = shutil.which(name) or shutil.which(exe_name)
+    return found or exe_name
+
+
+YTDLP = _find('yt-dlp')
+FFMPEG = _find('ffmpeg')
+
+
+def _ytdlp_ffmpeg_args():
+    """Only pass --ffmpeg-location if bundled inside ./bin; otherwise let yt-dlp find system ffmpeg."""
+    exe_name = 'ffmpeg.exe' if IS_WIN else 'ffmpeg'
+    if os.path.exists(os.path.join(BIN, exe_name)):
+        return ['--ffmpeg-location', BIN]
+    return []
+
+
+# Ready-click quality presets (default: fast veryfast preset + clean bitrate balance)
+PRESETS = {
+    'audio': {
+        'crf': '30', 'preset': 'veryfast', 'maxh': 0, 'fps': 0, 'audio': '64k',
+        'audio_only': True,
+        'label': 'Audio Only — Podcast / Lecture',
+        'desc': 'Ultra-compact offline audio archive (M4A/AAC ~0.5 MB/min, ideal for Sneakernet)',
+    },
+    '360p': {
+        'crf': '30', 'preset': 'veryfast', 'maxh': 360, 'fps': 30, 'audio': '64k',
+        'label': '360p — Smallest & Fastest',
+        'desc': 'Tiny files, ideal for low storage or slow CPUs (~2–3 MB/min)',
+    },
+    '480p': {
+        'crf': '28', 'preset': 'veryfast', 'maxh': 480, 'fps': 30, 'audio': '96k',
+        'label': '480p — Balanced Offline',
+        'desc': 'Sharp on phones/tablets, compact archive (~4–6 MB/min)',
+    },
+    '720p': {
+        'crf': '26', 'preset': 'veryfast', 'maxh': 720, 'fps': 30, 'audio': '128k',
+        'label': '720p — Crisp HD (Default)',
+        'desc': 'Clear HD playback for desktop & mobile (~8–12 MB/min)',
+    },
+}
+
+TEMPLATES = {
+    'youtube': {
+        'id': 'youtube',
+        'name': 'YouTube Style',
+        'desc': 'Modern dark tube grid, sticky search & chips, Watch page with metadata card & Up Next sidebar.',
+    },
+    'classic': {
+        'id': 'classic',
+        'name': 'Old Classic',
+        'desc': 'Retro 2008–2012 light-mode video archive with bordered cards, classic search & About box.',
+    },
+    'minimal': {
+        'id': 'minimal',
+        'name': 'Minimalist Archive',
+        'desc': 'Distraction-free dark editorial catalog with clean typography, search, chips & details.',
+    },
+}
+
+DEF_CRF, DEF_PRESET, DEF_MAXH, DEF_FPS, DEF_AUDIO = '26', 'veryfast', 720, 30, '128k'
+
+MIMES = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.mp4': 'video/mp4',
+    '.m4a': 'audio/mp4',
+    '.mp3': 'audio/mpeg',
+    '.webm': 'video/webm',
+    '.vtt': 'text/vtt; charset=utf-8',
+    '.webp': 'image/webp',
+    '.txt': 'text/plain; charset=utf-8',
+    '.svg': 'image/svg+xml',
+}
+
+
+class BuildCancelled(Exception):
+    """Raised when the user cancels an active job."""
+
+
+def _popen_flags():
+    if IS_WIN:
+        return {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)}
+    return {}
+
+
+def _run(cmd, **kw):
+    opts = _popen_flags()
+    opts.update(kw)
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          encoding='utf-8', errors='replace', **opts)
+
+
+def _run_cancellable(cmd, stop_event=None, line_cb=None):
+    """Run subprocess streaming merged stdout/stderr lines; kills cleanly if stop_event is set."""
+    if stop_event and stop_event.is_set():
+        raise BuildCancelled('Build cancelled by user')
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        bufsize=1,
+        **_popen_flags(),
+    )
+
+    killed_by_cancel = threading.Event()
+
+    def _watchdog():
+        while proc.poll() is None:
+            if stop_event and stop_event.is_set():
+                killed_by_cancel.set()
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+                time.sleep(0.4)
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                return
+            time.sleep(0.15)
+
+    wd = None
+    if stop_event is not None:
+        wd = threading.Thread(target=_watchdog, daemon=True)
+        wd.start()
+
+    tail = []
+    try:
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.rstrip('\r\n')
+                if line:
+                    tail.append(line)
+                    if len(tail) > 40:
+                        tail = tail[-40:]
+                    if line_cb:
+                        line_cb(line)
+        proc.wait()
+    finally:
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+        if wd is not None:
+            wd.join(timeout=1.0)
+
+    if killed_by_cancel.is_set() or (stop_event and stop_event.is_set()):
+        raise BuildCancelled('Build cancelled by user')
+
+    return proc.returncode, '\n'.join(tail)
+
+
+def slugify(s):
+    s = re.sub(r'[^a-z0-9]+', '_', (s or '').lower()).strip('_')
+    return s[:60] or 'archive'
+
+
+# ---------------- Persistent Config (AI + Proxy Pool + Auth) ----------------
+DEFAULT_CONFIG = {
+    'ai': {
+        'provider': 'gemini',
+        'api_key': '',
+        'base_url': '',
+        'model': 'gemini-2.5-flash',
+        'mode': 'discover',       # discover | existing | hybrid
+        'custom_prompt': '',
+        'batch_size': 35,
+    },
+    'proxy': {
+        'enabled': False,
+        'mode': 'round_robin',    # single | round_robin | random | sticky_failover
+        'pool': [],               # list of normalized proxy URLs
+        'retries_per_video': 2,
+        'apply_to_listing': True,
+    },
+    'auth': {
+        'enabled': False,
+        'username': 'admin',
+        'password_hash': '',
+        'password_salt': '',
+        'session_hours': 24,
+    },
+    'cookies': {
+        'mode': 'none',           # none | file | browser
+        'file_path': '',          # path to Netscape cookies.txt
+        'browser': '',            # chrome | edge | firefox | brave
+    },
+}
+
+AI_PROVIDER_DEFAULTS = {
+    'gemini':     {'base_url': 'https://generativelanguage.googleapis.com/v1beta', 'model': 'gemini-2.5-flash', 'needs_key': True},
+    'openai':     {'base_url': 'https://api.openai.com/v1',                        'model': 'gpt-4o-mini',      'needs_key': True},
+    'openrouter': {'base_url': 'https://openrouter.ai/api/v1',                     'model': 'google/gemini-2.5-flash', 'needs_key': True},
+    'groq':       {'base_url': 'https://api.groq.com/openai/v1',                   'model': 'llama-3.3-70b-versatile', 'needs_key': True},
+    'deepseek':   {'base_url': 'https://api.deepseek.com/v1',                      'model': 'deepseek-chat',    'needs_key': True},
+    'ollama':     {'base_url': 'http://127.0.0.1:11434/v1',                        'model': 'llama3.2',         'needs_key': False},
+    'custom':     {'base_url': '',                                                 'model': '',                 'needs_key': False},
+}
+
+
+def load_config():
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    if os.path.exists(CONFIG_PATH):
+        try:
+            saved = json.load(open(CONFIG_PATH, encoding='utf-8'))
+            for section in ('ai', 'proxy', 'auth', 'cookies'):
+                if isinstance(saved.get(section), dict):
+                    cfg[section].update(saved[section])
+        except Exception:
+            pass
+    return cfg
+
+
+def save_config(new_cfg):
+    cfg = load_config()
+    if isinstance(new_cfg.get('ai'), dict):
+        ai_in = dict(new_cfg['ai'])
+        if ai_in.get('api_key') == '__KEEP__':
+            ai_in['api_key'] = cfg['ai'].get('api_key', '')
+        cfg['ai'].update(ai_in)
+    if isinstance(new_cfg.get('proxy'), dict):
+        pr_in = dict(new_cfg['proxy'])
+        if 'pool' in pr_in:
+            if isinstance(pr_in['pool'], str):
+                pr_in['pool'] = parse_proxy_list(pr_in['pool'])
+            elif isinstance(pr_in['pool'], list):
+                pr_in['pool'] = parse_proxy_list('\n'.join(str(x) for x in pr_in['pool']))
+        if 'retries_per_video' in pr_in:
+            pr_in['retries_per_video'] = max(1, min(10, int(pr_in['retries_per_video'] or 2)))
+        cfg['proxy'].update(pr_in)
+    if isinstance(new_cfg.get('auth'), dict):
+        au_in = dict(new_cfg['auth'])
+        new_pw = au_in.pop('password', None)
+        if new_pw:
+            h_hex, s_hex = hash_password(str(new_pw))
+            au_in['password_hash'] = h_hex
+            au_in['password_salt'] = s_hex
+        if 'username' in au_in:
+            au_in['username'] = str(au_in['username'] or 'admin').strip() or 'admin'
+        if 'session_hours' in au_in:
+            au_in['session_hours'] = max(1, min(720, int(au_in['session_hours'] or 24)))
+        cfg['auth'].update(au_in)
+    if isinstance(new_cfg.get('cookies'), dict):
+        ck_in = dict(new_cfg['cookies'])
+        mode = str(ck_in.get('mode') or cfg['cookies'].get('mode') or 'none').lower()
+        if mode not in ('none', 'file', 'browser'):
+            mode = 'none'
+        ck_in['mode'] = mode
+        if 'browser' in ck_in:
+            br = str(ck_in['browser'] or '').strip().lower()
+            ck_in['browser'] = br if br in ('', 'chrome', 'edge', 'firefox', 'brave', 'chromium', 'opera') else ''
+        if 'file_path' in ck_in and ck_in['file_path']:
+            fp_raw = str(ck_in['file_path']).strip()
+            try:
+                ap = os.path.abspath(os.path.join(ROOT, fp_raw)) if not os.path.isabs(fp_raw) else os.path.abspath(fp_raw)
+                if os.path.normcase(os.path.commonpath([os.path.abspath(ROOT), ap])) == os.path.normcase(os.path.abspath(ROOT)):
+                    ck_in['file_path'] = os.path.relpath(ap, ROOT).replace('\\', '/')
+            except ValueError:
+                pass
+        cfg['cookies'].update(ck_in)
+    with open(CONFIG_PATH, 'w', encoding='utf-8') as fh:
+        json.dump(cfg, fh, ensure_ascii=False, indent=2)
+    try:
+        if not IS_WIN:
+            os.chmod(CONFIG_PATH, 0o600)
+    except OSError:
+        pass
+    return cfg
+
+
+# ---------------- Secure Password Hashing (PBKDF2-HMAC-SHA256) ----------------
+def hash_password(password, salt_hex=None):
+    salt = bytes.fromhex(salt_hex) if salt_hex else secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, 260000)
+    return dk.hex(), salt.hex()
+
+
+def verify_password(password, stored_hash, stored_salt):
+    if not password or not stored_hash or not stored_salt:
+        return False
+    try:
+        calc, _ = hash_password(password, stored_salt)
+        return hmac.compare_digest(calc, stored_hash)
+    except Exception:
+        return False
+
+
+def set_auth_credentials(username, password, enabled=True, session_hours=24):
+    return save_config({
+        'auth': {
+            'enabled': bool(enabled),
+            'username': (username or 'admin').strip(),
+            'password': password,
+            'session_hours': session_hours,
+        }
+    })
+
+
+# ---------------- Proxy & Proxy Pool Engine ----------------
+def normalize_proxy_url(raw):
+    """
+    Normalize common proxy formats into a valid yt-dlp proxy URL:
+      - http://user:pass@host:port, https://..., socks5://..., socks5h://...
+      - ip:port                       -> http://ip:port
+      - ip:port:user:pass             -> http://user:pass@ip:port
+      - user:pass@ip:port             -> http://user:pass@ip:port
+    """
+    s = (raw or '').strip()
+    if not s or s.startswith('#'):
+        return None
+    if '://' in s:
+        u = urllib.parse.urlparse(s)
+        if u.scheme.lower() in ('http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h') and u.hostname and u.port:
+            return s
+        return None
+    if '@' in s:
+        cand = 'http://' + s
+        u = urllib.parse.urlparse(cand)
+        return cand if (u.hostname and u.port) else None
+    parts = s.split(':')
+    if len(parts) == 2 and parts[1].isdigit():
+        return f'http://{parts[0]}:{parts[1]}'
+    if len(parts) == 4 and parts[1].isdigit():
+        host, port, user, pwd = parts
+        return f'http://{urllib.parse.quote(user, safe="")}:{urllib.parse.quote(pwd, safe="")}@{host}:{port}'
+    return None
+
+
+def mask_proxy_url(proxy_url):
+    """Hide proxy password before logging."""
+    if not proxy_url:
+        return ''
+    try:
+        u = urllib.parse.urlparse(proxy_url)
+        if u.password:
+            user = u.username or ''
+            host = u.hostname or ''
+            port = f':{u.port}' if u.port else ''
+            return f'{u.scheme}://{user}:***@{host}{port}'
+        return proxy_url
+    except Exception:
+        return proxy_url
+
+
+def parse_proxy_list(text):
+    out, seen = [], set()
+    for line in (text or '').replace(',', '\n').splitlines():
+        norm = normalize_proxy_url(line)
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+
+class ProxyPool:
+    """Thread-safe rotating proxy pool with failover cooldowns."""
+    def __init__(self, proxy_cfg=None):
+        cfg = dict(load_config()['proxy'])
+        if isinstance(proxy_cfg, dict):
+            cfg.update(proxy_cfg)
+        self.enabled = bool(cfg.get('enabled', False))
+        self.mode = (cfg.get('mode') or 'round_robin').lower()
+        raw_pool = cfg.get('pool') or []
+        if isinstance(raw_pool, str):
+            self.pool = parse_proxy_list(raw_pool)
+        else:
+            self.pool = [p for p in (normalize_proxy_url(x) for x in raw_pool) if p]
+        self.retries = max(1, min(10, int(cfg.get('retries_per_video') or 2)))
+        self.apply_to_listing = bool(cfg.get('apply_to_listing', True))
+        self._lock = threading.Lock()
+        self._idx = 0
+        self._cooldown = {}  # proxy_url -> unix_ts until healthy again
+
+    def active(self):
+        return self.enabled and len(self.pool) > 0
+
+    def next_proxy(self, exclude=None):
+        if not self.active():
+            return None
+        exclude = set(exclude or [])
+        now = time.time()
+        with self._lock:
+            cands = [p for p in self.pool if p not in exclude and self._cooldown.get(p, 0) <= now]
+            if not cands:
+                cands = [p for p in self.pool if p not in exclude] or list(self.pool)
+            if self.mode == 'single':
+                return cands[0]
+            if self.mode == 'random':
+                return random.choice(cands)
+            if self.mode == 'sticky_failover':
+                return cands[0]
+            # round_robin
+            pick = cands[self._idx % len(cands)]
+            self._idx += 1
+            return pick
+
+    def mark_failed(self, proxy_url, cooldown_sec=60):
+        if not proxy_url:
+            return
+        with self._lock:
+            self._cooldown[proxy_url] = time.time() + cooldown_sec
+
+
+def test_proxy_pool(proxy_urls, timeout=6):
+    """Concurrently test TCP reachability + latency for a list of proxies."""
+    if isinstance(proxy_urls, str):
+        proxies = parse_proxy_list(proxy_urls)
+    else:
+        proxies = [p for p in (normalize_proxy_url(x) for x in (proxy_urls or [])) if p]
+
+    def _check(p):
+        u = urllib.parse.urlparse(p)
+        t0 = time.time()
+        try:
+            with socket.create_connection((u.hostname, int(u.port)), timeout=timeout):
+                ms = int((time.time() - t0) * 1000)
+                return {'proxy': mask_proxy_url(p), 'ok': True, 'ms': ms, 'error': ''}
+        except Exception as e:
+            return {'proxy': mask_proxy_url(p), 'ok': False, 'ms': None, 'error': str(e)[:120]}
+
+    results = []
+    with ThreadPoolExecutor(max_workers=min(10, max(1, len(proxies)))) as ex:
+        futs = [ex.submit(_check, p) for p in proxies]
+        for f in futs:
+            results.append(f.result())
+    ok_cnt = sum(1 for r in results if r['ok'])
+    return {'results': results, 'ok': ok_cnt, 'total': len(results)}
+
+
+# ---------------- AI Categorization Engine (Stdlib Only) ----------------
+def _extract_json_block(text):
+    """Robustly parse a JSON object out of an LLM response (handles ```json fences)."""
+    s = (text or '').strip()
+    if s.startswith('```'):
+        s = re.sub(r'^```[a-zA-Z]*\s*', '', s)
+        s = re.sub(r'\s*```$', '', s)
+    try:
+        return json.loads(s)
+    except json.JSONDecodeError:
+        m = re.search(r'\{[\s\S]*\}', s)
+        if m:
+            return json.loads(m.group(0))
+        raise
+
+
+def _ai_call(ai_cfg, system_prompt, user_prompt, timeout=90):
+    provider = (ai_cfg.get('provider') or 'gemini').lower()
+    pdef = AI_PROVIDER_DEFAULTS.get(provider, AI_PROVIDER_DEFAULTS['custom'])
+    api_key = (ai_cfg.get('api_key') or '').strip()
+    base_url = (ai_cfg.get('base_url') or pdef['base_url']).rstrip('/')
+    model = (ai_cfg.get('model') or pdef['model']).strip()
+
+    if not model:
+        raise ValueError('AI model name is required in AI Settings.')
+    if pdef['needs_key'] and not api_key:
+        raise ValueError(f'API key is required for provider "{provider}". Configure it in AI Settings.')
+
+    if provider == 'gemini':
+        url = f'{base_url}/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(api_key)}'
+        body = {
+            'systemInstruction': {'parts': [{'text': system_prompt}]},
+            'contents': [{'role': 'user', 'parts': [{'text': user_prompt}]}],
+            'generationConfig': {
+                'temperature': 0.2,
+                'responseMimeType': 'application/json',
+            },
+        }
+        headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'Lilith-ZIM-Studio/2.1',
+        }
+        req = urllib.request.Request(url, data=json.dumps(body).encode('utf-8'), headers=headers, method='POST')
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode('utf-8', errors='replace')[:400]
+            raise RuntimeError(f'Gemini API HTTP {e.code}: {err_body}')
+        cands = data.get('candidates') or []
+        if not cands:
+            raise RuntimeError('Gemini returned no candidates.')
+        parts = (cands[0].get('content') or {}).get('parts') or []
+        text = ''.join(p.get('text', '') for p in parts)
+        return _extract_json_block(text)
+
+    # OpenAI-compatible (OpenAI, OpenRouter, Groq, DeepSeek, Ollama, Custom)
+    if not base_url:
+        raise ValueError('Base URL is required for custom OpenAI-compatible provider.')
+    if base_url.endswith('/chat/completions'):
+        url = base_url
+    else:
+        url = base_url + '/chat/completions'
+    body = {
+        'model': model,
+        'temperature': 0.2,
+        'messages': [
+            {'role': 'system', 'content': system_prompt},
+            {'role': 'user', 'content': user_prompt},
+        ],
+    }
+    if provider in ('openai', 'groq', 'deepseek', 'openrouter'):
+        body['response_format'] = {'type': 'json_object'}
+    headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'User-Agent': 'OpenAI/Python 1.50.0',
+    }
+    if api_key:
+        headers['Authorization'] = f'Bearer {api_key}'
+    if provider == 'openrouter':
+        headers['HTTP-Referer'] = 'http://127.0.0.1:8788'
+        headers['X-Title'] = 'Lilith ZIM Studio'
+
+    req = urllib.request.Request(url, data=json.dumps(body).encode('utf-8'), headers=headers, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode('utf-8', errors='replace')[:400]
+        raise RuntimeError(f'{provider} API HTTP {e.code}: {err_body}')
+    choices = data.get('choices') or []
+    if not choices:
+        raise RuntimeError(f'{provider} returned no choices.')
+    text = (choices[0].get('message') or {}).get('content') or ''
+    return _extract_json_block(text)
+
+
+def ai_test_connection(ai_cfg):
+    merged = dict(load_config()['ai'])
+    if ai_cfg:
+        tmp = dict(ai_cfg)
+        if tmp.get('api_key') == '__KEEP__':
+            tmp['api_key'] = merged.get('api_key', '')
+        merged.update(tmp)
+    res = _ai_call(
+        merged,
+        'Return a JSON object with {"status":"ok","note":"connected"}.',
+        'Ping test. Reply with JSON.',
+        timeout=25,
+    )
+    return {'ok': True, 'model': merged.get('model'), 'provider': merged.get('provider'), 'reply': res}
+
+
+def ai_categorize_videos(videos, existing_categories=None, ai_cfg=None, log=None):
+    """
+    Categorize videos using configured AI provider based on title, channel, description, and metadata.
+    Returns {categories: [...], assignments: {vid: [cat1, ...]}, categorized_count: int}.
+    """
+    cfg = dict(load_config()['ai'])
+    if ai_cfg:
+        tmp = dict(ai_cfg)
+        if tmp.get('api_key') == '__KEEP__':
+            tmp['api_key'] = cfg.get('api_key', '')
+        cfg.update(tmp)
+
+    mode = (cfg.get('mode') or 'discover').lower()
+    custom_prompt = (cfg.get('custom_prompt') or '').strip()
+    batch_size = max(10, min(80, int(cfg.get('batch_size') or 35)))
+    existing = [str(c).strip() for c in (existing_categories or []) if str(c).strip()]
+
+    if mode == 'existing' and not existing:
+        mode = 'discover'
+
+    discovered_cats = list(existing)
+    assignments = {}
+    total_batches = (len(videos) + batch_size - 1) // batch_size
+
+    for b_idx in range(total_batches):
+        batch = videos[b_idx * batch_size: (b_idx + 1) * batch_size]
+        if log:
+            log(f'✨ AI categorizing batch {b_idx + 1}/{total_batches} ({len(batch)} videos)…')
+
+        compact = []
+        for v in batch:
+            item = {'id': v['id'], 'title': (v.get('title') or v['id'])[:140]}
+            if v.get('channel'):
+                item['channel'] = str(v['channel'])[:60]
+            if v.get('desc'):
+                item['desc'] = str(v['desc']).replace('\n', ' ')[:240]
+            if v.get('yt_tags'):
+                item['yt_tags'] = list(v['yt_tags'])[:6]
+            compact.append(item)
+
+        if mode == 'existing':
+            rule_txt = (
+                f'Assign 1 to 2 categories strictly from this allowed list: {json.dumps(discovered_cats)}. '
+                'Do NOT invent new categories.'
+            )
+        elif mode == 'hybrid' and discovered_cats:
+            rule_txt = (
+                f'Prefer these existing categories: {json.dumps(discovered_cats)}, '
+                'but you may create short, clean new category names (1–3 words) if needed. '
+                'Keep total categories concise (max 10).'
+            )
+        else:
+            if discovered_cats and b_idx > 0:
+                rule_txt = (
+                    f'Reuse these categories already established in earlier batches: {json.dumps(discovered_cats)}. '
+                    'Only add a new category if clearly needed. Keep category names short (1–3 words).'
+                )
+            else:
+                rule_txt = (
+                    'Create 4 to 8 concise, clear category names (1–3 words each, Title Case) that organize '
+                    'this video collection well, and assign 1 to 2 categories per video.'
+                )
+
+        sys_prompt = (
+            'You are an expert media archivist categorizing YouTube videos for an offline archive. '
+            + rule_txt + ' '
+            + (f'Additional user instructions: {custom_prompt} ' if custom_prompt else '')
+            + 'Respond ONLY with valid JSON matching this exact schema: '
+              '{"categories": ["Cat A", "Cat B"], "assignments": {"<video_id>": ["Cat A"]}}'
+        )
+        usr_prompt = 'Categorize these videos:\n' + json.dumps(compact, ensure_ascii=False)
+
+        res = _ai_call(cfg, sys_prompt, usr_prompt)
+        raw_assign = res.get('assignments') or {}
+        raw_cats = res.get('categories') or []
+
+        for c in raw_cats:
+            c_clean = str(c).strip()
+            if c_clean and not any(x.lower() == c_clean.lower() for x in discovered_cats):
+                if mode != 'existing':
+                    discovered_cats.append(c_clean)
+
+        # Normalize casing against discovered_cats
+        canon = {c.lower(): c for c in discovered_cats}
+        for vid, tags in raw_assign.items():
+            if not isinstance(tags, list):
+                tags = [tags] if tags else []
+            clean_tags = []
+            for t in tags:
+                ts = str(t).strip()
+                if not ts:
+                    continue
+                if ts.lower() in canon:
+                    val = canon[ts.lower()]
+                elif mode != 'existing':
+                    canon[ts.lower()] = ts
+                    discovered_cats.append(ts)
+                    val = ts
+                else:
+                    continue
+                if val not in clean_tags:
+                    clean_tags.append(val)
+            if clean_tags:
+                assignments[str(vid)] = clean_tags
+
+    return {
+        'categories': discovered_cats,
+        'assignments': assignments,
+        'categorized_count': len(assignments),
+    }
+
+
+def _ytdlp_cookie_args():
+    ck = load_config().get('cookies') or {}
+    mode = (ck.get('mode') or 'none').lower()
+    if mode == 'file':
+        fp = (ck.get('file_path') or '').strip()
+        if fp and not os.path.isabs(fp):
+            fp = os.path.abspath(os.path.join(ROOT, fp))
+        if not fp or not os.path.isfile(fp):
+            default_ck = os.path.join(ROOT, 'cookies.txt')
+            if os.path.isfile(default_ck):
+                fp = default_ck
+        if fp and os.path.isfile(fp):
+            return ['--cookies', fp]
+    elif mode == 'browser':
+        br = (ck.get('browser') or '').strip().lower()
+        if br in ('chrome', 'edge', 'firefox', 'brave', 'chromium', 'opera'):
+            return ['--cookies-from-browser', br]
+    return []
+
+
+def update_ytdlp():
+    """Update bundled or installed yt-dlp to keep up with YouTube signature changes."""
+    if os.path.isfile(YTDLP):
+        r = _run([YTDLP, '-U'], timeout=120)
+        ver_r = _run([YTDLP, '--version'], timeout=15)
+        ver = (ver_r.stdout or '').strip().splitlines()[0] if ver_r.returncode == 0 and ver_r.stdout else ''
+        msg = ((r.stdout or '') + '\n' + (r.stderr or '')).strip()[-400:]
+        return {'ok': r.returncode == 0, 'version': ver, 'output': msg}
+    return {'ok': False, 'error': f'yt-dlp binary not found at {YTDLP}'}
+
+
+def get_ytdlp_version():
+    try:
+        r = _run([YTDLP, '--version'], timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip().splitlines()[0]
+    except Exception:
+        pass
+    return ''
+
+
+def _graceful_release_terra():
+    """Politely ask local Terra server to release .zim handles before overwrite (prevents WinError 32)."""
+    import ssl
+    ctx = ssl._create_unverified_context()
+    for url in ('https://127.0.0.1:8443/api/terra/unload', 'http://127.0.0.1:8443/api/terra/unload'):
+        try:
+            req = urllib.request.Request(
+                url, data=b'{}',
+                headers={'Content-Type': 'application/json', 'X-ZMK-Requested-With': '1'},
+                method='POST',
+            )
+            with urllib.request.urlopen(req, timeout=1.5, context=ctx if url.startswith('https') else None) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+# ---------------- YouTube & Generic Video ID / URL Helpers ----------------
+_YT_ID_RE = re.compile(r'^[A-Za-z0-9_-]{11}$')
+_GENERIC_ID_RE = re.compile(r'^(?:g|loc)_[a-f0-9]{10}$')
+_YT_URL_PATTERNS = [
+    re.compile(r'(?:youtube\.com/watch\?(?:.*&)?v=)([A-Za-z0-9_-]{11})'),
+    re.compile(r'(?:youtu\.be/)([A-Za-z0-9_-]{11})'),
+    re.compile(r'(?:youtube\.com/shorts/)([A-Za-z0-9_-]{11})'),
+    re.compile(r'(?:youtube\.com/embed/)([A-Za-z0-9_-]{11})'),
+    re.compile(r'(?:youtube\.com/live/)([A-Za-z0-9_-]{11})'),
+    re.compile(r'(?:youtube\.com/v/)([A-Za-z0-9_-]{11})'),
+]
+
+
+def extract_video_id(raw):
+    if not raw:
+        return None
+    s = str(raw).strip().strip('"\'<>')
+    if not s:
+        return None
+    if _YT_ID_RE.match(s) or _GENERIC_ID_RE.match(s):
+        return s
+    for pat in _YT_URL_PATTERNS:
+        m = pat.search(s)
+        if m:
+            return m.group(1)
+    # Support generic yt-dlp HTTP(S) URLs (Vimeo, TED, Archive.org, Bilibili, Coursera, etc.)
+    if s.startswith(('http://', 'https://')) and len(s) > 10:
+        u = urllib.parse.urlparse(s)
+        if u.hostname and '.' in u.hostname:
+            return 'g_' + hashlib.sha1(s.encode('utf-8')).hexdigest()[:10]
+    return None
+
+
+def _parse_tags_field(val):
+    if not val:
+        return []
+    if isinstance(val, list):
+        items = [str(x).strip() for x in val]
+    else:
+        s = str(val).strip()
+        if not s:
+            return []
+        if '|' in s:
+            items = [x.strip() for x in s.split('|')]
+        elif ';' in s:
+            items = [x.strip() for x in s.split(';')]
+        else:
+            items = [x.strip() for x in s.split(',')]
+    out, seen = [], set()
+    for it in items:
+        if it and it.lower() not in seen:
+            seen.add(it.lower())
+            out.append(it)
+    return out
+
+
+def _parse_duration(val):
+    if val is None or val == '':
+        return None
+    if isinstance(val, (int, float)):
+        return max(0, int(round(val)))
+    s = str(val).strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    try:
+        return max(0, int(round(float(s))))
+    except ValueError:
+        pass
+    parts = s.split(':')
+    if 2 <= len(parts) <= 3 and all(p.strip().isdigit() for p in parts):
+        nums = [int(p.strip()) for p in parts]
+        if len(nums) == 2:
+            return nums[0] * 60 + nums[1]
+        return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return None
+
+
+def _normalize_video_entry(item):
+    if isinstance(item, str):
+        raw_s = item.strip().strip('"\'<>')
+        vid = extract_video_id(raw_s)
+        if not vid:
+            return None
+        url = raw_s if raw_s.startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
+        return {
+            'id': vid, 'url': url,
+            'title': '', 'duration': None, 'channel': '', 'desc': '', 'tags': [],
+        }
+
+    if isinstance(item, dict):
+        low = {str(k).strip().lower(): v for k, v in item.items() if k is not None}
+        vid = None
+        orig_url = ''
+        for key in ('url', 'link', 'video_url', 'videourl', 'href', 'youtube_url'):
+            if low.get(key) and str(low[key]).strip().startswith(('http://', 'https://')):
+                orig_url = str(low[key]).strip()
+                break
+        for key in ('id', 'video_id', 'videoid', 'yt_id', 'url', 'link', 'video_url', 'videourl', 'href', 'youtube_url'):
+            if key in low and low[key]:
+                vid = extract_video_id(low[key])
+                if vid:
+                    break
+        if not vid:
+            for v in low.values():
+                if isinstance(v, str):
+                    vid = extract_video_id(v)
+                    if vid:
+                        if not orig_url and v.strip().startswith(('http://', 'https://')):
+                            orig_url = v.strip()
+                        break
+        if not vid:
+            return None
+
+        title = ''
+        for key in ('title', 'name', 'video_title', 'label'):
+            if low.get(key):
+                title = str(low[key]).strip()
+                break
+
+        dur = None
+        for key in ('duration', 'dur', 'length', 'seconds', 'duration_sec'):
+            if key in low and low[key] not in (None, ''):
+                dur = _parse_duration(low[key])
+                if dur is not None:
+                    break
+
+        channel = ''
+        for key in ('channel', 'uploader', 'author', 'creator'):
+            if low.get(key):
+                channel = str(low[key]).strip()
+                break
+
+        desc = ''
+        for key in ('desc', 'description'):
+            if low.get(key):
+                desc = str(low[key]).strip()[:400]
+                break
+
+        tags = []
+        for key in ('tags', 'categories', 'category', 'cat', 'group', 'folder'):
+            if key in low and low[key]:
+                for t in _parse_tags_field(low[key]):
+                    if t not in tags:
+                        tags.append(t)
+
+        url = orig_url if (orig_url and vid.startswith('g_')) else (orig_url or f'https://www.youtube.com/watch?v={vid}')
+        local_path = str(low.get('local_path') or '').strip()
+        rec = {
+            'id': vid, 'url': url,
+            'title': title, 'duration': dur, 'channel': channel, 'desc': desc, 'tags': tags,
+        }
+        if local_path:
+            rec['local_path'] = local_path
+        return rec
+    return None
+
+
+def parse_import_data(content_text, filename=''):
+    text = (content_text or '').lstrip('\ufeff').strip()
+    ext = os.path.splitext((filename or '').lower())[1]
+    if not text:
+        return {'videos': [], 'stats': {'imported': 0, 'duplicates': 0, 'invalid': 0}, 'chipOrder': [], 'channel': '', 'title': ''}
+
+    raw_items, chip_order, meta_channel, meta_title = [], [], '', ''
+    is_json = ext == '.json' or text.startswith('{') or text.startswith('[')
+    if is_json:
+        try:
+            data = json.loads(text)
+            if isinstance(data, list):
+                raw_items = data
+            elif isinstance(data, dict):
+                meta_channel = str(data.get('channel') or '').strip()
+                meta_title = str(data.get('title') or '').strip()
+                if isinstance(data.get('chipOrder'), list):
+                    chip_order = [str(c).strip() for c in data['chipOrder'] if str(c).strip()]
+                for k in ('videos', 'urls', 'items', 'entries', 'data', 'links'):
+                    if isinstance(data.get(k), list):
+                        raw_items = data[k]
+                        break
+                if not raw_items and extract_video_id(data.get('url') or data.get('id')):
+                    raw_items = [data]
+            else:
+                raise ValueError('Unsupported JSON root structure')
+        except json.JSONDecodeError as e:
+            if ext == '.json':
+                raise ValueError(f'Invalid JSON file: {e}')
+            is_json = False
+
+    if not is_json:
+        is_csv = ext in ('.csv', '.tsv')
+        lines = [ln for ln in text.splitlines() if ln.strip() and not ln.strip().startswith('#')]
+        if not is_csv and lines:
+            first = lines[0]
+            if '\t' in first or (',' in first and not first.startswith('http')):
+                is_csv = True
+        if is_csv and lines:
+            sample = '\n'.join(lines[:10])
+            if ext == '.tsv' or ('\t' in lines[0] and ',' not in lines[0]):
+                delim = '\t'
+            else:
+                try:
+                    delim = csv.Sniffer().sniff(sample, delimiters=',;\t').delimiter
+                except Exception:
+                    delim = ';' if (';' in lines[0] and ',' not in lines[0]) else ','
+
+            rows = list(csv.reader(io.StringIO('\n'.join(lines)), delimiter=delim))
+            known_headers = {
+                'url', 'link', 'video_url', 'videourl', 'href', 'youtube_url',
+                'id', 'video_id', 'videoid', 'yt_id', 'title', 'name', 'video_title',
+                'category', 'categories', 'tags', 'tag', 'cat', 'group',
+                'duration', 'dur', 'length', 'seconds', 'channel', 'uploader', 'desc', 'description',
+            }
+            header_cells = [c.strip().lower() for c in rows[0]] if rows else []
+            has_header = any(c in known_headers for c in header_cells)
+            if has_header:
+                headers = [c.strip() for c in rows[0]]
+                for row in rows[1:]:
+                    if not any(cell.strip() for cell in row):
+                        continue
+                    d = {h: row[i].strip() for i, h in enumerate(headers) if h and i < len(row)}
+                    raw_items.append(d)
+            else:
+                for row in rows:
+                    cells = [c.strip() for c in row if c is not None]
+                    if not any(cells):
+                        continue
+                    vid, vid_idx = None, -1
+                    for idx, cell in enumerate(cells):
+                        vid = extract_video_id(cell)
+                        if vid:
+                            vid_idx = idx
+                            break
+                    if not vid:
+                        raw_items.append({'url': cells[0]})
+                        continue
+                    rest = [c for idx, c in enumerate(cells) if idx != vid_idx and c]
+                    title, dur, tags = '', None, []
+                    if len(rest) >= 2 and _parse_duration(rest[0]) is not None:
+                        dur, title = _parse_duration(rest[0]), rest[1]
+                        if len(rest) >= 3:
+                            tags = _parse_tags_field(rest[2])
+                    elif len(rest) == 1:
+                        if _parse_duration(rest[0]) is not None and len(rest[0]) <= 8:
+                            dur = _parse_duration(rest[0])
+                        else:
+                            title = rest[0]
+                    elif len(rest) >= 2:
+                        title = rest[0]
+                        if _parse_duration(rest[1]) is not None:
+                            dur = _parse_duration(rest[1])
+                            if len(rest) >= 3:
+                                tags = _parse_tags_field(rest[2])
+                        else:
+                            tags = _parse_tags_field(rest[1])
+                    raw_items.append({'id': vid, 'title': title, 'duration': dur, 'tags': tags})
+        else:
+            for ln in lines:
+                raw_items.append(ln.strip())
+
+    videos, by_id, duplicates, invalid = [], {}, 0, 0
+    for item in raw_items:
+        norm = _normalize_video_entry(item)
+        if not norm:
+            invalid += 1
+            continue
+        vid = norm['id']
+        if vid in by_id:
+            duplicates += 1
+            ex = by_id[vid]
+            if not ex['title'] and norm['title']:
+                ex['title'] = norm['title']
+            if ex['duration'] is None and norm['duration'] is not None:
+                ex['duration'] = norm['duration']
+            if not ex['channel'] and norm['channel']:
+                ex['channel'] = norm['channel']
+            if not ex['desc'] and norm['desc']:
+                ex['desc'] = norm['desc']
+            for t in norm['tags']:
+                if t not in ex['tags']:
+                    ex['tags'].append(t)
+        else:
+            by_id[vid] = norm
+            videos.append(norm)
+
+    seen_chips = {c.lower() for c in chip_order}
+    for v in videos:
+        for t in v['tags']:
+            if t.lower() not in seen_chips:
+                seen_chips.add(t.lower())
+                chip_order.append(t)
+
+    return {
+        'videos': videos,
+        'stats': {'imported': len(videos), 'duplicates': duplicates, 'invalid': invalid},
+        'chipOrder': chip_order,
+        'channel': meta_channel,
+        'title': meta_title,
+    }
+
+
+# ---------------- Workspace, Templates & Listing ----------------
+def _resolve_template_dir(template_id):
+    tid = (template_id or 'youtube').strip().lower()
+    cand = os.path.join(TEMPLATE, tid)
+    if os.path.isdir(cand) and os.path.exists(os.path.join(cand, 'index.html')):
+        return cand
+    return TEMPLATE
+
+
+def prepare_workspace(name, template_id='youtube'):
+    """Create (or reuse) an isolated workspace dir with the chosen offline ZIM UI template."""
+    ws = os.path.join(WORKSPACES, slugify(name))
+    for sub in ('videos', 'thumbs', 'subs', 'meta', 'src'):
+        os.makedirs(os.path.join(ws, sub), exist_ok=True)
+    tdir = _resolve_template_dir(template_id)
+    for f in ('index.html', 'app.js', 'style.css'):
+        src = os.path.join(tdir, f)
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(ws, f))
+    return ws
+
+
+def clean_workspace_videos(ws):
+    """Delete cached MP4s & temp src files in workspace to free disk space (e.g. 30 GB SSD)."""
+    freed = 0
+    for sub in ('videos', 'src'):
+        d = os.path.join(ws, sub)
+        if os.path.isdir(d):
+            for f in os.listdir(d):
+                p = os.path.join(d, f)
+                if os.path.isfile(p):
+                    try:
+                        freed += os.path.getsize(p)
+                        os.remove(p)
+                    except OSError:
+                        pass
+    return freed
+
+
+def list_videos(url, proxy_pool=None):
+    url = (url or '').strip()
+    if not url:
+        raise ValueError('URL is required')
+    pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
+    proxy = pool.next_proxy() if (pool.active() and pool.apply_to_listing) else None
+    ck_args = _ytdlp_cookie_args()
+    cmd = [YTDLP, '--flat-playlist', '-J', '--no-warnings', *ck_args]
+    if proxy:
+        cmd += ['--proxy', proxy]
+    cmd.append(url)
+    r = _run(cmd)
+    if r.returncode != 0 and proxy and len(pool.pool) > 1:
+        pool.mark_failed(proxy)
+        proxy2 = pool.next_proxy(exclude={proxy})
+        if proxy2:
+            r = _run([YTDLP, '--flat-playlist', '-J', '--no-warnings', *ck_args, '--proxy', proxy2, url])
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout or 'yt-dlp failed')[-500:])
+    d = json.loads(r.stdout.lstrip('\ufeff'))
+    entries = d.get('entries')
+    if entries is None:
+        entries = [d] if d.get('id') else []
+    channel = (d.get('channel') or d.get('uploader') or d.get('title') or '').strip()
+    is_yt = 'youtube' in (d.get('extractor') or '').lower() or 'youtu' in url.lower()
+    vids, seen = [], set()
+    for e in entries:
+        if not isinstance(e, dict) or not (e.get('id') or e.get('url') or e.get('webpage_url')):
+            continue
+        e_url = (e.get('webpage_url') or e.get('url') or '').strip()
+        raw_id = str(e.get('id') or '')
+        if is_yt and _YT_ID_RE.match(raw_id):
+            vid = raw_id
+            v_url = f'https://www.youtube.com/watch?v={vid}'
+        else:
+            v_url = e_url if e_url.startswith(('http://', 'https://')) else url
+            vid = extract_video_id(v_url) or ('g_' + hashlib.sha1((raw_id or v_url).encode('utf-8')).hexdigest()[:10])
+        if vid in seen:
+            continue
+        seen.add(vid)
+        vids.append({
+            'id': vid,
+            'url': v_url,
+            'title': (e.get('title') or '').strip(),
+            'duration': _parse_duration(e.get('duration')),
+            'channel': (e.get('channel') or e.get('uploader') or channel).strip(),
+            'desc': (e.get('description') or '').strip()[:300],
+            'tags': [],
+        })
+    return {'channel': channel, 'count': len(vids), 'videos': vids}
+
+
+LOCAL_MEDIA_EXTS = {'.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v', '.mp3', '.m4a', '.opus', '.ogg', '.wav'}
+
+
+def scan_local_media_folder(folder_path):
+    """Scan a local folder of videos/audio files to package directly into an offline ZIM."""
+    if not (folder_path or '').strip():
+        raise ValueError('Select a local media folder')
+    ap = os.path.abspath(folder_path.strip())
+    if not ap or not os.path.isdir(ap):
+        raise ValueError(f'Folder does not exist: {ap}')
+    vids, chips = [], []
+    for root, dirs, fnames in os.walk(ap):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.'))
+        rel_dir = os.path.relpath(root, ap)
+        cat = '' if rel_dir == '.' else rel_dir.split(os.sep)[0].replace('_', ' ').title()
+        if cat and cat not in chips:
+            chips.append(cat)
+        for fn in sorted(fnames):
+            ext = os.path.splitext(fn.lower())[1]
+            if ext not in LOCAL_MEDIA_EXTS:
+                continue
+            full = os.path.join(root, fn)
+            vid = 'loc_' + hashlib.sha1(full.encode('utf-8')).hexdigest()[:10]
+            title = os.path.splitext(fn)[0].replace('_', ' ').replace('-', ' ').strip()
+            vids.append({
+                'id': vid,
+                'url': '',
+                'local_path': full,
+                'title': title,
+                'duration': None,
+                'channel': os.path.basename(ap),
+                'desc': '',
+                'tags': [cat] if cat else [],
+            })
+    return {'channel': os.path.basename(ap), 'count': len(vids), 'videos': vids, 'chipOrder': chips}
+
+
+def fetch_missing_metadata(ids, max_workers=4, proxy_pool=None):
+    """Resolve title, duration, channel, description snippet, and YouTube tags via yt-dlp."""
+    pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
+    ck_args = _ytdlp_cookie_args()
+
+    def _one(vid):
+        proxy = pool.next_proxy() if (pool.active() and pool.apply_to_listing) else None
+        cmd = [YTDLP, '--dump-json', '--no-download', '--no-playlist', '--no-warnings', *ck_args]
+        if proxy:
+            cmd += ['--proxy', proxy]
+        target_u = vid if str(vid).startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
+        cmd.append(target_u)
+        r = _run(cmd)
+        if r.returncode != 0 or not r.stdout.strip():
+            if proxy:
+                pool.mark_failed(proxy)
+            return vid, None
+        try:
+            d = json.loads(r.stdout.lstrip('\ufeff').splitlines()[0])
+            return vid, {
+                'id': vid,
+                'title': (d.get('title') or '').strip(),
+                'duration': _parse_duration(d.get('duration')),
+                'channel': (d.get('channel') or d.get('uploader') or '').strip(),
+                'desc': (d.get('description') or '').strip()[:350],
+                'yt_tags': (d.get('tags') or [])[:8],
+            }
+        except Exception:
+            return vid, None
+
+    results, failed = {}, []
+    with ThreadPoolExecutor(max_workers=max(1, min(max_workers, 6))) as ex:
+        futs = [ex.submit(_one, vid) for vid in ids]
+        for fut in as_completed(futs):
+            vid, info = fut.result()
+            if info:
+                results[vid] = info
+            else:
+                failed.append(vid)
+    return {'resolved': results, 'failed': failed}
+
+
+# ---------------- Download + Smart Remux / Fast Encode ----------------
+_YTDLP_PCT_RE = re.compile(
+    r'\[download\]\s+(\d+(?:\.\d+)?)%(?:\s+of\s+~?\s*([^\s]+))?(?:\s+at\s+([^\s]+))?(?:\s+ETA\s+([^\s]+))?'
+)
+
+
+def _is_mp4_h264_aac(info_dict, src_path):
+    """Check yt-dlp info.json to see if stream is already browser/Kiwix-safe H.264 + AAC MP4."""
+    if not src_path.lower().endswith('.mp4') or not isinstance(info_dict, dict):
+        return False
+    vc = str(info_dict.get('vcodec') or '').lower()
+    ac = str(info_dict.get('acodec') or '').lower()
+    v_ok = vc.startswith(('avc1', 'h264'))
+    a_ok = (not ac) or ac == 'none' or ac.startswith(('mp4a', 'aac'))
+    return v_ok and a_ok
+
+
+def fetch_video(vid, ws, title='', subs_enabled=True, subs_langs='en.*,id.*',
+                crf=DEF_CRF, preset=DEF_PRESET, maxh=DEF_MAXH, fps=DEF_FPS, audio=DEF_AUDIO,
+                speed_mode='smart_copy', threads=0, proxy_pool=None,
+                duration_hint=None, source_url='', local_path='', audio_only=False,
+                log=print, progress_cb=None, stop_event=None):
+    """
+    Download (or import local media) + remux/encode one video/audio into ws/videos/<id>.mp4|.m4a (+meta+subs).
+    Supports cookies, generic yt-dlp URLs, audio-only mode, local folders, and rotating proxy failover.
+    """
+    if stop_event and stop_event.is_set():
+        raise BuildCancelled('Build cancelled by user')
+
+    if not re.fullmatch(r'[a-zA-Z0-9_-]{1,160}', vid):
+        raise ValueError('Invalid media identifier')
+    if local_path and not os.path.isfile(local_path):
+        raise FileNotFoundError('Missing local media: ' + local_path)
+    is_audio_only = bool(audio_only) or (int(maxh or 0) == 0)
+    target_ext = '.m4a' if is_audio_only else '.mp4'
+    target = os.path.join(ws, 'videos', vid + target_ext)
+    if not local_path and os.path.exists(target) and os.path.getsize(target) > 2000:
+        if progress_cb:
+            progress_cb('cached', 100.0, 'already cached')
+        return {'id': vid, 'size': os.path.getsize(target), 'skipped': True}
+
+    final_target = target
+    if local_path and (os.path.normcase(os.path.realpath(local_path)) == os.path.normcase(os.path.realpath(final_target))
+                       or os.path.normcase(os.path.realpath(local_path)).startswith(os.path.normcase(os.path.realpath(os.path.join(ws,'src'))) + os.sep)):
+        raise ValueError('Use an input outside the output workspace')
+    target = os.path.join(ws, 'src', '.pending-' + secrets.token_hex(8) + target_ext)
+    label = (title or vid)[:56]
+    ck_args = _ytdlp_cookie_args()
+    media_url = (source_url or '').strip() or f'https://www.youtube.com/watch?v={vid}'
+
+    # Local media file ingestion (zero network!)
+    if local_path and os.path.isfile(local_path):
+        src = local_path
+        info_dict = {'id': vid, 'title': title or os.path.splitext(os.path.basename(local_path))[0]}
+        dur_sec = duration_hint or 0
+        active_proxy = None
+        log(f'📂 Importing local media {os.path.basename(local_path)} — {label}')
+        subs_enabled = False
+    else:
+        if is_audio_only:
+            fmt = 'ba[ext=m4a]/ba/b'
+        elif speed_mode == 'smart_copy':
+            fmt = f'bv*[height<={maxh}][vcodec^=avc1]+ba[ext=m4a]/b[height<={maxh}][ext=mp4]/bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
+        else:
+            fmt = f'bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
+
+        def _on_dl_line(line):
+            m = _YTDLP_PCT_RE.search(line)
+            if m and progress_cb:
+                pct = float(m.group(1))
+                size_s, spd_s, eta_s = m.group(2) or '', m.group(3) or '', m.group(4) or ''
+                parts = [f'{pct:.0f}%']
+                if spd_s and spd_s != 'Unknown':
+                    parts.append(spd_s)
+                if size_s:
+                    parts.append(size_s)
+                if eta_s and eta_s != 'Unknown':
+                    parts.append(f'ETA {eta_s}')
+                progress_cb('download', min(100.0, pct), ' · '.join(parts))
+
+        pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else None
+        max_attempts = min(pool.retries, max(1, len(pool.pool))) if (pool and pool.active()) else 1
+        tried_proxies = set()
+        active_proxy = None
+        src = os.path.join(ws, 'src', vid + ('.m4a' if is_audio_only else '.mp4'))
+        last_err = ''
+        q_tag = 'audio-only' if is_audio_only else f'{maxh}p'
+
+        for attempt in range(1, max_attempts + 1):
+            active_proxy = pool.next_proxy(exclude=tried_proxies) if (pool and pool.active()) else None
+            if active_proxy:
+                tried_proxies.add(active_proxy)
+                log(f'↓ Downloading {vid} ({q_tag}) via proxy {mask_proxy_url(active_proxy)} — {label}')
+            else:
+                log(f'↓ Downloading {vid} ({q_tag}) — {label}')
+            if progress_cb:
+                progress_cb('download', 0.0, 'starting download…' + (f' (proxy #{attempt})' if active_proxy else ''))
+
+            dl_cmd = [
+                YTDLP, *_ytdlp_ffmpeg_args(), *ck_args,
+                '-f', fmt,
+                '--no-playlist', '--no-warnings', '--newline', '--progress',
+                '--retries', '4', '--fragment-retries', '8',
+                '--write-info-json',
+            ]
+            if not is_audio_only:
+                dl_cmd += ['--merge-output-format', 'mp4']
+            if active_proxy:
+                dl_cmd += ['--proxy', active_proxy]
+            dl_cmd += [
+                '-o', os.path.join(ws, 'src', f'{vid}.%(ext)s'),
+                media_url,
+            ]
+            rc, tail = _run_cancellable(dl_cmd, stop_event=stop_event, line_cb=_on_dl_line)
+
+            src = os.path.join(ws, 'src', vid + target_ext)
+            if not os.path.exists(src):
+                cands = [p for p in glob.glob(os.path.join(ws, 'src', vid + '.*'))
+                         if not p.endswith('.info.json') and not p.endswith('.part')]
+                if cands:
+                    src = cands[0]
+
+            if os.path.exists(src):
+                break
+
+            # Automatic 403 Forbidden fallback: retry once with alternate YouTube player clients
+            if ('403' in tail or 'Forbidden' in tail) and 'youtu' in media_url.lower():
+                log(f'↻ HTTP 403 on {vid} — retrying with alternate YouTube player clients (android_vr/tv/web_safari)…')
+                for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+                fb_cmd = list(dl_cmd)
+                fb_cmd[1:1] = ['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari']
+                rc, tail = _run_cancellable(fb_cmd, stop_event=stop_event, line_cb=_on_dl_line)
+                src = os.path.join(ws, 'src', vid + target_ext)
+                if not os.path.exists(src):
+                    cands = [p for p in glob.glob(os.path.join(ws, 'src', vid + '.*'))
+                             if not p.endswith('.info.json') and not p.endswith('.part')]
+                    if cands:
+                        src = cands[0]
+                if os.path.exists(src):
+                    break
+
+            last_err = tail[-300:] or f'exit code {rc}'
+            if '403' in last_err:
+                last_err += ' (Tip: click "🍪 Cookies / yt-dlp" → "Update yt-dlp Now")'
+            if active_proxy and pool:
+                pool.mark_failed(active_proxy)
+                if attempt < max_attempts:
+                    log(f'↻ Proxy {mask_proxy_url(active_proxy)} failed, rotating to next proxy ({attempt + 1}/{max_attempts})…')
+                    for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
+                        try:
+                            os.remove(p)
+                        except OSError:
+                            pass
+
+        if not os.path.exists(src):
+            raise RuntimeError('download failed: ' + last_err)
+
+        info_path = os.path.join(ws, 'src', vid + '.info.json')
+        dur_sec = duration_hint or 0
+        info_dict = None
+        if os.path.exists(info_path):
+            try:
+                info_dict = json.load(open(info_path, encoding='utf-8'))
+                if info_dict.get('duration'):
+                    dur_sec = float(info_dict['duration'])
+            except Exception:
+                info_dict = None
+
+    remuxed = False
+    if is_audio_only:
+        log(f'🎵 Packaging audio {vid} (AAC {audio})')
+        if progress_cb:
+            progress_cb('encode', 40.0, 'packaging audio…')
+        if src.lower().endswith('.m4a') and speed_mode == 'smart_copy':
+            rc_a, _ = _run_cancellable([
+                FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+                '-i', src, '-vn', '-c:a', 'copy', '-movflags', '+faststart', target,
+            ], stop_event=stop_event)
+            if rc_a == 0 and os.path.exists(target) and os.path.getsize(target) > 1000:
+                remuxed = True
+        if not remuxed:
+            rc_a, tail_a = _run_cancellable([
+                FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+                '-i', src, '-vn', '-c:a', 'aac', '-b:a', str(audio or '64k'), '-ac', '2',
+                '-movflags', '+faststart', target,
+            ], stop_event=stop_event)
+            if rc_a != 0 or not os.path.exists(target) or os.path.getsize(target) < 1000:
+                raise RuntimeError('audio encode failed: ' + (tail_a[-300:] or f'exit code {rc_a}'))
+        if progress_cb:
+            progress_cb('encode', 100.0, 'audio ready')
+        remuxed = True
+    elif speed_mode == 'smart_copy' and (_is_mp4_h264_aac(info_dict, src) or (local_path and src.lower().endswith('.mp4'))):
+        log(f'⚡ Fast Remux {vid} (native H.264/AAC — zero re-encode)')
+        if progress_cb:
+            progress_cb('encode', 50.0, 'fast remux (stream copy)…')
+        rc_cp, _ = _run_cancellable([
+            FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+            '-i', src, '-c', 'copy', '-movflags', '+faststart', target,
+        ], stop_event=stop_event)
+        if rc_cp == 0 and os.path.exists(target) and os.path.getsize(target) > 2000:
+            remuxed = True
+            if progress_cb:
+                progress_cb('encode', 100.0, 'remux done')
+
+    if not remuxed:
+        use_preset = str(preset or 'veryfast')
+        if speed_mode == 'smart_copy':
+            use_preset = 'veryfast'
+        log(f'⚙ Encoding {vid} ({maxh}p, CRF {crf}, preset {use_preset}, AAC {audio})')
+        if progress_cb:
+            progress_cb('encode', 0.0, f'encoding ({use_preset})…')
+
+        def _on_enc_line(line):
+            if line.startswith('out_time_us='):
+                try:
+                    us = int(line.split('=', 1)[1].strip())
+                    if dur_sec and dur_sec > 0 and us >= 0 and progress_cb:
+                        pct = min(99.5, (us / 1_000_000.0) / dur_sec * 100.0)
+                        progress_cb('encode', pct, f'encoding {pct:.0f}%')
+                except ValueError:
+                    pass
+            elif line.startswith('progress=end') and progress_cb:
+                progress_cb('encode', 100.0, 'encode done')
+
+        vf = f"fps={fps},scale=w=-2:h='min({maxh},ih)':flags=lanczos"
+        enc_cmd = [
+            FFMPEG, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
+            '-progress', 'pipe:1',
+            '-i', src,
+            '-vf', vf,
+            '-c:v', 'libx264', '-preset', use_preset, '-crf', str(crf),
+            '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', str(audio), '-ac', '2',
+            '-movflags', '+faststart',
+        ]
+        if int(threads or 0) > 0:
+            enc_cmd += ['-threads', str(int(threads))]
+        enc_cmd.append(target)
+
+        rc_enc, tail_enc = _run_cancellable(enc_cmd, stop_event=stop_event, line_cb=_on_enc_line)
+        if rc_enc != 0 or not os.path.exists(target) or os.path.getsize(target) < 2000:
+            if os.path.exists(target):
+                try:
+                    os.remove(target)
+                except OSError:
+                    pass
+            raise RuntimeError('encode failed: ' + (tail_enc[-300:] or f'exit code {rc_enc}'))
+
+    if subs_enabled and (subs_langs or '').strip():
+        if progress_cb:
+            progress_cb('subs', 95.0, 'fetching captions…')
+        try:
+            sub_cmd = [
+                YTDLP, *_ytdlp_ffmpeg_args(), *ck_args,
+                '--skip-download', '--no-warnings',
+                '--write-subs', '--write-auto-subs',
+                '--sub-langs', subs_langs.strip(),
+                '--convert-subs', 'vtt',
+            ]
+            if active_proxy:
+                sub_cmd += ['--proxy', active_proxy]
+            sub_cmd += [
+                '-o', os.path.join(ws, 'subs', f'{vid}.%(ext)s'),
+                media_url,
+            ]
+            _run_cancellable(sub_cmd, stop_event=stop_event)
+        except BuildCancelled:
+            raise
+        except Exception:
+            pass
+
+    meta_dst = os.path.join(ws, 'meta', vid + '.json')
+    if info_dict is not None:
+        try:
+            slim = {k: info_dict.get(k) for k in (
+                'id', 'title', 'description', 'upload_date',
+                'duration', 'view_count', 'uploader', 'channel_url',
+                'thumbnail', 'tags', 'categories',
+            )}
+            if title and not slim.get('title'):
+                slim['title'] = title
+            json.dump(slim, open(meta_dst, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+    elif not os.path.exists(meta_dst):
+        json.dump({'id': vid, 'title': title or vid, 'duration': int(dur_sec or 0)},
+                  open(meta_dst, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+
+    for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+    if stop_event and stop_event.is_set():
+        raise BuildCancelled('Cancelled before publishing media')
+    os.replace(target, final_target)
+    sz = os.path.getsize(final_target)
+    if progress_cb:
+        progress_cb('done', 100.0, f'{sz / 1048576:.1f} MiB')
+    log(f'✓ Ready {vid} ({sz / 1048576:.1f} MiB' + (' · remuxed' if remuxed else '') + ')')
+    return {'id': vid, 'size': sz, 'skipped': False, 'remuxed': remuxed}
+
+
+def _thumb(vid, ws):
+    dst = os.path.join(ws, 'thumbs', vid + '.jpg')
+    if os.path.exists(dst) and os.path.getsize(dst) > 1000:
+        return dst
+    vp = os.path.join(ws, 'videos', vid + '.mp4')
+    if not os.path.exists(vp):
+        return None
+    _run([
+        FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+        '-ss', '0.5', '-i', vp, '-frames:v', '1',
+        '-vf', 'scale=480:-2', '-q:v', '4', dst,
+    ])
+    if not os.path.exists(dst) or os.path.getsize(dst) < 500:
+        _run([
+            FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+            '-i', vp, '-frames:v', '1',
+            '-vf', 'scale=480:-2', '-q:v', '4', dst,
+        ])
+    return dst if (os.path.exists(dst) and os.path.getsize(dst) > 200) else None
+
+
+def save_workspace_plan(ws, title, channel, videos_spec, chip_order, metadata=None, template_id='youtube'):
+    plan = {
+        'title': title,
+        'channel': channel,
+        'template': template_id or 'youtube',
+        'chipOrder': list(chip_order or []),
+        'metadata': metadata or {},
+        'videos': [
+            {
+                'id': v['id'],
+                'local_path': v.get('local_path', ''),
+                'url': v.get('url', ''),
+                'title': v.get('title', ''),
+                'tags': list(v.get('tags') or []),
+                'channel': v.get('channel', ''),
+                'duration': v.get('duration'),
+                'desc': v.get('desc', ''),
+            }
+            for v in (videos_spec or [])
+        ],
+    }
+    with open(os.path.join(ws, 'categories.json'), 'w', encoding='utf-8') as fh:
+        json.dump(plan, fh, ensure_ascii=False, indent=2)
+
+
+def load_workspace_plan(ws):
+    p = os.path.join(ws, 'categories.json')
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding='utf-8'))
+        except Exception:
+            pass
+    return None
+
+
+def _vtt_to_plain_text(vtt_path, max_chars=8000):
+    """Extract clean deduplicated caption text from WebVTT for offline Kiwix full-text indexing."""
+    try:
+        raw = open(vtt_path, 'r', encoding='utf-8', errors='replace').read()
+    except Exception:
+        return ''
+    lines = []
+    prev = ''
+    for ln in raw.splitlines():
+        s = ln.strip()
+        if not s or s.startswith(('WEBVTT', 'Kind:', 'Language:', 'NOTE')) or '-->' in s or s.isdigit():
+            continue
+        s = re.sub(r'<[^>]+>', '', s).strip()
+        if s and s != prev:
+            lines.append(s)
+            prev = s
+    return ' '.join(lines)[:max_chars]
+
+
+def _write_searchable_video_stub(ws, vrec, transcript_text=''):
+    """Generate a lightweight Kiwix-searchable HTML page per video/audio (v/<id>.html) with transcript."""
+    import html as html_mod
+    esc = html_mod.escape
+    vdir = os.path.join(ws, 'v')
+    os.makedirs(vdir, exist_ok=True)
+    vid = vrec['id']
+    media_tag = (
+        f'<audio controls style="width:100%" src="../{esc(vrec["src"])}"></audio>'
+        if vrec.get('is_audio') else
+        f'<video controls playsinline style="width:100%;max-height:72vh;background:#000;border-radius:10px" poster="../{esc(vrec["thumb"])}" src="../{esc(vrec["src"])}">'
+        + ''.join(
+            f'<track kind="captions" label="{esc(t["label"])}" srclang="{esc(t["lang"])}" src="../{esc(t["file"])}"{" default" if i == 0 else ""}>'
+            for i, t in enumerate(vrec.get('subTracks') or [])
+        )
+        + '</video>'
+    )
+    tags_html = ''.join(f'<span style="display:inline-block;padding:2px 8px;margin:2px;border-radius:99px;background:#22283a;font-size:12px">{esc(t)}</span>' for t in (vrec.get('tags') or []))
+    tr_html = f'<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:700">Offline Transcript / Captions</summary><p style="white-space:pre-wrap;color:#b8c2d8;font-size:13px">{esc(transcript_text)}</p></details>' if transcript_text else ''
+    doc = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(vrec['title'])}</title>
+<style>body{{margin:0;background:#0f1117;color:#eef2fa;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
+.wrap{{max-width:960px;margin:0 auto;padding:18px}}a{{color:#60a5fa}}</style></head>
+<body><div class="wrap">
+<p><a href="../index.html#/watch/{esc(vid)}">← Open in Full Archive Player</a> · <a href="../index.html">All Videos</a></p>
+{media_tag}
+<h1 style="font-size:20px;margin:14px 0 6px">{esc(vrec['title'])}</h1>
+<div style="color:#8f9bb3;font-size:13px;margin-bottom:10px">{esc(vrec.get('channel') or '')} {tags_html}</div>
+<p style="white-space:pre-wrap">{esc(vrec.get('desc') or '')}</p>
+{tr_html}
+</div></body></html>"""
+    with open(os.path.join(vdir, vid + '.html'), 'w', encoding='utf-8') as fh:
+        fh.write(doc)
+
+
+def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, template_id='youtube', progress_cb=None):
+    """Scan ws/videos + ws/meta -> thumbs, searchable v/<id>.html stubs, template files, ws/manifest.json + ws/data.js."""
+    tdir = _resolve_template_dir(template_id)
+    for f in ('index.html', 'app.js', 'style.css'):
+        src = os.path.join(tdir, f)
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(ws, f))
+
+    spec_map, order = {}, []
+    if videos_spec:
+        for v in videos_spec:
+            vid = v['id']
+            if vid not in spec_map:
+                spec_map[vid] = v
+                order.append(vid)
+    else:
+        plan = load_workspace_plan(ws)
+        if plan and plan.get('videos'):
+            for v in plan['videos']:
+                vid = v['id']
+                if vid not in spec_map:
+                    spec_map[vid] = v
+                    order.append(vid)
+            if chip_order is None:
+                chip_order = plan.get('chipOrder', [])
+            if not channel:
+                channel = plan.get('channel', '')
+        else:
+            vdir = os.path.join(ws, 'videos')
+            if os.path.isdir(vdir):
+                for f in sorted(os.listdir(vdir)):
+                    if f.endswith(('.mp4', '.m4a')):
+                        order.append(os.path.splitext(f)[0])
+
+    videos = []
+    total = len(order) or 1
+    subs_dir = os.path.join(ws, 'subs')
+    subs_files = sorted(os.listdir(subs_dir)) if os.path.isdir(subs_dir) else []
+
+    for idx, vid in enumerate(order, 1):
+        vp_mp4 = os.path.join(ws, 'videos', vid + '.mp4')
+        vp_m4a = os.path.join(ws, 'videos', vid + '.m4a')
+        is_audio = False
+        if os.path.exists(vp_mp4) and os.path.getsize(vp_mp4) >= 1000:
+            vp = vp_mp4
+            rel_src = 'videos/' + vid + '.mp4'
+        elif os.path.exists(vp_m4a) and os.path.getsize(vp_m4a) >= 1000:
+            vp = vp_m4a
+            rel_src = 'videos/' + vid + '.m4a'
+            is_audio = True
+        else:
+            continue
+
+        meta_path = os.path.join(ws, 'meta', vid + '.json')
+        try:
+            d = json.load(open(meta_path, encoding='utf-8')) if os.path.exists(meta_path) else {}
+        except Exception:
+            d = {}
+
+        spec = spec_map.get(vid, {})
+        # Fix: preserve exact VTT filename (including -orig!) in subTracks so captions never 404
+        sub_tracks = []
+        seen_lang = set()
+        for f in subs_files:
+            if f.startswith(vid + '.') and f.endswith('.vtt'):
+                raw_code = f[len(vid) + 1:-4]
+                clean_lang = raw_code.removesuffix('-orig')
+                if clean_lang in seen_lang and raw_code.endswith('-orig'):
+                    continue
+                seen_lang.add(clean_lang)
+                lbl = clean_lang.upper() + (' (Auto)' if raw_code.endswith('-orig') else '')
+                sub_tracks.append({'lang': clean_lang, 'label': lbl, 'file': 'subs/' + f})
+        subs = [t['lang'] for t in sub_tracks]
+
+        th = None if is_audio else _thumb(vid, ws)
+        v_tags = list(spec.get('tags') or [])
+        v_title = (d.get('title') or spec.get('title') or vid).strip()
+        v_chan = (d.get('uploader') or spec.get('channel') or channel or '').strip()
+
+        vrec = {
+            'id': vid,
+            'title': v_title,
+            'channel': v_chan,
+            'desc': (d.get('description') or spec.get('desc') or '').strip(),
+            'date': d.get('upload_date') or '',
+            'dur': int(d.get('duration') or spec.get('duration') or 0),
+            'size': os.path.getsize(vp),
+            'views': d.get('view_count') or 0,
+            'tags': v_tags,
+            'subs': subs,
+            'subTracks': sub_tracks,
+            'is_audio': is_audio,
+            'thumb': ('thumbs/' + os.path.basename(th)) if th else '',
+            'src': rel_src,
+        }
+        transcript = ''
+        if sub_tracks:
+            transcript = _vtt_to_plain_text(os.path.join(ws, *sub_tracks[0]['file'].split('/')))
+        _write_searchable_video_stub(ws, vrec, transcript_text=transcript)
+        videos.append(vrec)
+        if progress_cb:
+            progress_cb(idx, total)
+
+    final_chips, seen_chips = [], set()
+    used_tags = {t for v in videos for t in v['tags']}
+    for c in (chip_order or []):
+        c = str(c).strip()
+        if c and c in used_tags and c not in seen_chips:
+            seen_chips.add(c)
+            final_chips.append(c)
+    for v in videos:
+        for t in v['tags']:
+            if t and t not in seen_chips:
+                seen_chips.add(t)
+                final_chips.append(t)
+
+    manifest = {
+        'channel': channel or '',
+        'title': title or 'Offline Archive',
+        'template': template_id or 'youtube',
+        'count': len(videos),
+        'chipOrder': final_chips,
+        'videos': videos,
+    }
+    payload = json.dumps(manifest, ensure_ascii=False, separators=(',', ':'))
+    with open(os.path.join(ws, 'manifest.json'), 'w', encoding='utf-8') as fh:
+        fh.write(payload)
+    with open(os.path.join(ws, 'data.js'), 'w', encoding='utf-8') as fh:
+        fh.write('window.MANIFEST=' + payload + ';\n')
+    return manifest
+
+
+def _make_illustration(ws):
+    tdir = os.path.join(ws, 'thumbs')
+    if not os.path.isdir(tdir):
+        return None
+    thumbs = sorted(f for f in os.listdir(tdir) if f.lower().endswith(('.jpg', '.jpeg', '.png')))
+    if not thumbs:
+        return None
+    src = os.path.join(tdir, thumbs[0])
+    dst = os.path.join(ws, '_illu48.png')
+    try:
+        _run([
+            FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+            '-i', src, '-vf', "crop='min(iw,ih)':'min(iw,ih)',scale=48:48", dst,
+        ])
+        if os.path.exists(dst) and os.path.getsize(dst) > 100:
+            with open(dst, 'rb') as fh:
+                return fh.read()
+    except Exception:
+        return None
+    finally:
+        if os.path.exists(dst):
+            try:
+                os.remove(dst)
+            except OSError:
+                pass
+    return None
+
+
+def build_zim(zim_path, ws, title, name, language='eng', description='',
+              creator_name='', publisher='', tags='_videos:yes;_pictures:yes;_ftindex:yes',
+              progress_cb=None, stop_event=None):
+    from libzim.writer import Creator, FileProvider, Hint
+
+    if stop_event and stop_event.is_set():
+        raise BuildCancelled('Build cancelled by user')
+
+    # Read manifest titles so each v/<id>.html page is indexed under its real video title!
+    title_map = {'index.html': title or name}
+    man_path = os.path.join(ws, 'manifest.json')
+    if os.path.isfile(man_path):
+        try:
+            man = json.load(open(man_path, encoding='utf-8'))
+            for v in (man.get('videos') or []):
+                if v.get('id') and v.get('title'):
+                    title_map['v/' + v['id'] + '.html'] = v['title']
+        except Exception:
+            pass
+
+    files = []
+    for n in ('index.html', 'style.css', 'app.js', 'data.js', 'manifest.json'):
+        p = os.path.join(ws, n)
+        if os.path.exists(p):
+            files.append((n, p))
+    for d in ('v', 'videos', 'thumbs', 'subs'):
+        dp = os.path.join(ws, d)
+        if os.path.isdir(dp):
+            for f in sorted(os.listdir(dp)):
+                full = os.path.join(dp, f)
+                if os.path.isfile(full):
+                    files.append((d + '/' + f, full))
+
+    if not files:
+        raise RuntimeError('No files found in workspace to package')
+
+    if not any(rel == 'index.html' for rel, _ in files):
+        raise ValueError('Missing main page in workspace')
+    parent = os.path.dirname(os.path.abspath(zim_path))
+    os.makedirs(parent, exist_ok=True)
+    import tempfile
+    from libzim.reader import Archive
+    # Keep the last known good ZIM until the new archive is closed and verified.
+    with tempfile.TemporaryDirectory(dir=parent, prefix='.zmk-') as staging:
+        pending = os.path.join(staging, 'output.zim')
+        illu_bytes = _make_illustration(ws)
+        lang3 = (language or 'eng').strip()[:3] or 'eng'
+    
+        class Item:
+            def __init__(self, p, m, path, item_title, is_front):
+                self._p, self._m, self._path, self._t, self._front = p, m, path, item_title, is_front
+            def get_path(self): return self._path
+            def get_mimetype(self): return self._m
+            def get_title(self): return self._t
+            def get_hints(self): return {Hint.FRONT_ARTICLE: self._front}
+            def get_contentprovider(self): return FileProvider(self._p)
+            def get_filename(self): return self._p
+    
+        total_files = len(files)
+        n = 0
+        creator = Creator(pending)
+        creator.config_verbose(False)
+        creator.config_clustersize(1024 * 1024)
+        creator.config_indexing(True, lang3)
+    
+        with creator:
+            if illu_bytes:
+                try:
+                    creator.add_illustration(illu_bytes, 48)   # libzim 4.x
+                except TypeError:
+                    creator.add_illustration(48, illu_bytes)   # libzim 3.x fallback
+            creator.add_metadata('Title', title or name)
+            creator.add_metadata('Name', slugify(name))
+            creator.add_metadata('Language', lang3)
+            creator.add_metadata('Date', datetime.date.today().isoformat())
+            if creator_name:
+                creator.add_metadata('Creator', creator_name)
+            if publisher:
+                creator.add_metadata('Publisher', publisher)
+            if description:
+                creator.add_metadata('Description', description)
+            if tags:
+                creator.add_metadata('Tags', tags)
+
+            for path, full in files:
+                if stop_event and stop_event.is_set():
+                    raise BuildCancelled('Build cancelled during ZIM packaging')
+                mime = MIMES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream')
+                is_front = (path == 'index.html') or (path.startswith('v/') and path.endswith('.html'))
+                item_title = title_map.get(path, os.path.basename(path))
+                creator.add_item(Item(full, mime, path, item_title, is_front))
+                n += 1
+                if progress_cb:
+                    progress_cb(n, total_files)
+            creator.set_mainpath('index.html')
+        if stop_event and stop_event.is_set():
+            raise BuildCancelled('Build cancelled')
+        archive = Archive(pending)
+        try:
+            if not archive.has_main_entry or not archive.check():
+                raise RuntimeError('Archive validation failed')
+        finally:
+            del archive
+        if stop_event and stop_event.is_set():
+            raise BuildCancelled('Build cancelled')
+        os.replace(pending, zim_path)
+
+    return {'path': zim_path, 'items': n, 'size': os.path.getsize(zim_path)}
+
+
+def list_zims(out_dir=None):
+    d = out_dir or OUT_DIR
+    os.makedirs(d, exist_ok=True)
+    items = []
+    for f in sorted(os.listdir(d)):
+        if not f.lower().endswith('.zim'):
+            continue
+        p = os.path.join(d, f)
+        if os.path.isfile(p):
+            st = os.stat(p)
+            items.append({
+                'filename': f, 'name': f[:-4], 'path': p,
+                'size': st.st_size, 'mtime': int(st.st_mtime),
+            })
+    items.sort(key=lambda x: x['mtime'], reverse=True)
+    return items
+
+
+def list_workspaces():
+    os.makedirs(WORKSPACES, exist_ok=True)
+    out = []
+    for slug in sorted(os.listdir(WORKSPACES)):
+        ws = os.path.join(WORKSPACES, slug)
+        if not os.path.isdir(ws):
+            continue
+        vdir = os.path.join(ws, 'videos')
+        mp4s = [f for f in os.listdir(vdir) if f.endswith('.mp4')] if os.path.isdir(vdir) else []
+        total_bytes = sum(os.path.getsize(os.path.join(vdir, f)) for f in mp4s)
+        plan = load_workspace_plan(ws) or {}
+        out.append({
+            'slug': slug,
+            'title': plan.get('title') or slug,
+            'channel': plan.get('channel') or '',
+            'template': plan.get('template') or 'youtube',
+            'video_count': len(mp4s),
+            'size': total_bytes,
+            'chipOrder': plan.get('chipOrder') or [],
+            'has_plan': bool(plan),
+        })
+    return out

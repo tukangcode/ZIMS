@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classic Video Archive</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="cl-top">
+  <div class="cl-inner">
+    <a class="cl-brand" href="#/">
+      <span class="cl-badge">ARCHIVE</span>
+      <span class="cl-title-wrap">
+        <b id="brand">Offline Archive</b>
+        <small id="brandsub"></small>
+      </span>
+    </a>
+
+    <form class="cl-search" id="searchform" role="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Search videos, tags, description…" aria-label="Search">
+      <button type="submit">Search</button>
+    </form>
+
+    <span class="cl-hits" id="hits"></span>
+  </div>
+</header>
+
+<nav class="cl-catbar">
+  <div class="cl-inner cl-chips" id="chips" aria-label="Categories"></div>
+</nav>
+
+<main class="cl-main">
+  <section id="browse">
+    <div class="cl-grid" id="grid"></div>
+    <p class="cl-empty" id="empty" hidden></p>
+  </section>
+
+  <section id="watch" hidden>
+    <div class="cl-crumb">
+      <button class="cl-back" id="back" type="button">« Back to Video List</button>
+    </div>
+
+    <div class="cl-watch">
+      <div class="cl-left">
+        <h1 class="cl-wtitle" id="wtitle"></h1>
+        <div class="cl-player">
+          <video id="vid" controls playsinline preload="metadata"></video>
+        </div>
+
+        <div class="cl-box">
+          <div class="cl-box-h">
+            <span>About This Video</span>
+            <span id="wchannel"></span>
+          </div>
+          <div class="cl-box-body">
+            <div class="cl-stats" id="wstats"></div>
+            <div class="cl-tags" id="wtags"></div>
+            <p class="cl-desc" id="wdesc"></p>
+          </div>
+        </div>
+      </div>
+
+      <aside class="cl-right">
+        <div class="cl-box">
+          <div class="cl-box-h"><span>Related &amp; Up Next</span></div>
+          <div class="cl-upnext" id="related"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<footer class="cl-foot">
+  <div class="cl-inner cl-foot-row">
+    <span>Offline Classic Video Archive · Built with Lilith</span>
+    <span id="foot"></span>
+  </div>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
