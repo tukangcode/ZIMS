@@ -8,6 +8,25 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 
 > Status: **v2.1** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
 
+[![Control Hub with launch controls for Lilith, Luna, and Terra and options for LAN sharing](assets/screenshots/hub.png)](assets/screenshots/hub.png)
+
+<details>
+<summary>View Lilith and Luna screenshots</summary>
+
+**Lilith · Video and audio import**
+
+[![Lilith import options for video links, file lists, and local media folders](assets/screenshots/lilith-import.png)](assets/screenshots/lilith-import.png)
+
+**Luna · HTML Stitcher**
+
+[![Luna HTML Stitcher combining saved HTML, SingleFile pages, and Markdown into a ZIM archive](assets/screenshots/luna-html.png)](assets/screenshots/luna-html.png)
+
+**Luna · WARC & Mirror**
+
+[![Luna options for converting WARC and WACZ files or archiving a section of a website](assets/screenshots/luna-warc.png)](assets/screenshots/luna-warc.png)
+
+</details>
+
 ---
 
 ## Features

@@ -8,6 +8,25 @@ Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM**
 
 > Status: **v2.1** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
 
+[![Hub untuk menjalankan Lilith, Luna, dan Terra serta mengatur berbagi lewat LAN](assets/screenshots/hub.png)](assets/screenshots/hub.png)
+
+<details>
+<summary>Lihat tampilan Lilith dan Luna</summary>
+
+**Lilith · Impor video dan audio**
+
+[![Lilith mengimpor video dan audio dari tautan, daftar berkas, atau folder lokal](assets/screenshots/lilith-import.png)](assets/screenshots/lilith-import.png)
+
+**Luna · Gabung HTML**
+
+[![Luna menggabungkan HTML, SingleFile, dan Markdown menjadi satu arsip ZIM](assets/screenshots/luna-html.png)](assets/screenshots/luna-html.png)
+
+**Luna · WARC dan salinan situs**
+
+[![Luna mengonversi WARC dan WACZ atau mengarsipkan bagian situs yang dipilih](assets/screenshots/luna-warc.png)](assets/screenshots/luna-warc.png)
+
+</details>
+
 ---
 
 ## Fitur
