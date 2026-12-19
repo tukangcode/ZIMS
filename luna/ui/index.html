@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
+<script>
+  try {
+    if (localStorage.getItem('zmk_luna_theme') === 'light') {
+      document.documentElement.dataset.theme = 'light';
+    }
+  } catch {}
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Luna — Offline Web &amp; Knowledge Archive Studio</title>
@@ -425,7 +432,11 @@ $$('.tab').forEach(b=>b.onclick=()=>{
   $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+b.dataset.tab));
   if(b.dataset.tab==='lib') refreshLib();
 });
-$('#btnTheme').onclick=()=>{const n=document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',n);};
+$('#btnTheme').onclick = () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('zmk_luna_theme', root.dataset.theme); } catch {}
+};
 $('#btnLogout').onclick=async()=>{await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.href='/login';};
 $('#btnQuit').onclick=async()=>{if(!confirm('Shut down Luna?'))return;await fetch('/api/shutdown',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.body.innerHTML='<h2 style="padding:60px;text-align:center">Luna shut down.</h2>';};
 

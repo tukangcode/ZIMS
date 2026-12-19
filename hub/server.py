@@ -86,6 +86,9 @@ def _zim_roots():
 def _port_open(port, host='127.0.0.1'):
     with socket.socket() as probe:
         try:
+            # Match POSIX HTTPServer so TIME_WAIT does not look like a live listener.
+            if os.name == 'posix':
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind((host, int(port)))
             return False
         except OSError:

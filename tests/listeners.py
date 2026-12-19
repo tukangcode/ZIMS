@@ -6,6 +6,13 @@ sys.path.insert(0,str(root))
 os.chdir(root)
 from hub import server
 if __name__=='__main__':
+    # A live listener must still be detected when it allows address reuse.
+    with socket.socket() as live:
+        if os.name == 'posix':
+            live.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        live.bind(('127.0.0.1', 0))
+        live.listen()
+        assert server._port_open(live.getsockname()[1])
     try:
         for sid,svc in server.SERVICES.items():
             with socket.socket() as s:

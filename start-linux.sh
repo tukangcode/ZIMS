@@ -7,7 +7,7 @@ else
     py=python3
 fi
 if ! "$py" -c 'import libzim, lxml.html, psutil, PIL, cryptography' 2>/dev/null; then
-    echo "Run sh setup-linux.sh for the studios, or open ZIM-Maker.html offline." >&2
+    echo "Run sh run-linux.sh to set up and start ZIMS." >&2
     exit 1
 fi
 export PATH="$PWD/.venv/bin:$PWD/bin:$PATH"

@@ -1,82 +1,100 @@
 # ZIMS — ZIM Maker Studio
 
-Paket portabel dan peluncur menggunakan nama **ZIM Maker Kit**.
+A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
-**Bahasa Indonesia** · [English](README.en.md)
+[Bahasa Indonesia](README.id.md) · **English**
 
-Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip pengetahuan offline berformat **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
+A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
-> Status: **v2.1** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **belum diuji**
-
----
-
-## Mengapa alat ini dibuat
-
-**Pengetahuan adalah hak asasi manusia.** Hak atas pendidikan dan akses informasi tidak boleh bergantung pada koneksi internet yang stabil, langganan berbayar, akun platform, atau kebijakan satu perusahaan.
-
-Saat ini sebagian besar pengetahuan internet disimpan di server segelintir korporasi dan lembaga besar. Konten bisa hilang, dipindah ke balik paywall, diblokir per wilayah, atau dibatasi lewat *rate limit* kapan saja. Orang biasa — pelajar, guru, relawan, komunitas desa, perpustakaan kecil — sering kali tidak punya cara praktis untuk menyimpannya sendiri.
-
-ZIM Maker Kit dibuat dengan filosofi sederhana:
-
-1. **Membuat arsip ZIM harus cepat dan mudah**, tanpa harus menggabungkan lima alat baris perintah.
-2. **Mengumpulkan (scraping) konten harus bisa dilakukan oleh siapa saja**, dengan pengaturan yang transparan dan bisa dikontrol pengguna.
-3. **Pengetahuan yang sudah Anda simpan harus tetap milik Anda** — di disk, flashdisk, atau jaringan lokal Anda sendiri, bisa dibaca selamanya tanpa internet.
-4. **Tanpa telemetri, tanpa login wajib, tanpa cloud.**
+> Status: **v2.1** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
 
 ---
 
-## Isi paket
+## Features
 
-| Modul | Alamat bawaan | Fungsi |
+- **Web and wiki archives.** Stitch saved HTML, SingleFile pages, and Markdown into a linked archive. Import WARC/WACZ files, mirror a site, or pick MediaWiki articles through the API.
+- **Books and courses.** Build searchable PDF and EPUB libraries, or turn SCORM, IMSCC, and course folders into offline courses.
+- **Video and audio.** Scan local folders, import links from JSON, CSV, or TXT, remove duplicates, and tag by keyword or with optional AI. Choose video quality or build an audio-only archive.
+- **Archive checks.** Verify ZIM integrity and calculate SHA-256 checksums before sharing.
+- **Offline sharing.** Serve your library on a trusted LAN with a QR code, or try the experimental USB/SD builder with Smart Sync and FAT32 splitting.
+- **Dark mode by default.** Hub, Luna, and Lilith each remember your theme choice in this browser.
+
+## Why I made this tool
+
+Basically, I was bored and needed it for myself. No idea if anyone wants to use it or fork it.
+
+ZIM Maker Kit was built with a simple philosophy:
+
+1. Click and it runs.
+2. Simple and easy to use.
+3. Disposable.
+4. Open source.
+
+---
+
+## AI Transparency
+
+I'd say AI did about **90% of the work** on ZIMS. My **10%** was debugging and checking that things actually worked.
+
+I used AG (Antigravity) via NEON and Hydrogen, along with Opus, Codex, 6.2 Astra, and 6.3 Astra. For features AG couldn't build, I used abliterated versions of Qwen and GLM Flash 5.3.
+
+## What's inside?
+
+| Module | Default address | Purpose |
 | --- | --- | --- |
-| **Hub** | `http://127.0.0.1:8780` | Panel kontrol: jalankan/hentikan semua studio, lihat log, periksa integritas ZIM, dan bangun paket USB/SD *Sneakernet* (**eksperimental**). |
-| **Luna** | `http://127.0.0.1:8789` | Studio web & dokumen: gabung HTML tersimpan, arsip situs (WARC/WACZ), MediaWiki, kursus/dokumentasi, serta **pustaka PDF & EPUB** dengan 4 tampilan offline (*Kindle*, *Open Library*, *Project Gutenberg*, *Minimal*). |
-| **Lilith** | `http://127.0.0.1:8788` | Studio video/audio: media lokal dan sumber online yang didukung → ZIM. Termasuk *userscript* Tampermonkey untuk mengumpulkan tautan YouTube. |
-| **Terra** | `http://127.0.0.1:8443` | Server baca Kiwix lokal, dengan opsi berbagi lewat LAN + kode QR. |
+| **Hub** | `http://127.0.0.1:8780` | Control panel: start/stop every studio, view logs, check ZIM integrity, and build USB/SD *Sneakernet* packages (**experimental**). |
+| **Luna** | `http://127.0.0.1:8789` | Web & document studio: saved-HTML stitcher, website archiving (WARC/WACZ), MediaWiki, courses/docs, and a **PDF & EPUB library maker** with 4 offline themes (*Kindle*, *Open Library*, *Project Gutenberg*, *Minimal*). |
+| **Lilith** | `http://127.0.0.1:8788` | Video/audio studio: local media and supported online sources → ZIM. Includes a Tampermonkey userscript for collecting YouTube links. |
+| **Terra** | `http://127.0.0.1:8443` | Local Kiwix reader server with optional LAN sharing and QR code. |
 
-Semua studio terbuka di **browser bawaan** Anda. Lilith dan Luna punya tombol **⏹ Stop Preview** untuk melepas kunci file `.zim` di Windows.
+Every studio opens in your **default browser**. Lilith and Luna include a **⏹ Stop Preview** button to release `.zim` file locks on Windows.
+
+Why Lilith, Luna, and Terra?
+
+Well, Lilith is a demon, a succubus, sometimes even a demon lord. Demons have all that forbidden knowledge, so...
+
+Luna? The moon. That's it.
+
+Terra? Our Earth.
 
 ---
 
-## Kebutuhan sistem
+## System requirements
 
-- **Windows 10/11 x64** (paket portabel sudah termasuk Python, FFmpeg, yt-dlp, Kiwix Tools)
-- RAM 4 GB atau lebih disarankan; ruang disk cukup untuk ZIM lama **dan** ZIM pengganti saat membangun ulang
-- Koneksi internet hanya diperlukan saat mengumpulkan konten dari web
+- **Windows 10/11 x64** (the portable bundle ships Python, FFmpeg, yt-dlp, and Kiwix Tools)
+- 4 GB RAM or more recommended. Allow enough free disk for both the old and the replacement ZIM when rebuilding
+- Internet access is only needed while collecting content from the web
 
-### Dependensi (jika menjalankan dari source)
+### Dependencies (running from source)
 
-| Komponen | Versi / Keterangan |
+| Component | Version / Notes |
 | --- | --- |
-| Python | 3.10 atau lebih baru |
+| Python | 3.10 or newer |
 | `libzim` | `>=4.0,<5` |
 | `lxml` | `>=5,<7` |
 | `Pillow` | `>=10` |
 | `cryptography` | `>=43` |
 | `psutil` | `>=7,<8` |
-| `pypdf` | `>=5` (alternatif Windows: `pymupdf`) |
-| `yt-dlp` | versi terbaru (sering perlu diperbarui) |
-| FFmpeg | konversi/remux audio-video (Lilith) |
-| Kiwix Tools | `kiwix-serve`, `kiwix-manage` (Terra & verifikasi) |
+| `pypdf` | `>=5` (Windows alternative: `pymupdf`) |
+| `yt-dlp` | latest (needs frequent updates) |
+| FFmpeg | audio/video conversion and remuxing (Lilith) |
+| Kiwix Tools | `kiwix-serve`, `kiwix-manage` (Terra and verification) |
 
-**Apakah perlu Visual Studio / compiler C++?** Tidak untuk pengguna Windows x64 biasa. Semua paket Python di atas menyediakan *wheel* siap pakai, dan peluncur `.exe` dikompilasi dengan `csc.exe` bawaan Windows (.NET Framework 4). Compiler C++ hanya dibutuhkan bila Anda mengompilasi `libzim` dari source di platform yang tidak didukung wheel.
+**Do I need Visual Studio or a C++ compiler?** Not on ordinary Windows x64. Every Python package above ships prebuilt wheels, and the launcher `.exe` compiles with `csc.exe`, which is built into Windows (.NET Framework 4). A C++ toolchain is only needed if you compile `libzim` from source on a platform without wheels.
 
 ---
 
-## Instalasi dan cara menjalankan
+## Installation and usage
 
-### A. Paket portabel Windows (paling mudah)
+### A. Portable Windows x64
 
-1. Ekstrak seluruh ZIP ke folder baru yang **dapat ditulis** (jangan menjalankan langsung dari dalam ZIP).
-2. Klik dua kali **`ZIM_Maker_Kit.exe`** (tanpa jendela CMD) atau **`Launch_ZIM_Maker_Kit.bat`**.
-3. Di Hub, klik **Start** pada studio yang diinginkan, lalu **Open UI**.
-4. Klik **■ Quit All** sebelum mencabut flashdisk atau menutup aplikasi.
+Download the [Windows ZIP](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Windows-x64.zip), extract the entire folder somewhere writable, and double-click `ZIM_Maker_Kit.exe`. Keep `bin` and `runtime` next to the EXE. In the Hub, click **Start**, then **Open UI**. Click **Quit All** before unplugging a USB drive.
 
-Log peluncur ada di `logs\hub_launch.log`.
+The launcher log is at `logs\hub_launch.log`.
 
-### B. Dari source (Windows)
+### B. From source (Windows)
 
-ZIP kode sumber GitHub tidak menyertakan runtime portabel dan program pendukung. Jika ZIP sudah diekstrak, buka PowerShell di folder yang berisi `zmk_main.py` dan mulai dari langkah pembuatan virtual environment.
+The GitHub source ZIP omits the portable runtime and binaries. If you already extracted the source, open PowerShell in the folder containing `zmk_main.py` and start at the virtual environment step.
 
 ```powershell
 git clone https://github.com/tukangcode/ZIMS.git
@@ -85,41 +103,44 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Letakkan `ffmpeg.exe`, `yt-dlp.exe`, `kiwix-serve.exe`, dan `kiwix-manage.exe` di folder `bin\` (atau pastikan ada di `PATH`), lalu:
+Put `ffmpeg.exe`, `yt-dlp.exe`, `kiwix-serve.exe`, and `kiwix-manage.exe` in `bin\` (or make sure they are on your `PATH`), then:
 
 ```powershell
 .\.venv\Scripts\python.exe -B -X utf8 zmk_main.py hub
 ```
 
-Opsional — bangun peluncur `ZIM_Maker_Kit.exe` sendiri (tanpa instalasi tambahan):
+Optional — build the `ZIM_Maker_Kit.exe` launcher yourself (no extra installs):
 
 ```bat
 build-exe.bat
 ```
 
-### C. Linux (belum diuji)
+### C. Linux (experimental)
 
-> **Catatan jujur:** skrip Linux belum diuji di mesin Linux sungguhan oleh pengembang. Laporan masalah dan *pull request* sangat diterima.
+Download the [Linux ZIP](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Linux.zip), extract it, and open a terminal in the extracted folder. First-time setup needs internet access. On Debian 13 x86-64, run
 
 ```bash
 sudo apt install python3 python3-venv ffmpeg kiwix-tools
-sh setup-linux.sh
-sh start-linux.sh
+sh run-linux.sh
 ```
 
-Lihat port sebenarnya di output terminal.
+Check the terminal output for the actual ports.
 
-### D. Userscript YouTube (opsional, untuk Lilith)
+### D. YouTube userscript
 
-Pasang Tampermonkey, lalu impor `Userscript/lilith_harvester.user.js`. Skrip menyisipkan tombol **+ Add Video** / **+ Add Playlist** di bawah judul video (Home, Search, Channel, Watch, Shorts, Playlist). Untuk playlist, Anda ditanya: ambil **semua video** atau **video pertama saja**. Panduan: [`Userscript/Guide.md`](Userscript/Guide.md).
+This userscript makes it easy to grab links to YouTube videos, channels, and Shorts. You know how to use it, right?
+
+Install Tampermonkey, then import `Userscript/lilith_harvester.user.js`. It injects **+ Add Video** / **+ Add Playlist** buttons below video titles (Home, Search, Channel, Watch, Shorts, Playlist). For playlists you are asked whether to grab **all videos** or **only the first**. Guide: [`Userscript/Guide.md`](Userscript/Guide.md).
 
 ---
 
-## Menjalankan pengujian
+## Running the tests
 
-Di paket portabel Windows, ganti `python` dengan `runtime\python.exe`.
+Not sure what these do besides a health check.
 
-Untuk kode sumber di Windows, gunakan `.\.venv\Scripts\python.exe` sebagai pengganti `python`. Tes impor memerlukan FFmpeg. Kedua tes layanan memerlukan Kiwix Tools.
+On the Windows portable bundle, replace `python` with `runtime\python.exe`.
+
+For a Windows source checkout, use `.\.venv\Scripts\python.exe` in place of `python`. The import test needs FFmpeg. Both service tests need Kiwix Tools.
 
 ```bash
 python -B -X utf8 tests/test_kit.py
@@ -131,30 +152,25 @@ python -B -X utf8 tests/services.py
 
 ---
 
-## ⚠️ Fitur eksperimental: USB Sneakernet
+## ⚠️ Experimental: USB Sneakernet
 
-Pembangun USB/SD *Sneakernet* di Hub **masih eksperimental**. Baru diuji pada **satu flashdisk 16 GB FAT32** (arsip kecil, pembuatan `START_HERE.html`, verifikasi SHA-256, *Smart Sync*, dan pemecahan file FAT32 sintetis). Pemecahan file multi-GB dan sistem berkas/perangkat lain **belum** diuji.
+This was supposed to build `ZIMBOX.img` too, but somehow I ended up with this instead. ZIMBOX OS will follow.
 
-- Gunakan folder baru yang kosong atau drive yang sudah dicadangkan.
-- Jangan cabut perangkat saat penyalinan berlangsung.
-- Jalankan **Cek Integritas ZIM** sebelum membagikan hasilnya.
+The Hub's USB/SD *Sneakernet* builder is **experimental**. It has only been tested on **one 16 GB FAT32 flash drive** (small archive, `START_HERE.html` generation, SHA-256 verification, Smart Sync, and synthetic FAT32 file splitting). Multi-GB splits and other filesystems or devices have **not** been tested.
 
----
-
-## Sebelum Anda mempublikasikan atau mem-fork
-
-- Jangan commit `*_config.json`, cookie, kunci API, sertifikat TLS, `logs/`, `workspace/`, `out/`, atau berkas `.zim`/`.mp4` pribadi (sudah tercakup di `.gitignore`).
-- `hub/family.png` adalah ilustrasi anime maskot proyek; ganti jika Anda mem-fork dengan identitas sendiri.
+- Use a new empty folder or a backed-up drive.
+- Never unplug the device mid-copy.
+- Run **ZIM Integrity Check** before distributing the result.
 
 ---
 
-## Ucapan terima kasih
+## Acknowledgments
 
-- Para pengembang asli dan kontributor alat-alat yang menjadi fondasi proyek ini.
-- **[Kiwix](https://kiwix.org/)** dan **[openZIM / libzim](https://openzim.org/)** yang membuat pengetahuan offline terbuka menjadi praktis.
-- **FFmpeg**, **yt-dlp**, **lxml**, **Pillow**, **PyMuPDF / pypdf**, dan ekosistem Python open source.
+- The original developers and contributors of the tools this project builds on.
+- **[Kiwix](https://kiwix.org/)** and **[openZIM / libzim](https://openzim.org/)** for making open offline knowledge practical.
+- **FFmpeg**, **yt-dlp**, **lxml**, **Pillow**, **PyMuPDF / pypdf**, and the wider open-source Python ecosystem.
 
-### Sponsor dan apresiasi
+### Sponsors and thanks
 
 <table>
   <tr>
@@ -165,19 +181,19 @@ Pembangun USB/SD *Sneakernet* di Hub **masih eksperimental**. Baru diuji pada **
     </td>
     <td align="center" width="220">
       <img src="assets/ascend.jpg" alt="Ascend" width="140"><br>
-      <b>Ascend &amp; kawan-kawan</b><br>
-      <sub>Keseruan, bantuan debugging, dan tips AI</sub>
+      <b>Ascend &amp; friends</b><br>
+      <sub>Fun stuff, debugging help, and AI tips</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## Lisensi dan penafian hukum
+## License and legal disclaimer
 
-1. **Lisensi.** Kode proyek ini dirilis di bawah **GNU General Public License v3.0 atau yang lebih baru (GPL-3.0-or-later)**; lihat folder `LICENSES/`. Perangkat lunak pihak ketiga (FFmpeg, yt-dlp, Kiwix Tools, pustaka Python) tetap tunduk pada lisensinya masing-masing.
-2. **TANPA JAMINAN.** PERANGKAT LUNAK INI DISEDIAKAN **"APA ADANYA" (AS IS)**, TANPA JAMINAN APA PUN, BAIK TERSURAT MAUPUN TERSIRAT, TERMASUK NAMUN TIDAK TERBATAS PADA JAMINAN KELAYAKAN UNTUK DIPERDAGANGKAN, KESESUAIAN UNTUK TUJUAN TERTENTU, DAN BEBAS DARI PELANGGARAN HAK. DALAM KEADAAN APA PUN PARA PENULIS, KONTRIBUTOR, ATAU SPONSOR TIDAK BERTANGGUNG JAWAB ATAS KLAIM, KERUSAKAN, KEHILANGAN DATA, ATAU KEWAJIBAN LAIN YANG TIMBUL DARI PENGGUNAAN PERANGKAT LUNAK INI.
-3. **Tanggung jawab pengguna.** Anda **sepenuhnya bertanggung jawab** atas cara Anda memakai perangkat lunak ini dan atas konten yang Anda unduh, arsipkan, konversi, atau distribusikan. Patuhi hukum hak cipta, hukum pelindungan data/privasi, hak kekayaan intelektual, ketentuan layanan situs, serta peraturan di yurisdiksi Anda. Jangan mendistribusikan materi berhak cipta tanpa izin yang sah.
-4. **Tidak berafiliasi.** Proyek ini adalah alat komunitas independen dan **tidak** berafiliasi, didukung, atau disponsori oleh Kiwix, openZIM, Google, YouTube, Amazon/Kindle, Open Library/Internet Archive, Project Gutenberg, maupun lembaga pemerintah atau pemegang merek lain yang disebut semata-mata untuk keperluan deskriptif atau kompatibilitas. Seluruh merek dagang adalah milik pemiliknya masing-masing.
-5. **Keamanan jaringan.** Antarmuka web lokal pada `127.0.0.1` tidak memakai login secara bawaan. **Jangan** membukanya langsung ke internet publik tanpa autentikasi dan HTTPS. Mode LAN Terra menyajikan semua buku di pustaka **tanpa kata sandi**; gunakan hanya di jaringan tepercaya.
-6. **Bukan nasihat hukum.** Dokumen ini mencerminkan pandangan pengembang tentang akses terbuka dan pelestarian digital, bukan nasihat hukum. Jika ragu apakah suatu penggunaan diperbolehkan di negara Anda, konsultasikan dengan pengacara yang berkualifikasi.
+1. **License.** The project's code is released under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See `LICENSES/`. Third-party software (FFmpeg, yt-dlp, Kiwix Tools, Python libraries) remains under its own licenses.
+2. **NO WARRANTY.** THIS SOFTWARE IS PROVIDED **"AS IS"**, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS, CONTRIBUTORS, OR SPONSORS BE LIABLE FOR ANY CLAIM, DAMAGES, DATA LOSS, OR OTHER LIABILITY ARISING FROM THE USE OF THIS SOFTWARE.
+3. **User responsibility.** You are **solely responsible** for how you use this software and for any content you download, archive, convert, or redistribute. Comply with copyright law, data-protection and privacy law, intellectual property rights, website terms of service, and the regulations of your jurisdiction. Do not redistribute copyrighted material without proper authorization.
+4. **No affiliation.** This is an independent community tool and is **not** affiliated with, endorsed by, or sponsored by Kiwix, openZIM, Google, YouTube, Amazon/Kindle, Open Library/Internet Archive, Project Gutenberg, or any government agency or other trademark holder named solely for descriptive or compatibility purposes. All trademarks belong to their respective owners.
+5. **Network security.** Local web interfaces on `127.0.0.1` have no login by default. **Do not** expose them directly to the public internet without authentication and HTTPS. Terra's LAN mode serves every book in the library **without a password**. Use it only on a trusted network.
+6. **Not legal advice.** This document reflects the developer's views on open access and digital preservation, not legal advice. If you are unsure whether a use is permitted in your country, consult a qualified attorney.

@@ -1,0 +1,197 @@
+# ZIMS — ZIM Maker Studio
+
+Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
+
+**Bahasa Indonesia** · [English](README.md)
+
+Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
+
+> Status: **v2.1** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
+
+---
+
+## Fitur
+
+- **Arsip web dan wiki.** Gabungkan HTML tersimpan, halaman SingleFile, dan Markdown menjadi arsip yang saling tertaut. Impor WARC/WACZ, salin situs, atau pilih artikel MediaWiki lewat API.
+- **Buku dan kursus.** Buat pustaka PDF dan EPUB yang bisa ditelusuri, atau ubah paket SCORM, IMSCC, dan folder materi menjadi kursus offline.
+- **Video dan audio.** Pindai folder lokal, impor tautan dari JSON, CSV, atau TXT, hapus duplikat, lalu beri tag dengan kata kunci atau bantuan AI opsional. Pilih kualitas video atau buat arsip khusus audio.
+- **Pemeriksaan arsip.** Periksa integritas ZIM dan hitung checksum SHA-256 sebelum berbagi.
+- **Berbagi secara offline.** Bagikan pustaka lewat LAN tepercaya dengan kode QR, atau coba fitur USB/SD eksperimental dengan Smart Sync dan pemecahan berkas untuk FAT32.
+- **Mode gelap secara default.** Hub, Luna, dan Lilith masing-masing mengingat pilihan tema Anda di browser ini.
+
+## Mengapa alat ini dibuat
+
+simpelnya bosan saja dan untuk kebutuhan pribadi tidak tau ada yang mau pakai atau fork
+
+ZIM Maker Kit dibuat dengan filosofi sederhana:
+
+1. Klik langsung jalan
+2. Simple dan mudah dipakai
+3. Disposable
+4. Open source
+
+---
+
+## Transparansi AI
+
+Kalau saya perkirakan, sekitar **90% pengerjaan ZIMS** dilakukan oleh AI. **10% sisanya** bagian saya, yaitu debugging dan cek sana-sini buat memastikan fiturnya benar-benar jalan.
+
+Saya pakai AG (Antigravity) lewat NEON dan Hydrogen, juga Opus, Codex, 6.2 Astra, dan 6.3 Astra. Untuk fitur yang AG tidak bisa buat, saya pakai Qwen dan GLM Flash 5.3 versi *abliterated*.
+
+## what inside ?
+
+| Modul | Alamat bawaan | Fungsi |
+| --- | --- | --- |
+| **Hub** | `http://127.0.0.1:8780` | Panel kontrol: jalankan/hentikan semua studio, lihat log, periksa integritas ZIM, dan bangun paket USB/SD *Sneakernet* (**eksperimental**). |
+| **Luna** | `http://127.0.0.1:8789` | Studio web & dokumen: gabung HTML tersimpan, arsip situs (WARC/WACZ), MediaWiki, kursus/dokumentasi, serta **pustaka PDF & EPUB** dengan 4 tampilan offline (*Kindle*, *Open Library*, *Project Gutenberg*, *Minimal*). |
+| **Lilith** | `http://127.0.0.1:8788` | Studio video/audio: media lokal dan sumber online yang didukung → ZIM. Termasuk *userscript* Tampermonkey untuk mengumpulkan tautan YouTube. |
+| **Terra** | `http://127.0.0.1:8443` | Server baca Kiwix lokal, dengan opsi berbagi lewat LAN + kode QR. |
+
+Semua studio terbuka di **browser bawaan** Anda. Lilith dan Luna punya tombol **⏹ Stop Preview** untuk melepas kunci file `.zim` di Windows.
+
+kenapa nama Lilith,luna dan terra ? well Lilith iblis adalah sucubus,iblis kadang raja iblis juga, iblis punya segala pengetahuan terlalan so...
+
+luna ya bulan, itu saja
+
+terra bumi kita.
+
+---
+
+## Kebutuhan sistem
+
+- **Windows 10/11 x64** (paket portabel sudah termasuk Python, FFmpeg, yt-dlp, Kiwix Tools)
+- RAM 4 GB atau lebih disarankan; ruang disk cukup untuk ZIM lama **dan** ZIM pengganti saat membangun ulang
+- Koneksi internet hanya diperlukan saat mengumpulkan konten dari web
+
+### Dependensi (jika menjalankan dari source)
+
+| Komponen | Versi / Keterangan |
+| --- | --- |
+| Python | 3.10 atau lebih baru |
+| `libzim` | `>=4.0,<5` |
+| `lxml` | `>=5,<7` |
+| `Pillow` | `>=10` |
+| `cryptography` | `>=43` |
+| `psutil` | `>=7,<8` |
+| `pypdf` | `>=5` (alternatif Windows: `pymupdf`) |
+| `yt-dlp` | versi terbaru (sering perlu diperbarui) |
+| FFmpeg | konversi/remux audio-video (Lilith) |
+| Kiwix Tools | `kiwix-serve`, `kiwix-manage` (Terra & verifikasi) |
+
+**Apakah perlu Visual Studio / compiler C++?** Tidak untuk pengguna Windows x64 biasa. Semua paket Python di atas menyediakan *wheel* siap pakai, dan peluncur `.exe` dikompilasi dengan `csc.exe` bawaan Windows (.NET Framework 4). Compiler C++ hanya dibutuhkan bila Anda mengompilasi `libzim` dari source di platform yang tidak didukung wheel.
+
+---
+
+## Instalasi dan cara menjalankan
+
+### A. Windows x64 portabel
+
+Unduh [ZIP Windows](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Windows-x64.zip), ekstrak semua isinya ke folder yang bisa ditulis, lalu klik dua kali `ZIM_Maker_Kit.exe`. Biarkan folder `bin` dan `runtime` di samping EXE. Di Hub, pilih **Start**, lalu **Open UI**. Klik **Quit All** sebelum mencabut USB.
+
+Log peluncur ada di `logs\hub_launch.log`.
+
+### B. Dari source (Windows)
+
+ZIP kode sumber GitHub tidak menyertakan runtime portabel dan program pendukung. Jika ZIP sudah diekstrak, buka PowerShell di folder yang berisi `zmk_main.py` dan mulai dari langkah pembuatan virtual environment.
+
+```powershell
+git clone https://github.com/tukangcode/ZIMS.git
+cd ZIMS
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Letakkan `ffmpeg.exe`, `yt-dlp.exe`, `kiwix-serve.exe`, dan `kiwix-manage.exe` di folder `bin\` (atau pastikan ada di `PATH`), lalu:
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 zmk_main.py hub
+```
+
+Opsional — bangun peluncur `ZIM_Maker_Kit.exe` sendiri (tanpa instalasi tambahan):
+
+```bat
+build-exe.bat
+```
+
+### C. Linux (eksperimental)
+
+Unduh [ZIP Linux](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Linux.zip), ekstrak, lalu buka terminal di folder hasil ekstraksi. Instalasi awal memerlukan internet. Contoh untuk Debian 13 x86-64
+
+```bash
+sudo apt install python3 python3-venv ffmpeg kiwix-tools
+sh run-linux.sh
+```
+
+Lihat port sebenarnya di output terminal.
+
+### D. Userscript YouTube
+
+Ini userscript buat harvest link ytb video,channel,short gampang, ya tau saj cara pakainya kan ?
+
+Pasang Tampermonkey, lalu impor `Userscript/lilith_harvester.user.js`. Skrip menyisipkan tombol **+ Add Video** / **+ Add Playlist** di bawah judul video (Home, Search, Channel, Watch, Shorts, Playlist). Untuk playlist, Anda ditanya: ambil **semua video** atau **video pertama saja**. Panduan: [`Userscript/Guide.md`](Userscript/Guide.md).
+
+---
+
+## Menjalankan pengujian
+
+ndak yakin fungsinya apa selain health test
+
+Di paket portabel Windows, ganti `python` dengan `runtime\python.exe`.
+
+Untuk kode sumber di Windows, gunakan `.\.venv\Scripts\python.exe` sebagai pengganti `python`. Tes impor memerlukan FFmpeg. Kedua tes layanan memerlukan Kiwix Tools.
+
+```bash
+python -B -X utf8 tests/test_kit.py
+python -B -X utf8 tests/routes.py
+python -B -X utf8 tests/imports.py
+python -B -X utf8 tests/listeners.py
+python -B -X utf8 tests/services.py
+```
+
+---
+
+## ⚠️ Fitur eksperimental: USB Sneakernet
+
+ini juga seharusnya build ZIMBOX.img tapi ya maalah jadi beginian, ZIMBOX OS menyusul.
+
+Pembangun USB/SD *Sneakernet* di Hub **masih eksperimental**. Baru diuji pada **satu flashdisk 16 GB FAT32** (arsip kecil, pembuatan `START_HERE.html`, verifikasi SHA-256, *Smart Sync*, dan pemecahan file FAT32 sintetis). Pemecahan file multi-GB dan sistem berkas/perangkat lain **belum** diuji.
+
+- Gunakan folder baru yang kosong atau drive yang sudah dicadangkan.
+- Jangan cabut perangkat saat penyalinan berlangsung.
+- Jalankan **Cek Integritas ZIM** sebelum membagikan hasilnya.
+
+---
+
+## Ucapan terima kasih
+
+- Para pengembang asli dan kontributor alat-alat yang menjadi fondasi proyek ini.
+- **[Kiwix](https://kiwix.org/)** dan **[openZIM / libzim](https://openzim.org/)** yang membuat pengetahuan offline terbuka menjadi praktis.
+- **FFmpeg**, **yt-dlp**, **lxml**, **Pillow**, **PyMuPDF / pypdf**, dan ekosistem Python open source.
+
+### Sponsor dan apresiasi
+
+<table>
+  <tr>
+    <td align="center" width="220">
+      <img src="assets/nbgate.jpg" alt="NbGate.com 星门" width="140"><br>
+      <b>NbGate.com 星门</b><br>
+      <sub>Sponsor</sub>
+    </td>
+    <td align="center" width="220">
+      <img src="assets/ascend.jpg" alt="Ascend" width="140"><br>
+      <b>Ascend &amp; kawan-kawan</b><br>
+      <sub>Keseruan, bantuan debugging, dan tips AI</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Lisensi dan penafian hukum
+
+1. **Lisensi.** Kode proyek ini dirilis di bawah **GNU General Public License v3.0 atau yang lebih baru (GPL-3.0-or-later)**; lihat folder `LICENSES/`. Perangkat lunak pihak ketiga (FFmpeg, yt-dlp, Kiwix Tools, pustaka Python) tetap tunduk pada lisensinya masing-masing.
+2. **TANPA JAMINAN.** PERANGKAT LUNAK INI DISEDIAKAN **"APA ADANYA" (AS IS)**, TANPA JAMINAN APA PUN, BAIK TERSURAT MAUPUN TERSIRAT, TERMASUK NAMUN TIDAK TERBATAS PADA JAMINAN KELAYAKAN UNTUK DIPERDAGANGKAN, KESESUAIAN UNTUK TUJUAN TERTENTU, DAN BEBAS DARI PELANGGARAN HAK. DALAM KEADAAN APA PUN PARA PENULIS, KONTRIBUTOR, ATAU SPONSOR TIDAK BERTANGGUNG JAWAB ATAS KLAIM, KERUSAKAN, KEHILANGAN DATA, ATAU KEWAJIBAN LAIN YANG TIMBUL DARI PENGGUNAAN PERANGKAT LUNAK INI.
+3. **Tanggung jawab pengguna.** Anda **sepenuhnya bertanggung jawab** atas cara Anda memakai perangkat lunak ini dan atas konten yang Anda unduh, arsipkan, konversi, atau distribusikan. Patuhi hukum hak cipta, hukum pelindungan data/privasi, hak kekayaan intelektual, ketentuan layanan situs, serta peraturan di yurisdiksi Anda. Jangan mendistribusikan materi berhak cipta tanpa izin yang sah.
+4. **Tidak berafiliasi.** Proyek ini adalah alat komunitas independen dan **tidak** berafiliasi, didukung, atau disponsori oleh Kiwix, openZIM, Google, YouTube, Amazon/Kindle, Open Library/Internet Archive, Project Gutenberg, maupun lembaga pemerintah atau pemegang merek lain yang disebut semata-mata untuk keperluan deskriptif atau kompatibilitas. Seluruh merek dagang adalah milik pemiliknya masing-masing.
+5. **Keamanan jaringan.** Antarmuka web lokal pada `127.0.0.1` tidak memakai login secara bawaan. **Jangan** membukanya langsung ke internet publik tanpa autentikasi dan HTTPS. Mode LAN Terra menyajikan semua buku di pustaka **tanpa kata sandi**; gunakan hanya di jaringan tepercaya.
+6. **Bukan nasihat hukum.** Dokumen ini mencerminkan pandangan pengembang tentang akses terbuka dan pelestarian digital, bukan nasihat hukum. Jika ragu apakah suatu penggunaan diperbolehkan di negara Anda, konsultasikan dengan pengacara yang berkualifikasi.

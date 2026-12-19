@@ -8,7 +8,7 @@
 | **python-libzim** | GPL-3.0-or-later | Python bindings for reading, writing, and searching `.zim` archives | https://github.com/openzim/python-libzim |
 | **libzim** | GPL-2.0-or-later | Reference C++ implementation of the openZIM specification | https://github.com/openzim/libzim |
 | **FFmpeg** *(Windows `bin/ffmpeg.exe`)* | GPL-3.0 (`--enable-gpl --enable-version3`) | Video/audio remuxing, transcoding, and thumbnail extraction | https://ffmpeg.org/ (Windows static build source: https://github.com/BtbN/FFmpeg-Builds) |
-| **yt-dlp** *(Windows `bin/yt-dlp.exe`)* | The Unlicense (Public Domain) | Media & subtitle downloader | https://github.com/yt-dlp/yt-dlp |
+| **yt-dlp** *(Windows `bin/yt-dlp.exe`)* | See upstream binary licensing and bundled dependencies | Media & subtitle downloader | https://github.com/yt-dlp/yt-dlp |
 | **Python 3.12 Runtime** | PSF-2.0 | Embedded Python interpreter | https://www.python.org/ |
 | **lxml** | BSD-3-Clause | Fast HTML/XML parsing & DOM rewriting | https://lxml.de/ |
 | **Pillow** | MIT-CMU | Image processing & 48×48 ZIM icon generation | https://python-pillow.org/ |
@@ -18,8 +18,14 @@
 | **ICU (`icudt74.dll`)** | Unicode-3.0 | Internationalization & Unicode support required by `libzim` | https://icu.unicode.org/ |
 
 ## Written Offer for Corresponding Source (GPLv3 §6)
-- The complete Python source code, templates, build scripts, and Linux deployment scripts for **Lilith Studio**, **Luna Studio**, **Terra Offline ZIM Server**, and **ZIM Maker Kit Hub** are included directly inside the `Linux\` directory of this kit.
+- The complete Python source code, templates, build scripts, and Linux deployment scripts for **Lilith Studio**, **Luna Studio**, **Terra Offline ZIM Server**, and **ZIM Maker Kit Hub** are included directly in the extracted project folder.
 - Corresponding source code for the bundled `FFmpeg` binary (`--enable-gpl --enable-version3`), `kiwix-tools`, `libzim`, and `python-libzim` is available from the upstream repositories listed above, and may also be requested directly from the distributor for at least 3 years following distribution in accordance with GNU GPLv3 Section 6.
+
+## Windows binary references
+
+- [FFmpeg source at 11337618b2](https://github.com/FFmpeg/FFmpeg/tree/11337618b2) and [build scripts](https://github.com/BtbN/FFmpeg-Builds). Run `bin/ffmpeg.exe -buildconf` for the build configuration.
+- [Kiwix Tools 3.8.1](https://github.com/kiwix/kiwix-tools/tree/3.8.1), [libkiwix 14.1.1](https://github.com/kiwix/libkiwix/tree/14.1.1), [libzim 9.4.0](https://github.com/openzim/libzim/tree/9.4.0).
+- [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) and [python-libzim 4.1.0](https://pypi.org/project/libzim/4.1.0/).
 
 ## Portable 2.1 additions
 
