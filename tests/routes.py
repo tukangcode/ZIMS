@@ -18,8 +18,17 @@ def get(path):
     assert b'200 OK' in header,header
     print(path,len(body))
     return body
-assert b'About me' in get('/')
+page = get('/')
+assert b'About me' in page and b'data-theme="dark"' in page
+assert b'/*ZIMS_LOCALIZATION*/' not in page
+assert b'Stop all &amp; exit' in page
+for name in ('Español', '简体中文', 'Русский'):
+    assert name.encode('utf-8') in page
+if sys.platform == 'win32':
+    health = json.loads(get('/api/hub/health'))
+    assert 0 <= health['cpu'] <= 100 and 0 <= health['memory'] <= 100
+    assert health['free'] >= 0 and set(health['services']) == {'lilith','luna','terra'}
 assert get('/family.png').startswith(b'\x89PNG')
 assert b'<svg' in get('/api/hub/qr.svg?text=test')
-assert json.loads(get('/api/hub/status'))['version']=='2.1.0'
+assert json.loads(get('/api/hub/status'))['version']=='2.2.1'
 assert 'zims' in json.loads(get('/api/hub/zims'))

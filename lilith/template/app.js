@@ -232,6 +232,15 @@
       tw.appendChild(b);
     });
 
+    document.getElementById('offlineComments')?.remove();
+    if (v.commentCount) {
+      const link = document.createElement('a');
+      link.id = 'offlineComments';
+      link.textContent = 'Top comments (' + v.commentCount + ')';
+      link.href = 'v/' + encodeURIComponent(v.id) + '.html#comments';
+      link.style.cssText = 'display:block;padding:12px 0;color:inherit;text-decoration:underline';
+      ($('#wdescBox') || $('#wdesc')).before(link);
+    }
     const desc = $('#wdesc');
     if (v.desc) { desc.hidden = false; desc.textContent = v.desc; }
     else desc.hidden = true;

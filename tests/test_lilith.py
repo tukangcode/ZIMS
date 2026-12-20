@@ -1,0 +1,99 @@
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from lilith import pipeline as p
+from libzim.reader import Archive
+
+
+class Listing(unittest.TestCase):
+    def test_both_tabs_range_filter_and_dedup(self):
+        def run(cmd,stop_event,line_cb):
+            self.assertIn('--lazy-playlist',cmd)
+            self.assertIn('3:4',cmd)
+            self.assertNotIn('-J',cmd)
+            for row in [{'id':'UCchannel','title':'Channel'},
+                        {'id':'channel1234','ie_key':'YoutubeTab'},
+                        {'id':'aaaaaaaaaaa','availability':'private'},
+                        {'id':'bbbbbbbbbbb','title':'V','playlist_channel':'A'},
+                        {'id':'ccccccccccc' if cmd[-1].endswith('shorts') else 'ddddddddddd'}]:
+                line_cb(json.dumps(row))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run) as m:
+            result=p.list_videos('https://m.youtube.com/@foo?si=abc',page=2,limit=2)
+            self.assertEqual([c.args[0][-1] for c in m.call_args_list],
+                             ['https://www.youtube.com/@foo/videos','https://www.youtube.com/@foo/shorts'])
+            self.assertEqual(result['channel'],'A')
+            self.assertEqual(result['count'],3)
+
+    def test_unavailable_tab(self):
+        def run(cmd,stop_event,line_cb):
+            if cmd[-1].endswith('videos'):
+                return 1,'ERROR: no videos'
+            line_cb('{"id":"abcABC-1234"}')
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run):
+            d=p.list_videos('https://youtube.com/channel/UC123')
+            self.assertEqual(len(d['warnings']),1)
+            self.assertEqual(d['count'],1)
+
+    def test_limits_and_cancel(self):
+        with self.assertRaises(ValueError):
+            p.list_videos('@foo',limit=101)
+        stop=threading.Event()
+        stop.set()
+        with self.assertRaises(p.BuildCancelled):
+            p.list_videos('@foo',stop_event=stop)
+        self.assertEqual(p._channel_sources('https://youtube.com/@foo/shorts','auto')[1][0][0],'shorts')
+        for url in ['https://youtu.be/abcABC-1234','https://youtube.com/playlist?list=foo',
+                    'https://youtube.com/shorts/abcABC-1234']:
+            self.assertEqual(p._channel_sources(url,'both')[1][0][1],url)
+
+    def test_overflow(self):
+        def run(cmd,stop_event,line_cb):
+            for n in range(10000):
+                line_cb(json.dumps({'id':str(n).zfill(11)}))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run):
+            self.assertEqual(p.list_videos('@x/videos',limit=50)['count'],50)
+
+
+class Extras(unittest.TestCase):
+    def test_opt_in_and_repackage(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p,'WORKSPACES',tmp):
+            ws=Path(p.prepare_workspace('test'))
+            vid='abcdefghijk'
+            (ws/'videos'/f'{vid}.m4a').write_bytes(b'x'*4000)
+            (ws/'meta'/f'{vid}.json').write_text(json.dumps(dict(description='extra description',view_count=47)))
+            (ws/'subs'/f'{vid}.en.vtt').write_text('WEBVTT\n\n00:00.000 --> 00:01.000\nHello')
+            (ws/'v').mkdir(exist_ok=True)
+            (ws/'v'/'stale.html').write_text('old comments')
+            def run(cmd,stop_event,line_cb):
+                self.assertIn('--write-comments',cmd)
+                line_cb(json.dumps({'comments':[{'text':'<script>','author':'A','parent':'root'}]*120}))
+                return 0,''
+            with patch.object(p,'_run_cancellable',side_effect=run) as mock:
+                p.fetch_video(vid,str(ws),audio_only=True,comments=True)
+                self.assertEqual(mock.call_count,1)
+            for enabled in (True,False):
+                options=dict(comments_enabled=enabled,subs_enabled=enabled,metadata_enabled=enabled)
+                v=p.build_manifest(str(ws),'Example',videos_spec=[{'id':vid}],options=options)['videos'][0]
+                self.assertEqual(v['commentCount'],100 if enabled else 0)
+                self.assertEqual(bool(v['desc']),enabled)
+                self.assertEqual(bool(v['views']),enabled)
+                page=(ws/'v'/f'{vid}.html').read_text('utf8')
+                self.assertEqual('&lt;script&gt;' in page,enabled)
+                out=p.build_zim(str(ws/(str(enabled)+'.zim')),str(ws),'Example','example')
+                archive=Archive(out['path'])
+                self.assertEqual(archive.has_entry_by_path('subs/'+vid+'.en.vtt'),enabled)
+                self.assertFalse(archive.has_entry_by_path('v/stale.html'))
+                del archive
+
+
+if __name__=='__main__':
+    unittest.main()

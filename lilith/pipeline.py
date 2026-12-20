@@ -186,6 +186,18 @@ def _run_cancellable(cmd, stop_event=None, line_cb=None):
         while proc.poll() is None:
             if stop_event and stop_event.is_set():
                 killed_by_cancel.set()
+                # Windows standalone yt-dlp may keep the pipe open in a child.
+                if os.name == 'nt':
+                    import psutil
+                    try:
+                        children = psutil.Process(proc.pid).children(recursive=True)
+                    except psutil.Error:
+                        children = []
+                    for child in reversed(children):
+                        try:
+                            child.terminate()
+                        except psutil.Error:
+                            pass
                 try:
                     proc.terminate()
                 except OSError:
@@ -1136,56 +1148,110 @@ def clean_workspace_videos(ws):
     return freed
 
 
-def list_videos(url, proxy_pool=None):
+def _channel_sources(url, mode):
+    if mode not in ('auto','videos','shorts','both'):
+        raise ValueError('Invalid channel tab')
+    if re.match(r'^(?:(?:www|m|music)\.)?youtube\.com/|^youtu\.be/', url, re.I):
+        url = 'https://' + url
+    if url.startswith('@'):
+        url = 'https://www.youtube.com/' + url
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in ('https','http') or not parsed.hostname:
+        raise ValueError('Enter an HTTP(S) video, playlist or channel URL')
+    host = parsed.hostname.lower()
+    yt = host in ('youtube.com','youtu.be','www.youtu.be','youtube-nocookie.com') or host.endswith(('.youtube.com','.youtube-nocookie.com'))
+    match = re.fullmatch(r'/(@[^/]+|(?:channel|user|c)/[^/]+)(?:/(videos|shorts|featured|streams|playlists|about|community))?/?', parsed.path)
+    if yt and match and 'youtu.be' != host:
+        tab = match[2] if mode == 'auto' else mode
+        tabs = [tab] if tab in ('videos','shorts','streams') else ['videos','shorts']
+        return True, [(t, 'https://www.youtube.com/'+match[1]+'/'+t) for t in tabs]
+    return yt, [('playlist',url)]
+
+
+class _Deadline:
+    def __init__(self, stop, seconds):
+        self.stop = stop
+        self.until = time.monotonic()+seconds
+
+    def is_set(self):
+        return time.monotonic() >= self.until or bool(self.stop and self.stop.is_set())
+
+
+def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None):
+    """One bounded page per tab. Never turn a channel/playlist into a playable item."""
     url = (url or '').strip()
-    if not url:
-        raise ValueError('URL is required')
+    page, limit = int(page), int(limit)
+    if not 1 <= limit <= 100 or not 1 <= page <= 100 or len(url)>2048:
+        raise ValueError('Use 1–100 items per tab and page 1–100')
+    yt, sources = _channel_sources(url,mode)
     pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
-    proxy = pool.next_proxy() if (pool.active() and pool.apply_to_listing) else None
-    ck_args = _ytdlp_cookie_args()
-    cmd = [YTDLP, '--flat-playlist', '-J', '--no-warnings', *ck_args]
-    if proxy:
-        cmd += ['--proxy', proxy]
-    cmd.append(url)
-    r = _run(cmd)
-    if r.returncode != 0 and proxy and len(pool.pool) > 1:
-        pool.mark_failed(proxy)
-        proxy2 = pool.next_proxy(exclude={proxy})
-        if proxy2:
-            r = _run([YTDLP, '--flat-playlist', '-J', '--no-warnings', *ck_args, '--proxy', proxy2, url])
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout or 'yt-dlp failed')[-500:])
-    d = json.loads(r.stdout.lstrip('\ufeff'))
-    entries = d.get('entries')
-    if entries is None:
-        entries = [d] if d.get('id') else []
-    channel = (d.get('channel') or d.get('uploader') or d.get('title') or '').strip()
-    is_yt = 'youtube' in (d.get('extractor') or '').lower() or 'youtu' in url.lower()
-    vids, seen = [], set()
-    for e in entries:
-        if not isinstance(e, dict) or not (e.get('id') or e.get('url') or e.get('webpage_url')):
-            continue
-        e_url = (e.get('webpage_url') or e.get('url') or '').strip()
-        raw_id = str(e.get('id') or '')
-        if is_yt and _YT_ID_RE.match(raw_id):
-            vid = raw_id
-            v_url = f'https://www.youtube.com/watch?v={vid}'
-        else:
-            v_url = e_url if e_url.startswith(('http://', 'https://')) else url
-            vid = extract_video_id(v_url) or ('g_' + hashlib.sha1((raw_id or v_url).encode('utf-8')).hexdigest()[:10])
-        if vid in seen:
-            continue
-        seen.add(vid)
-        vids.append({
-            'id': vid,
-            'url': v_url,
-            'title': (e.get('title') or '').strip(),
-            'duration': _parse_duration(e.get('duration')),
-            'channel': (e.get('channel') or e.get('uploader') or channel).strip(),
-            'desc': (e.get('description') or '').strip()[:300],
-            'tags': [],
-        })
-    return {'channel': channel, 'count': len(vids), 'videos': vids}
+    start = (page-1)*limit+1
+    fields = '%(.{id,title,duration,channel,uploader,playlist_channel,playlist_uploader,webpage_url,url,ie_key,_type,availability,description})j'
+    seen, videos, warnings = set(), [], []
+    for tab, target in sources:
+        before = len(videos)
+        def report():
+            if progress:
+                progress(tab,len(videos),limit*len(sources),[v["title"] for v in videos[:4]])
+        report()
+        def consume(line):
+            if not line.startswith('{') or len(videos)-before >= limit:
+                return
+            try:
+                e = json.loads(line)
+            except ValueError:
+                return
+            if not isinstance(e,dict) or e.get('_type') in ('playlist','multi_video') or e.get('availability') in ('private','premium_only','subscriber_only','needs_auth'):
+                return
+            vid = str(e.get('id') or '')
+            link = str(e.get('webpage_url') or e.get('url') or '')
+            if yt:
+                if not _YT_ID_RE.fullmatch(vid) or 'tab' in str(e.get('ie_key')).lower():
+                    return
+                link = 'https://www.youtube.com/watch?v='+vid
+            else:
+                if not link.startswith(('https://','http://')):
+                    link = target
+                vid = extract_video_id(link) or 'g_'+hashlib.sha1((vid or link).encode()).hexdigest()[:10]
+            if vid in seen:
+                return
+            seen.add(vid)
+            name = e.get('channel') or e.get('uploader') or e.get('playlist_channel') or e.get('playlist_uploader') or ''
+            videos.append(dict(id=vid,url=link,title=str(e.get('title') or vid)[:512],
+                               channel=str(name)[:200],duration=_parse_duration(e.get('duration')),
+                               desc=str(e.get('description') or '')[:300],tags=[]))
+            report()
+        cmd = [YTDLP,'--ignore-config','--flat-playlist','--lazy-playlist','--skip-download',
+               '--no-warnings','--socket-timeout','12','--retries','1','--extractor-retries','1',
+               '--playlist-items',f'{start}:{start+limit-1}','--print',fields,*_ytdlp_cookie_args()]
+        if yt:
+            cmd += ['--ignore-no-formats-error']
+            if tab=='playlist' and extract_video_id(target):
+                cmd += ['--no-playlist']
+        proxy = pool.next_proxy() if pool.active() and pool.apply_to_listing else None
+        deadline = _Deadline(stop_event,75)
+        for attempt in range(2):
+            try:
+                rc, tail = _run_cancellable(cmd+(['--proxy',proxy] if proxy else [])+['--',target],
+                                             stop_event=deadline,line_cb=consume)
+            except BuildCancelled:
+                if stop_event and stop_event.is_set():
+                    raise
+                warnings.append(tab+': timed out')
+                break
+            if not rc:
+                break
+            if attempt==0 and proxy and len(videos)==before and len(pool.pool)>1:
+                pool.mark_failed(proxy)
+                proxy=pool.next_proxy(exclude={proxy})
+                if proxy:
+                    continue
+            errors=[s for s in tail.splitlines() if s.startswith('ERROR:')]
+            warnings.append(tab+': '+(errors[-1][:200] if errors and not proxy else 'Could not read this tab'))
+            break
+    if not videos:
+        raise ValueError('; '.join(warnings) or 'No video entries on this page. Check the URL, tab and page number.')
+    return dict(channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings)
 
 
 LOCAL_MEDIA_EXTS = {'.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v', '.mp3', '.m4a', '.opus', '.ogg', '.wav'}
@@ -1232,12 +1298,17 @@ def fetch_missing_metadata(ids, max_workers=4, proxy_pool=None):
 
     def _one(vid):
         proxy = pool.next_proxy() if (pool.active() and pool.apply_to_listing) else None
-        cmd = [YTDLP, '--dump-json', '--no-download', '--no-playlist', '--no-warnings', *ck_args]
+        cmd = [YTDLP, '--ignore-config','--print','%(.{title,duration,channel,uploader,description,tags})j',
+               '--skip-download','--no-playlist','--playlist-end','1','--ignore-no-formats-error',
+               '--socket-timeout','12','--retries','1','--extractor-retries','1','--no-warnings',*ck_args]
         if proxy:
             cmd += ['--proxy', proxy]
         target_u = vid if str(vid).startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
-        cmd.append(target_u)
-        r = _run(cmd)
+        cmd.extend(['--',target_u])
+        try:
+            r = _run(cmd,timeout=45)
+        except (subprocess.TimeoutExpired,OSError):
+            return vid,None
         if r.returncode != 0 or not r.stdout.strip():
             if proxy:
                 pool.mark_failed(proxy)
@@ -1284,11 +1355,76 @@ def _is_mp4_h264_aac(info_dict, src_path):
     return v_ok and a_ok
 
 
-def fetch_video(vid, ws, title='', subs_enabled=True, subs_langs='en.*,id.*',
+def _archive_extras(vid, ws, url, proxy, captions, languages, comments, stop, log, metadata=False):
+    """Optional requests never prevent a completed video from being packaged."""
+    base = [YTDLP, '--ignore-config', '--skip-download', '--no-warnings', '--no-playlist',
+            '--socket-timeout','12','--retries','1','--extractor-retries','1',
+            '--ignore-no-formats-error', *_ytdlp_cookie_args()]
+    if proxy:
+        base += ['--proxy',proxy]
+    def request(args, label, callback=None):
+        try:
+            rc,_ = _run_cancellable(base+args+['--',url],stop_event=_Deadline(stop,90),line_cb=callback)
+            if not rc:
+                return True
+        except BuildCancelled:
+            if stop and stop.is_set():
+                raise
+        except (OSError,ValueError):
+            pass
+        log(f'{vid}: {label} unavailable or timed out')
+        return False
+
+    if metadata:
+        meta_path = os.path.join(ws,'meta',vid+'.json')
+        try:
+            with open(meta_path,encoding='utf8') as f:
+                meta=json.load(f)
+        except (OSError,ValueError):
+            meta={}
+        if 'description' not in meta:
+            def update(line):
+                if line.startswith('{'):
+                    meta.update(json.loads(line))
+            fields='%(.{id,title,duration,uploader,upload_date,description,view_count,tags})j'
+            if request(['--print',fields],'metadata',update) and meta:
+                with open(meta_path,'w',encoding='utf8') as f:
+                    json.dump(meta,f,ensure_ascii=False)
+    if captions and languages.strip():
+        import tempfile
+        folder=os.path.join(ws,'subs')
+        with tempfile.TemporaryDirectory(dir=folder) as tmp:
+            request([*_ytdlp_ffmpeg_args(),'--write-subs','--write-auto-subs',
+                     '--sub-langs',languages.strip(),'--convert-subs','vtt',
+                     '-o',os.path.join(tmp,vid+'.%(ext)s')],'captions')
+            tracks=[f for f in os.listdir(tmp) if f.startswith(vid+'.') and f.endswith('.vtt')]
+            for old in glob.glob(os.path.join(folder,vid+'.*.vtt')):
+                os.remove(old)
+            for name in tracks:
+                os.replace(os.path.join(tmp,name),os.path.join(folder,name))
+            if not tracks:
+                log(f'{vid}: no matching subtitles')
+    if comments and _YT_ID_RE.fullmatch(vid) and extract_video_id(url)==vid:
+        items=[]
+        def collect(line):
+            if not line.startswith('{'):
+                return
+            for c in (json.loads(line).get('comments') or [])[:100]:
+                if not isinstance(c,dict) or c.get('parent') not in (None,'root') or not c.get('text'):
+                    continue
+                items.append({'author':str(c.get('author') or '')[:120],'text':str(c['text'])[:2000]})
+        request(['--write-comments','--extractor-args','youtube:comment_sort=top;max_comments=100,100,0,0,1',
+                 '--print','%(.{comments})j'],'comments',collect)
+        with open(os.path.join(ws,'meta',vid+'.comments.json'),'w',encoding='utf8') as f:
+            json.dump(items[:100],f,ensure_ascii=False)
+        log(f'{vid}: {min(100,len(items))} top-level comments')
+
+
+def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 crf=DEF_CRF, preset=DEF_PRESET, maxh=DEF_MAXH, fps=DEF_FPS, audio=DEF_AUDIO,
                 speed_mode='smart_copy', threads=0, proxy_pool=None,
                 duration_hint=None, source_url='', local_path='', audio_only=False,
-                log=print, progress_cb=None, stop_event=None):
+                log=print, progress_cb=None, stop_event=None, comments=False, metadata=False):
     """
     Download (or import local media) + remux/encode one video/audio into ws/videos/<id>.mp4|.m4a (+meta+subs).
     Supports cookies, generic yt-dlp URLs, audio-only mode, local folders, and rotating proxy failover.
@@ -1304,6 +1440,10 @@ def fetch_video(vid, ws, title='', subs_enabled=True, subs_langs='en.*,id.*',
     target_ext = '.m4a' if is_audio_only else '.mp4'
     target = os.path.join(ws, 'videos', vid + target_ext)
     if not local_path and os.path.exists(target) and os.path.getsize(target) > 2000:
+        if subs_enabled or comments or metadata:
+            pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
+            _archive_extras(vid,ws,source_url or f'https://www.youtube.com/watch?v={vid}',
+                            pool.next_proxy() if pool.active() else None,subs_enabled,subs_langs,comments,stop_event,log,metadata)
         if progress_cb:
             progress_cb('cached', 100.0, 'already cached')
         return {'id': vid, 'size': os.path.getsize(target), 'skipped': True}
@@ -1368,7 +1508,7 @@ def fetch_video(vid, ws, title='', subs_enabled=True, subs_langs='en.*,id.*',
             dl_cmd = [
                 YTDLP, *_ytdlp_ffmpeg_args(), *ck_args,
                 '-f', fmt,
-                '--no-playlist', '--no-warnings', '--newline', '--progress',
+                '--no-playlist', '--no-warnings', '--newline', '--progress', '--no-write-comments',
                 '--retries', '4', '--fragment-retries', '8',
                 '--write-info-json',
             ]
@@ -1519,28 +1659,10 @@ def fetch_video(vid, ws, title='', subs_enabled=True, subs_langs='en.*,id.*',
                     pass
             raise RuntimeError('encode failed: ' + (tail_enc[-300:] or f'exit code {rc_enc}'))
 
-    if subs_enabled and (subs_langs or '').strip():
+    if not local_path and (subs_enabled or comments):
         if progress_cb:
-            progress_cb('subs', 95.0, 'fetching captions…')
-        try:
-            sub_cmd = [
-                YTDLP, *_ytdlp_ffmpeg_args(), *ck_args,
-                '--skip-download', '--no-warnings',
-                '--write-subs', '--write-auto-subs',
-                '--sub-langs', subs_langs.strip(),
-                '--convert-subs', 'vtt',
-            ]
-            if active_proxy:
-                sub_cmd += ['--proxy', active_proxy]
-            sub_cmd += [
-                '-o', os.path.join(ws, 'subs', f'{vid}.%(ext)s'),
-                media_url,
-            ]
-            _run_cancellable(sub_cmd, stop_event=stop_event)
-        except BuildCancelled:
-            raise
-        except Exception:
-            pass
+            progress_cb('extras',95.0,'Fetching optional tracks and comments')
+        _archive_extras(vid,ws,media_url,active_proxy,subs_enabled,subs_langs,comments,stop_event,log)
 
     meta_dst = os.path.join(ws, 'meta', vid + '.json')
     if info_dict is not None:
@@ -1550,9 +1672,12 @@ def fetch_video(vid, ws, title='', subs_enabled=True, subs_langs='en.*,id.*',
                 'duration', 'view_count', 'uploader', 'channel_url',
                 'thumbnail', 'tags', 'categories',
             )}
+            if not metadata:
+                slim={k:slim.get(k) for k in ('id','title','duration','uploader')}
             if title and not slim.get('title'):
                 slim['title'] = title
-            json.dump(slim, open(meta_dst, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+            with open(meta_dst,'w',encoding='utf8') as fh:
+                json.dump(slim,fh,ensure_ascii=False,indent=1)
         except Exception:
             pass
     elif not os.path.exists(meta_dst):
@@ -1650,7 +1775,7 @@ def _vtt_to_plain_text(vtt_path, max_chars=8000):
     return ' '.join(lines)[:max_chars]
 
 
-def _write_searchable_video_stub(ws, vrec, transcript_text=''):
+def _write_searchable_video_stub(ws, vrec, transcript_text='', comments=()):
     """Generate a lightweight Kiwix-searchable HTML page per video/audio (v/<id>.html) with transcript."""
     import html as html_mod
     esc = html_mod.escape
@@ -1669,6 +1794,10 @@ def _write_searchable_video_stub(ws, vrec, transcript_text=''):
     )
     tags_html = ''.join(f'<span style="display:inline-block;padding:2px 8px;margin:2px;border-radius:99px;background:#22283a;font-size:12px">{esc(t)}</span>' for t in (vrec.get('tags') or []))
     tr_html = f'<details style="margin-top:16px"><summary style="cursor:pointer;font-weight:700">Offline Transcript / Captions</summary><p style="white-space:pre-wrap;color:#b8c2d8;font-size:13px">{esc(transcript_text)}</p></details>' if transcript_text else ''
+    discussion = ''
+    if comments:
+        rows = ''.join('<article><b>'+esc(c['author'])+'</b><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(c['text'])+'</p></article>' for c in comments)
+        discussion = '<section id="comments"><h2>Top comments ('+str(len(comments))+')</h2>'+rows+'</section>'
     doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(vrec['title'])}</title>
@@ -1681,12 +1810,13 @@ def _write_searchable_video_stub(ws, vrec, transcript_text=''):
 <div style="color:#8f9bb3;font-size:13px;margin-bottom:10px">{esc(vrec.get('channel') or '')} {tags_html}</div>
 <p style="white-space:pre-wrap">{esc(vrec.get('desc') or '')}</p>
 {tr_html}
+{discussion}
 </div></body></html>"""
     with open(os.path.join(vdir, vid + '.html'), 'w', encoding='utf-8') as fh:
         fh.write(doc)
 
 
-def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, template_id='youtube', progress_cb=None):
+def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, template_id='youtube', progress_cb=None, options=None):
     """Scan ws/videos + ws/meta -> thumbs, searchable v/<id>.html stubs, template files, ws/manifest.json + ws/data.js."""
     tdir = _resolve_template_dir(template_id)
     for f in ('index.html', 'app.js', 'style.css'):
@@ -1722,8 +1852,9 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
 
     videos = []
     total = len(order) or 1
+    opts = options or {}
     subs_dir = os.path.join(ws, 'subs')
-    subs_files = sorted(os.listdir(subs_dir)) if os.path.isdir(subs_dir) else []
+    subs_files = sorted(os.listdir(subs_dir)) if opts.get('subs_enabled',False) and os.path.isdir(subs_dir) else []
 
     for idx, vid in enumerate(order, 1):
         vp_mp4 = os.path.join(ws, 'videos', vid + '.mp4')
@@ -1741,11 +1872,22 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
 
         meta_path = os.path.join(ws, 'meta', vid + '.json')
         try:
-            d = json.load(open(meta_path, encoding='utf-8')) if os.path.exists(meta_path) else {}
+            with open(meta_path,encoding='utf8') as fh:
+                d=json.load(fh)
         except Exception:
             d = {}
 
         spec = spec_map.get(vid, {})
+        if not opts.get('metadata_enabled'):
+            d={key:d.get(key) for key in ('title','duration','uploader')}
+            spec=dict(spec,desc='')
+        comments=[]
+        if opts.get('comments_enabled') and not spec.get('local_path'):
+            try:
+                with open(os.path.join(ws,'meta',vid+'.comments.json'),encoding='utf8') as fh:
+                    comments=json.load(fh)[:100]
+            except (OSError,ValueError):
+                pass
         # Fix: preserve exact VTT filename (including -orig!) in subTracks so captions never 404
         sub_tracks = []
         seen_lang = set()
@@ -1784,7 +1926,8 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
         transcript = ''
         if sub_tracks:
             transcript = _vtt_to_plain_text(os.path.join(ws, *sub_tracks[0]['file'].split('/')))
-        _write_searchable_video_stub(ws, vrec, transcript_text=transcript)
+        vrec['commentCount']=len(comments)
+        _write_searchable_video_stub(ws, vrec, transcript_text=transcript, comments=comments)
         videos.append(vrec)
         if progress_cb:
             progress_cb(idx, total)
@@ -1856,15 +1999,19 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
 
     # Read manifest titles so each v/<id>.html page is indexed under its real video title!
     title_map = {'index.html': title or name}
+    allowed = set()
     man_path = os.path.join(ws, 'manifest.json')
     if os.path.isfile(man_path):
         try:
-            man = json.load(open(man_path, encoding='utf-8'))
+            with open(man_path, encoding='utf-8') as mf:
+                man = json.load(mf)
             for v in (man.get('videos') or []):
+                allowed.update([v.get('src'),v.get('thumb'),'v/'+v['id']+'.html'])
+                allowed.update(track['file'] for track in v.get('subTracks',[]))
                 if v.get('id') and v.get('title'):
                     title_map['v/' + v['id'] + '.html'] = v['title']
-        except Exception:
-            pass
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            raise ValueError('Invalid workspace manifest') from exc
 
     files = []
     for n in ('index.html', 'style.css', 'app.js', 'data.js', 'manifest.json'):
@@ -1876,7 +2023,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         if os.path.isdir(dp):
             for f in sorted(os.listdir(dp)):
                 full = os.path.join(dp, f)
-                if os.path.isfile(full):
+                if d+'/'+f in allowed and os.path.isfile(full):
                     files.append((d + '/' + f, full))
 
     if not files:

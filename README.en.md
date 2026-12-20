@@ -6,7 +6,7 @@ A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
-> Status: **v2.1** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+> Status: **v2.2.1** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
 
 [![Control Hub with launch controls for Lilith, Luna, and Terra and options for LAN sharing](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -37,6 +37,15 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 - **Archive checks.** Verify ZIM integrity and calculate SHA-256 checksums before sharing.
 - **Offline sharing.** Serve your library on a trusted LAN with a QR code, or try the experimental USB/SD builder with Smart Sync and FAT32 splitting.
 - **Dark mode by default.** Hub, Luna, and Lilith each remember your theme choice in this browser.
+- **Interface languages.** Choose English, Indonesia, Español, 简体中文, or Русский in the Hub, Luna, and Lilith. Each interface remembers its own language. Some logs and technical messages remain in English.
+- **Windows control panel.** Launch `ZIM_Maker_Kit.exe` to see CPU and memory use, free disk space, and running services. Use **Open Hub** to reopen a closed tab. Closing a tab leaves servers running. Use the red **Stop all & exit** button or the window **×**, then confirm. Wait for the panel to close before unplugging a drive. Starting Terra here keeps it local. Use the Hub for LAN sharing.
+
+
+### Lilith · YouTube channels
+
+Paste a channel URL or `@handle`. Auto lists both Videos and Shorts unless the URL specifies a tab. Each page requests 50 items per tab by default, up to 100. Increase the page number and choose **Append & Dedupe** to keep earlier results. Cancel stops the current fetch without replacing your list.
+
+In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouTube comments per video. All three default to off. Comments include public display names and exclude replies. YouTube decides the order and availability. Repackaging uses cached data only. Turning off an option excludes it from the next archive but does not erase local cache files. Basic title, duration and channel information remain available.
 
 ## Why I made this tool
 
@@ -107,7 +116,7 @@ Terra? Our Earth.
 
 ### A. Portable Windows x64
 
-Download the [Windows ZIP](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Windows-x64.zip), extract the entire folder somewhere writable, and double-click `ZIM_Maker_Kit.exe`. Keep `bin` and `runtime` next to the EXE. In the Hub, click **Start**, then **Open UI**. Click **Quit All** before unplugging a USB drive.
+Download the Windows bundle from [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Close any older running ZIMS instances before launching the new version. Extract the entire folder somewhere writable, and double-click `ZIM_Maker_Kit.exe`. Keep `bin` and `runtime` next to the EXE. In the Hub, click **Start**, then **Open UI**. Click **Stop all & exit** before unplugging a USB drive.
 
 The launcher log is at `logs\hub_launch.log`.
 
@@ -136,7 +145,7 @@ build-exe.bat
 
 ### C. Linux (experimental)
 
-Download the [Linux ZIP](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Linux.zip), extract it, and open a terminal in the extracted folder. First-time setup needs internet access. On Debian 13 x86-64, run
+Download the Linux ZIP from [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Extract the Linux ZIP, and open a terminal in the extracted folder. First-time setup needs internet access. On Debian 13 x86-64, run
 
 ```bash
 sudo apt install python3 python3-venv ffmpeg kiwix-tools

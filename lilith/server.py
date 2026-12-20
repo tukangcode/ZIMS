@@ -23,6 +23,10 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from zims_ui import render_ui
+
+
 try:
     from . import pipeline as P
 except ImportError:
@@ -255,6 +259,28 @@ SERVER_REF = {'httpd': None}
 
 ARCHIVE_CACHE = {}
 ARCHIVE_LOCK = threading.Lock()
+LIST_LOCK = threading.Lock()
+LIST_JOB = {}
+
+
+def _list_page(body):
+    token = str(body.get('request_id') or '')[:80]
+    stop = threading.Event()
+    with LIST_LOCK:
+        if LIST_JOB:
+            raise ValueError('Another fetch is running. Cancel it or wait for it to finish.')
+        LIST_JOB.update(token=token, stop=stop, tab='', count=0, total=0, preview=[])
+    def progress(tab, count, total, preview):
+        with LIST_LOCK:
+            LIST_JOB.update(tab=tab, count=count, total=total, preview=preview)
+    try:
+        return P.list_videos(body.get('url',''), mode=body.get('mode','auto'),
+                             page=body.get('page',1),limit=body.get('limit',50),
+                             progress=progress,stop_event=stop)
+    finally:
+        with LIST_LOCK:
+            LIST_JOB.clear()
+
 
 
 def _close_archive(zim_path):
@@ -418,7 +444,7 @@ def _build_job(payload):
 
         if not videos and payload.get('url'):
             _log('Listing videos from source URL…')
-            listing = P.list_videos(payload['url'], proxy_pool=proxy_pool)
+            listing = P.list_videos(payload['url'], proxy_pool=proxy_pool, stop_event=STOP_EVENT)
             vids = listing['videos']
             if payload.get('ids'):
                 want = set(payload['ids'])
@@ -440,7 +466,7 @@ def _build_job(payload):
         audio = str(enc.get('audio') or base_enc['audio'])
         speed_mode = str(enc.get('speed_mode') or 'smart_copy')
         threads = int(enc.get('threads') or 0)
-        subs_enabled = bool(enc.get('subs_enabled', True))
+        subs_enabled = bool(enc.get('subs_enabled', False)) and not audio_only
         subs_langs = str(enc.get('subs_langs') or 'en.*,id.*')
         clean_ws = bool(enc.get('clean_workspace', False))
 
@@ -475,6 +501,8 @@ def _build_job(payload):
                     vid, ws,
                     title=vtitle,
                     subs_enabled=subs_enabled,
+                    comments=bool(enc.get('comments_enabled')),
+                    metadata=bool(enc.get('metadata_enabled') or ai_opts.get('enabled')),
                     subs_langs=subs_langs,
                     crf=crf, preset=ff_preset, maxh=maxh, fps=fps, audio=audio,
                     speed_mode=speed_mode, threads=threads,
@@ -513,7 +541,7 @@ def _build_job(payload):
         P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
                               chip_order=chip_order, metadata=meta, template_id=template_id)
 
-        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, clean_ws=clean_ws)
+        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, clean_ws=clean_ws, options=dict(enc,subs_enabled=subs_enabled))
 
     except P.BuildCancelled:
         _log('Build cancelled. Already downloaded videos remain cached in workspace.', level='warn')
@@ -556,7 +584,7 @@ def _repackage_job(payload):
                                   chip_order=chip_order, metadata=meta, template_id=template_id)
 
         _log(f'Repackaging workspace "{slug}" with template "{template_id}" (no downloads)…')
-        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id)
+        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, options=payload.get('encoding'))
     except P.BuildCancelled:
         _log('Repackage cancelled.', level='warn')
         with JOB_LOCK:
@@ -567,7 +595,7 @@ def _repackage_job(payload):
             JOB.update(state='error', error=str(e))
 
 
-def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube', clean_ws=False):
+def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube', clean_ws=False, options=None):
     with JOB_LOCK:
         JOB['phase'] = 'manifest'
         JOB['current'] = {'id': '', 'title': 'Building thumbnails & manifest…', 'stage': 'manifest', 'pct': 0.0, 'detail': ''}
@@ -581,7 +609,7 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
             _recalc_overall()
 
     man = P.build_manifest(ws, title=title, channel=channel, videos_spec=videos,
-                           chip_order=chip_order, template_id=template_id, progress_cb=_man_prog)
+                           chip_order=chip_order, template_id=template_id, progress_cb=_man_prog, options=options)
     if man['count'] == 0:
         raise RuntimeError('0 videos available on disk to package into ZIM.')
     _log(f'Manifest ready: {man["count"]} videos · {len(man["chipOrder"])} categories · template={template_id}')
@@ -829,7 +857,8 @@ class H(BaseHTTPRequestHandler):
             if not os.path.exists(ui):
                 self.send_error(500, 'ui.html not found')
                 return
-            b = open(ui, 'rb').read()
+            with open(ui, 'rb') as page:
+                b = render_ui(page.read())
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(b)))
@@ -1054,9 +1083,21 @@ class H(BaseHTTPRequestHandler):
             _revoke_other_sessions(keep_tok=cur)
             self._json({'ok': True})
 
+        elif path == '/api/list-progress':
+            with LIST_LOCK:
+                match = bool(body.get('request_id')) and LIST_JOB.get('token') == body.get('request_id')
+                if match and body.get('cancel'):
+                    LIST_JOB['stop'].set()
+                state = {k: LIST_JOB[k] for k in ('tab','count','total','preview')} if match else {}
+            self._json(state)
+
         elif path == '/api/list':
             try:
-                self._json(P.list_videos(body.get('url', '')))
+                self._json(_list_page(body))
+            except P.BuildCancelled:
+                self._json({'cancelled': True})
+            except ValueError as exc:
+                self._json({'error': str(exc)}, 400)
             except Exception as e:
                 self._json({'error': str(e)}, 500)
 
@@ -1213,6 +1254,9 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/shutdown':
             self._json({'ok': True, 'message': 'Shutting down Lilith…'})
             STOP_EVENT.set()
+            with LIST_LOCK:
+                if LIST_JOB:
+                    LIST_JOB['stop'].set()
             def _bye():
                 time.sleep(0.35)
                 httpd = SERVER_REF.get('httpd')

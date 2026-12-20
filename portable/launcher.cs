@@ -1,4 +1,4 @@
-// launcher.cs — Windowless one-click portable launcher for ZIM Maker Kit Portable.
+// launcher.cs — Windows control panel and portable launcher for ZIM Maker Kit Portable.
 // Compiles with built-in Windows .NET Framework 4 csc.exe (/target:winexe).
 using System;
 using System.Diagnostics;
@@ -31,131 +31,29 @@ internal static class Launcher
             return 1;
         }
 
-        // Prevent accidental duplicate Hub launches when double-clicked with no arguments.
-        bool useMutex = (args == null || args.Length == 0);
-        Mutex mutex = null;
-        bool createdNew = true;
-        if (useMutex)
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        string key = @"Local\ZIMS_" + ShortHash(appDir.ToLowerInvariant());
+        bool created;
+        using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset, key, out created))
         {
-            string hash = ShortHash(appDir.ToLowerInvariant());
-            mutex = new Mutex(true, "Local\\ZIM_Maker_Kit_Hub_" + hash, out createdNew);
-            if (!createdNew)
+            if (!created) { signal.Set(); return 0; }
+            try
             {
-                string existingUrl = ReadLastHubUrl(logPath) ?? "http://127.0.0.1:8780/";
-                OpenUrlOrFile(existingUrl);
-                mutex.Dispose();
+                Directory.CreateDirectory(logsDir);
+                using (var panel = new ControlPanel(appDir, logPath, args, signal))
+                    Application.Run(panel);
                 return 0;
             }
-        }
-
-        try
-        {
-            Directory.CreateDirectory(logsDir);
-            object logLock = new object();
-            StringBuilder recentErrors = new StringBuilder();
-
-            using (StreamWriter logWriter = new StreamWriter(logPath, false, new UTF8Encoding(false)))
+            catch (Exception ex)
             {
-                logWriter.AutoFlush = true;
-                logWriter.WriteLine(string.Format("[{0:yyyy-MM-dd HH:mm:ss}] Starting ZIM Maker Kit Hub from {1}", DateTime.Now, appDir));
-
-                StringBuilder argBuilder = new StringBuilder();
-                argBuilder.Append("-B -X utf8 ");
-                argBuilder.Append(QuoteArg(entryPy));
-                argBuilder.Append(" hub");
-                if (args != null)
-                {
-                    foreach (string a in args)
-                    {
-                        argBuilder.Append(' ');
-                        argBuilder.Append(QuoteArg(a));
-                    }
-                }
-
-                ProcessStartInfo psi = new ProcessStartInfo
-                {
-                    FileName = pythonExe,
-                    Arguments = argBuilder.ToString(),
-                    WorkingDirectory = appDir,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8
-                };
-                psi.EnvironmentVariables["PYTHONUTF8"] = "1";
-                psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
-
-                using (Process proc = new Process())
-                {
-                    proc.StartInfo = psi;
-                    proc.OutputDataReceived += (s, e) =>
-                    {
-                        if (e.Data == null) return;
-                        lock (logLock) { logWriter.WriteLine(e.Data); }
-                    };
-                    proc.ErrorDataReceived += (s, e) =>
-                    {
-                        if (e.Data == null) return;
-                        lock (logLock)
-                        {
-                            logWriter.WriteLine("[ERR] " + e.Data);
-                            if (recentErrors.Length < 1200)
-                            {
-                                recentErrors.AppendLine(e.Data);
-                            }
-                        }
-                    };
-
-                    proc.Start();
-                    proc.BeginOutputReadLine();
-                    proc.BeginErrorReadLine();
-                    proc.WaitForExit();
-
-                    int code = proc.ExitCode;
-                    lock (logLock)
-                    {
-                        logWriter.WriteLine(string.Format("[{0:yyyy-MM-dd HH:mm:ss}] Hub exited with code {1}", DateTime.Now, code));
-                    }
-
-                    if (code != 0)
-                    {
-                        string detail = recentErrors.ToString().Trim();
-                        if (detail.Length > 700) detail = detail.Substring(detail.Length - 700);
-                        string msg = "ZIM Maker Kit Hub exited unexpectedly (code " + code + ").\n\n" +
-                                     (detail.Length > 0 ? detail + "\n\n" : "") +
-                                     "Full log: " + logPath;
-                        MessageBox.Show(msg, "ZIM Maker Kit Portable", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
-                    return code;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(
-                "Failed to start ZIM Maker Kit Portable:\n" + ex.Message + "\n\nLog: " + logPath,
-                "ZIM Maker Kit Portable",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error
-            );
-            return 1;
-        }
-        finally
-        {
-            if (mutex != null)
-            {
-                if (createdNew)
-                {
-                    try { mutex.ReleaseMutex(); } catch { }
-                }
-                mutex.Dispose();
+                MessageBox.Show(ex.Message, "ZIMS", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
             }
         }
     }
 
-    private static string QuoteArg(string arg)
+    internal static string QuoteArg(string arg)
     {
         if (string.IsNullOrEmpty(arg)) return "\"\"";
         bool needsQuotes = false;
@@ -202,33 +100,4 @@ internal static class Launcher
         }
     }
 
-    private static string ReadLastHubUrl(string logPath)
-    {
-        try
-        {
-            if (!File.Exists(logPath)) return null;
-            using (FileStream fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            using (StreamReader sr = new StreamReader(fs, Encoding.UTF8))
-            {
-                string content = sr.ReadToEnd();
-                MatchCollection matches = Regex.Matches(content, @"http://127\.0\.0\.1:\d+/");
-                if (matches.Count > 0) return matches[matches.Count - 1].Value;
-            }
-        }
-        catch { }
-        return null;
-    }
-
-    private static void OpenUrlOrFile(string target)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = target,
-                UseShellExecute = true
-            });
-        }
-        catch { }
-    }
 }

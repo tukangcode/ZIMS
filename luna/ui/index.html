@@ -70,8 +70,17 @@
   .toasts{position:fixed;right:16px;bottom:16px;z-index:300;display:flex;flex-direction:column;gap:8px}
   .toast{background:var(--panel2);color:var(--txt);border:1px solid var(--line2);border-left:4px solid var(--acc);border-radius:9px;padding:9px 13px;font-size:13px}
 </style>
+<style>
+  #btnLang{width:auto;min-width:106px;max-width:145px;padding:7px 9px;font:inherit;font-size:13px;color:var(--txt);background:var(--bg2);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+  #btnQuit{background:#ba2444;color:#fff;border:1px solid #ef6781;font-weight:700;min-height:38px;padding:8px 14px;white-space:normal}
+  #btnQuit:hover{background:#981632}
+  #btnQuit:focus-visible,#btnLang:focus-visible{outline:3px solid #efb94f;outline-offset:3px}
+  .top-actions,.top>.row{flex-wrap:wrap;max-width:100%}
+  .topbar .tabs,.top .tabs{min-width:0}
+  .exit-hint{font-size:12px;color:var(--mut);margin:0;max-width:230px;line-height:1.35}
+</style>
 </head>
-<body>
+<body data-language="id">
 <header class="top">
   <div class="brand"><div class="logo">☾</div><div><b>Luna</b><span>Web &amp; Knowledge → Offline ZIM</span></div></div>
   <nav class="tabs" id="tabs">
@@ -84,14 +93,14 @@
   </nav>
   <div class="acts">
     <span class="pill" id="diskPill">Disk</span>
-    <button class="ghost sm" id="btnLang" title="Switch Indonesian / English">🌐 EN</button>
+    <select id="btnLang" aria-label="Language / Bahasa / Idioma / 语言 / Язык"></select>
     <button class="ghost sm" id="btnCrawlCfg">⚙ Crawl</button>
     <button class="ghost sm" id="btnAuthCfg">🔓 Login</button>
     <button class="sec sm" id="btnAiCfg">✨ AI</button>
     <button class="ghost sm" id="btnStopPrevTop" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
     <button class="ghost sm" id="btnTheme">Theme</button>
     <button class="ghost sm hidden" id="btnLogout">Logout</button>
-    <button class="ghost sm" id="btnQuit">Quit</button>
+    <button class="ghost sm" id="btnQuit">Stop Luna</button>
   </div>
 </header>
 
@@ -406,6 +415,7 @@
 
 <div class="toasts" id="toasts"></div>
 
+<script>/*ZIMS_LOCALIZATION*/</script>
 <script>
 // Automatic CSRF header for all same-origin mutating requests
 const _origFetch = window.fetch.bind(window);
@@ -438,7 +448,19 @@ $('#btnTheme').onclick = () => {
   try { localStorage.setItem('zmk_luna_theme', root.dataset.theme); } catch {}
 };
 $('#btnLogout').onclick=async()=>{await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.href='/login';};
-$('#btnQuit').onclick=async()=>{if(!confirm('Shut down Luna?'))return;await fetch('/api/shutdown',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});document.body.innerHTML='<h2 style="padding:60px;text-align:center">Luna shut down.</h2>';};
+$('#btnQuit').onclick=async()=>{
+    if(!confirm(ZimsUI.t('Shut down Luna?')))return;
+    try {
+      const r=await fetch('/api/shutdown',{method:'POST',headers:{'Content-Type':'application/json','X-ZMK-Requested-With':'1'},body:'{}'});
+      if(!r.ok)throw Error();
+      const message=document.createElement('h2');
+      message.style.cssText='padding:60px;text-align:center';
+      message.textContent=ZimsUI.t('Luna shut down.');
+      document.body.replaceChildren(message);
+    } catch {alert(ZimsUI.t('Shutdown failed. Check the control window.'));}
+  };
+
+
 
 function readFileB64(file){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]||'');r.onerror=rej;r.readAsDataURL(file);});}
 async function streamUploadFile(file){
@@ -460,7 +482,7 @@ async function queueM1(flist){
   for(const f of flist){ S.m1Files.push({name:f.name, content_b64:await readFileB64(f)}); }
   $('#m1FileList').textContent=S.m1Files.length?`${S.m1Files.length} file(s) ready: `+S.m1Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded files queued yet.';
 }
-$('#btnM1Clear').onclick=()=>{S.m1Files=[];$('#m1FileList').textContent='No uploaded files queued yet.';};
+$('#btnM1Clear').onclick=()=>{S.m1Files=[];$('#m1FileList').textContent=ZimsUI.t('No uploaded files queued yet.');};
 
 function baseMeta(){return {slug:$('#gSlug').value.trim(), title:$('#gTitle').value.trim(), language:$('#gLang').value.trim()||'eng', ftindex:$('#gFt').checked};}
 async function launchJob(url, body){
@@ -562,28 +584,11 @@ async function queueM5(flist){
   }
   $('#m5FileList').textContent=S.m5Files.length?`${S.m5Files.length} document(s) ready: `+S.m5Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded documents queued yet.';
 }
-$('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent='No uploaded documents queued yet.';};
+$('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent=ZimsUI.t('No uploaded documents queued yet.');};
 $('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
 
 // Bilingual ID / EN UI toggle
-const LUNA_I18N={
-  id:{m1:'1. Gabung HTML',m2:'2. WARC & Mirror',m3:'3. MediaWiki',m4:'4. E-Learning / Docs',m5:'5. PDF & EPUB',lib:'6. Pustaka ZIM',
-      b1:'▶ Gabung & Buat ZIM',b5:'▶ Buat Pustaka PDF / EPUB ZIM',log:'Siap. Pilih salah satu dari 5 metode pengarsipan di atas.'},
-  en:{m1:'1. HTML Stitcher',m2:'2. WARC & Mirror',m3:'3. MediaWiki',m4:'4. E-Learning / Docs',m5:'5. PDF & EPUB',lib:'6. ZIM Library',
-      b1:'▶ Stitch & Build ZIM',b5:'▶ Build PDF / EPUB Library ZIM',log:'Ready. Choose one of the 5 archiving methods above.'}
-};
-function applyLunaLang(lang){
-  localStorage.setItem('zmk_lang', lang);
-  const t=LUNA_I18N[lang]||LUNA_I18N.en;
-  $('#btnLang').textContent='🌐 '+lang.toUpperCase();
-  const map={m1:t.m1,m2:t.m2,m3:t.m3,m4:t.m4,m5:t.m5};
-  Object.entries(map).forEach(([k,v])=>{const b=$(`.tab[data-tab="${k}"]`);if(b)b.textContent=v;});
-  const lb=$('.tab[data-tab="lib"]'); if(lb){const c=$('#libCnt')?.textContent||'0'; lb.innerHTML=`${t.lib} <span class="pill" id="libCnt" style="margin-left:4px">${c}</span>`;}
-  if($('#btnM1Build')) $('#btnM1Build').textContent=t.b1;
-  if($('#btnM5Build')) $('#btnM5Build').textContent=t.b5;
-}
-$('#btnLang').onclick=()=>applyLunaLang((localStorage.getItem('zmk_lang')||'en')==='en'?'id':'en');
-applyLunaLang(localStorage.getItem('zmk_lang')||'id');
+
 
 $('#btnCancel').onclick=()=>fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
 $('#btnClearLog').onclick=async()=>{await fetch('/api/job/clear-log',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});$('#logBox').textContent='Cleared.';};
@@ -691,7 +696,7 @@ async function loadCfg(){
   $('#crBypass').checked=d.crawl.bypass_antibot!==false;
   $('#auOn').checked=d.auth.enabled; $('#auUser').value=d.auth.username; $('#auHrs').value=String(d.auth.session_hours||24);
   const on=d.auth.enabled&&d.auth.has_password;
-  $('#btnAuthCfg').textContent=on?'🔒 Login ON':'🔓 Login';
+  $('#btnAuthCfg').textContent=(on?'🔒 ':'🔓 ')+ZimsUI.t('Login');
   $('#btnLogout').classList.toggle('hidden',!on);
 }
 $('#btnAiCfg').onclick=()=>{loadCfg();$('#aiModal').classList.remove('hidden');};

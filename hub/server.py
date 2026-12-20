@@ -20,13 +20,17 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from zims_ui import render_ui
+
+
 try:
     from . import sneakernet as SN
 except ImportError:
     import sneakernet as SN
 
 APP_NAME = 'ZIM Maker Kit Hub'
-APP_VERSION = '2.1.0'
+APP_VERSION = '2.2.1'
 DEFAULT_HOST = os.environ.get('ZMK_HUB_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('ZMK_HUB_PORT', '8780'))
 
@@ -363,12 +367,23 @@ class HubHandler(BaseHTTPRequestHandler):
             }[path]
             with open(asset,'rb') as f:
                 b = f.read()
+            if path == '/':
+                b = render_ui(b)
             self.send_response(200)
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(len(b)))
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(b)
+        elif path == '/api/hub/health' and os.name == 'nt':
+            # A short sample works across ThreadingHTTPServer request threads.
+            import psutil
+            with SVC_LOCK:
+                running = {key: _listening(svc) for key, svc in SERVICES.items()}
+            self._json(dict(pid=os.getpid(), services=running,
+                            cpu=psutil.cpu_percent(interval=0.15),
+                            memory=psutil.virtual_memory().percent,
+                            free=round(shutil.disk_usage(BASE_DIR).free / (1024 ** 3), 1)))
         elif path == '/api/hub/status':
             self._json(_hub_status())
         elif path == '/api/hub/zims':
@@ -445,10 +460,10 @@ class HubHandler(BaseHTTPRequestHandler):
             SN_STOP.set()
             self._json({'ok': True})
         elif path == '/api/hub/shutdown':
-            self._json({'ok': True})
             SN_STOP.set()
             if body.get('stop_services', True):
                 stop_all_services()
+            self._json({'ok': True})
             threading.Timer(0.25, lambda: SERVER_REF['httpd'].shutdown() if SERVER_REF['httpd'] else None).start()
         else:
             self.send_error(404)

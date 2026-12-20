@@ -25,6 +25,10 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from zims_ui import render_ui
+
+
 if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
     _meipass = getattr(sys, '_MEIPASS', None)
     if _meipass and os.path.isdir(_meipass):
@@ -492,7 +496,8 @@ class H(BaseHTTPRequestHandler):
 
         if path == '/':
             ui = os.path.join(C.UI_DIR, 'index.html')
-            b = open(ui, 'rb').read()
+            with open(ui, 'rb') as page:
+                b = render_ui(page.read())
             self.send_response(200)
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.send_header('Content-Length', str(len(b)))

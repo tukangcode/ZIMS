@@ -6,7 +6,7 @@ Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 
-> Status: **v2.1** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
+> Status: **v2.2.1** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
 
 [![Hub untuk menjalankan Lilith, Luna, dan Terra serta mengatur berbagi lewat LAN](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -37,6 +37,15 @@ Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM**
 - **Pemeriksaan arsip.** Periksa integritas ZIM dan hitung checksum SHA-256 sebelum berbagi.
 - **Berbagi secara offline.** Bagikan pustaka lewat LAN tepercaya dengan kode QR, atau coba fitur USB/SD eksperimental dengan Smart Sync dan pemecahan berkas untuk FAT32.
 - **Mode gelap secara default.** Hub, Luna, dan Lilith masing-masing mengingat pilihan tema Anda di browser ini.
+- **Bahasa antarmuka.** Pilih Indonesia, English, Español, 简体中文, atau Русский di Hub, Luna, dan Lilith. Setiap halaman mengingat pilihan sendiri. Sebagian log dan pesan teknis tetap dalam bahasa Inggris.
+- **Panel Windows.** Jalankan `ZIM_Maker_Kit.exe`. Pantau CPU, RAM, ruang disk kosong, dan layanan aktif. Pilih **Buka Hub** bila tab sudah ditutup. Tutup tab saja tidak menghentikan server. Klik tombol merah **Hentikan semua & keluar** atau **×**, lalu konfirmasi. Tunggu panel tertutup sebelum mencabut drive. Menjalankan Terra dari panel hanya mengaktifkan akses lokal. Gunakan Hub untuk berbagi lewat LAN.
+
+
+### Lilith · Kanal YouTube
+
+Tempel alamat kanal atau `@handle`. Mode otomatis mengambil video biasa dan Shorts, atau hanya tab yang disebut di tautan. Bawaan 50 entri per tab, maksimal 100. Naikkan nomor halaman dan gunakan mode tambah untuk menggabungkan hasil tanpa duplikat. Tekan **Batal** untuk menghentikan pengambilan.
+
+Di tahap pembuatan, pilih subtitel WebVTT, metadata tambahan, atau maksimal 100 komentar teratas per video. Semuanya opsional. Komentar mencakup nama publik dan tidak menyertakan balasan. Hasil bergantung pada ketersediaan di YouTube. Pengemasan ulang hanya memakai data tersimpan. Menonaktifkan opsi tidak menghapus cache lokal.
 
 ## Mengapa alat ini dibuat
 
@@ -105,7 +114,7 @@ terra bumi kita.
 
 ### A. Windows x64 portabel
 
-Unduh [ZIP Windows](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Windows-x64.zip), ekstrak semua isinya ke folder yang bisa ditulis, lalu klik dua kali `ZIM_Maker_Kit.exe`. Biarkan folder `bin` dan `runtime` di samping EXE. Di Hub, pilih **Start**, lalu **Open UI**. Klik **Quit All** sebelum mencabut USB.
+Unduh paket Windows dari [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Tutup semua instance ZIMS lama sebelum menjalankan versi baru. Ekstrak semua isinya ke folder yang bisa ditulis, lalu klik dua kali `ZIM_Maker_Kit.exe`. Biarkan folder `bin` dan `runtime` di samping EXE. Di Hub, pilih **Start**, lalu **Open UI**. Klik **Hentikan semua & keluar** sebelum mencabut USB.
 
 Log peluncur ada di `logs\hub_launch.log`.
 
@@ -134,7 +143,7 @@ build-exe.bat
 
 ### C. Linux (eksperimental)
 
-Unduh [ZIP Linux](https://github.com/tukangcode/ZIMS/releases/download/v2.1.0/ZIMS-2.1.0-Linux.zip), ekstrak, lalu buka terminal di folder hasil ekstraksi. Instalasi awal memerlukan internet. Contoh untuk Debian 13 x86-64
+Unduh ZIP Linux dari [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Ekstrak ZIP Linux, lalu buka terminal di folder hasil ekstraksi. Instalasi awal memerlukan internet. Contoh untuk Debian 13 x86-64
 
 ```bash
 sudo apt install python3 python3-venv ffmpeg kiwix-tools

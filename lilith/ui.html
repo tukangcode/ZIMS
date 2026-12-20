@@ -354,8 +354,18 @@
   .empty-state { text-align: center; padding: 36px 16px; color: var(--mut); }
   .hidden { display: none !important; }
 </style>
+<style>
+  #btnLang{width:auto;min-width:106px;max-width:145px;padding:7px 9px;font:inherit;font-size:13px;color:var(--txt);background:var(--bg2);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+  #btnQuit{background:#ba2444;color:#fff;border:1px solid #ef6781;font-weight:700;min-height:38px;padding:8px 14px;white-space:normal}
+  #btnQuit:hover{background:#981632}
+  #btnQuit:focus-visible,#btnLang:focus-visible{outline:3px solid #efb94f;outline-offset:3px}
+  #cancelList[hidden],#showFetched[hidden]{display:none!important}
+  .top-actions,.top>.row{flex-wrap:wrap;max-width:100%}
+  .topbar .tabs,.top .tabs{min-width:0}
+  .exit-hint{font-size:12px;color:var(--mut);margin:0;max-width:230px;line-height:1.35}
+</style>
 </head>
-<body>
+<body data-language="en">
 
 <header class="topbar">
   <div class="brand">
@@ -384,11 +394,12 @@
     <button class="btn-ghost btn-sm" id="btnOpenProxyModal" title="Configure Proxy / Proxy Pool for YouTube downloads">🌐 Proxy</button>
     <button class="btn-ghost btn-sm" id="btnOpenAuthModal" title="Configure Secure Login Page">🔒 Login</button>
     <button class="btn-acc2 btn-sm" id="btnOpenAiModal" title="Configure AI Categorization provider &amp; model">✨ AI</button>
+    <select id="btnLang" aria-label="Language / Bahasa / Idioma / 语言 / Язык"></select>
     <button class="btn-ghost btn-sm" id="btnTheme" title="Toggle Dark / Light theme">Theme</button>
     <button class="btn-ghost btn-sm" id="btnStopKiwix" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
     <button class="btn-ghost btn-sm" id="btnOpenOut" title="Open output folder (or view server folder on Linux VPS)">Folder</button>
     <button class="btn-ghost btn-sm hidden" id="btnLogout" title="Sign out of Lilith">Logout</button>
-    <button class="btn-ghost btn-sm" id="btnQuit" title="Stop server and exit Lilith">Quit</button>
+    <button class="btn-ghost btn-sm" id="btnQuit">Stop Lilith</button>
   </div>
 </header>
 
@@ -420,13 +431,23 @@
           <label>YouTube URL</label>
           <input type="text" id="srcUrl" placeholder="https://www.youtube.com/@channel/shorts  or  .../playlist?list=...">
         </div>
-        <div class="row">
+        <div class="row" style="flex-wrap:wrap;align-items:end">
+          <label>Channel tab<select id="channelTab">
+            <option value="auto">Auto · Videos + Shorts</option>
+            <option value="videos">Videos</option><option value="shorts">Shorts</option>
+            <option value="both">Videos + Shorts</option>
+          </select></label>
+          <label>Per tab<select id="pageLimit"><option>10</option><option>25</option><option selected>50</option><option>100</option></select></label>
+          <label>Page<input type="number" id="sourcePage" min="1" max="100" value="1" required style="width:76px"></label>
+        </div>
+        <p style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
+        <div class="row" style="flex-wrap:wrap">
           <button class="btn-pri" id="btnFetchUrl">Fetch Videos</button>
+          <button class="btn-ghost btn-sm" id="cancelList" hidden>Cancel</button>
           <button class="btn-ghost btn-sm" id="btnClearUrl">Clear</button>
         </div>
-        <p style="font-size:12px;color:var(--mut);margin:12px 0 0">
-          Fast flat-playlist extraction via <code>yt-dlp</code>. Supports channels, <code>/shorts</code>, <code>/videos</code>, playlists, and single video links.
-        </p>
+        <div id="sourceResult" role="status" style="margin-top:12px;overflow-wrap:anywhere"></div>
+        <button class="btn-sec btn-sm" id="showFetched" hidden>Review videos →</button>
       </div>
 
       <!-- Source B: File Import (JSON / CSV / TSV / TXT) -->
@@ -586,7 +607,11 @@
             <button class="btn-pri btn-sm" id="btnGoBuild">Configure &amp; Build →</button>
           </div>
 
-          <!-- Video Table -->
+          <div class="row" style="margin:8px 0">
+            <button id="prevRows" class="btn-ghost btn-xs">←</button><span id="rowsPage"></span>
+            <button id="nextRows" class="btn-ghost btn-xs">→</button>
+            <small>Selection applies across pages.</small>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -778,16 +803,21 @@
               <option value="slow">slow</option>
             </select>
           </div>
-          <div class="field">
-            <label>Caption Languages</label>
-            <input type="text" id="encSubsLangs" value="en.*,id.*" placeholder="en.*,id.*">
-          </div>
+
         </div>
 
+        <fieldset style="border:1px solid var(--line);border-radius:12px;padding:15px;margin:14px 0">
+          <legend>Optional archive extras</legend>
+          <label><input type="checkbox" id="encSubsOn"> Bundle WebVTT captions</label>
+          <div class="field" style="margin:8px 0">
+            <label for="encSubsLangs">Caption Languages</label>
+            <input type="text" id="encSubsLangs" disabled value="en.*,id.*" placeholder="en.*,id.*,es.*,zh.*,ru.*">
+          </div>
+          <label><input type="checkbox" id="encMetadata"> Include description, upload date and view count</label>
+          <label style="display:block;margin:10px 0"><input type="checkbox" id="encComments"> Up to 100 top-level YouTube comments per video</label>
+          <small>Comments include public author names and may slow the build. No replies. Availability varies. Repackage uses cached extras only.</small>
+        </fieldset>
         <div class="row" style="gap:14px;margin-top:4px">
-          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0">
-            <input type="checkbox" id="encSubsOn" checked> Bundle WebVTT captions
-          </label>
           <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0" title="Delete cached MP4s from workspace/ right after ZIM finishes (great for 30 GB SSDs)">
             <input type="checkbox" id="encCleanWs"> Clean workspace MP4s after ZIM (SSD saver)
           </label>
@@ -1192,6 +1222,7 @@
   </div>
 </div>
 
+<script>/*ZIMS_LOCALIZATION*/</script>
 <script>
 (() => {
   'use strict';
@@ -1375,13 +1406,19 @@
     await fetch('/api/auth/logout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
     location.href = '/login';
   };
-  $('#btnQuit').onclick = async () => {
-    if (!confirm('Stop Lilith server and exit the application?')) return;
-    try { await fetch('/api/shutdown', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch (e) {}
-    document.body.innerHTML = '<div style="padding:60px;text-align:center;font-family:sans-serif"><h2>Lilith has shut down</h2><p style="color:#888">You can safely close this window now.</p></div>';
+  $('#btnQuit').onclick=async()=>{
+    if(!confirm(ZimsUI.t('Stop Lilith server and exit the application?')))return;
+    try {
+      const r=await fetch('/api/shutdown',{method:'POST',headers:{'Content-Type':'application/json','X-ZMK-Requested-With':'1'},body:'{}'});
+      if(!r.ok)throw Error();
+      const message=document.createElement('h2');
+      message.style.cssText='padding:60px;text-align:center';
+      message.textContent=ZimsUI.t('Lilith has shut down');
+      document.body.replaceChildren(message);
+    } catch {alert(ZimsUI.t('Shutdown failed. Check the control window.'));}
   };
 
-  async function initInfo() {
+async function initInfo() {
     try {
       const r = await fetch('/api/info');
       const d = await r.json();
@@ -1424,7 +1461,7 @@
 
   function mergeVideos(incoming, opts = {}) {
     const replace = STATE.importMode === 'replace' || opts.forceReplace;
-    if (replace) STATE.videos = [];
+    if (replace) { STATE.videos = []; rowPage=0; }
     const byId = new Map(STATE.videos.map(v => [v.id, v]));
     let added = 0, dupes = 0;
 
@@ -1487,36 +1524,93 @@
     return { added, dupes };
   }
 
-  $('#btnClearUrl').onclick = () => { $('#srcUrl').value = ''; };
+  $('#btnClearUrl').onclick = () => { $('#srcUrl').value = ''; $('#sourcePage').value=1; $('#sourceResult').textContent=''; $('#showFetched').hidden=true; };
   $('#btnClearPaste').onclick = () => { $('#pasteBox').value = ''; };
   $('#btnGoCurate').onclick = () => switchTab('curate');
   $('#btnGoBuild').onclick = () => switchTab('build');
 
+  let activeList = null;
+  const listingPost = async (path, body) => {
+    const r = await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || r.statusText);
+    return d;
+  };
+  for(const id of ['srcUrl','channelTab','pageLimit']){
+    $('#'+id).addEventListener('input',()=>{$('#sourcePage').value=1;});
+  }
+  $('#cancelList').onclick=()=>{
+    if(activeList) activeList.cancel=true;
+  };
   $('#btnFetchUrl').onclick = async () => {
     const url = $('#srcUrl').value.trim();
-    if (!url) return toast('Enter a YouTube channel, playlist, or video URL', 'warn');
-    $('#btnFetchUrl').disabled = true;
-    $('#listState').textContent = 'Fetching…';
-    $('#listState').className = 'pill run';
+    if (!url) return toast('Enter a channel, playlist or video URL','warn');
+    if (activeList || !$('#sourcePage').reportValidity()) return;
+    const page=Number($('#sourcePage').value), limit=Number($('#pageLimit').value);
+    const job={request_id:crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),cancel:false};
+    activeList=job;
+    const controls=['btnFetchUrl','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit'];
+    controls.forEach(id=>$('#'+id).disabled=true);
+    $('#cancelList').hidden=false;
+    $('#listState').className='pill run';
+    $('#listState').textContent=ZimsUI.t('Fetching…');
+    const summary=$('#sourceResult');
+    summary.textContent='';
+    const started=Date.now();
+    let polling=false;
+    const timer=setInterval(async()=>{
+      if(polling)return;
+      polling=true;
+      try {
+        const d=await listingPost('list-progress',job);
+        if(activeList===job && d.preview?.length) {
+          const lines=document.createElement('ol');
+          for(const title of d.preview){
+            const li=document.createElement('li');li.textContent=title;lines.append(li);
+          }
+          summary.replaceChildren(lines);
+        }
+        if(activeList===job && d.total) $('#listState').textContent=
+          (job.cancel?ZimsUI.t('Cancelling…'):d.tab+' · '+d.count+'/'+d.total)+' · '+Math.floor((Date.now()-started)/1000)+'s';
+      } catch {} finally {polling=false;}
+    },600);
     try {
-      const r = await fetch('/api/list', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ url }),
-      });
-      const d = await r.json();
-      if (d.error) throw new Error(d.error);
-      const { added, dupes } = mergeVideos(d.videos, { channel: d.channel });
-      $('#listState').textContent = `${d.channel || 'Loaded'} · ${d.count} videos`;
-      $('#listState').className = 'pill ok';
-      toast(`Loaded ${added} videos` + (dupes ? ` (${dupes} duplicates skipped)` : ''), 'ok');
-    } catch (e) {
-      $('#listState').textContent = 'Error';
-      $('#listState').className = 'pill err';
-      toast('Fetch failed: ' + e.message, 'err');
+      const d=await listingPost('list',{url,page,limit,mode:$('#channelTab').value,request_id:job.request_id});
+      if(d.cancelled || job.cancel){
+        summary.textContent='';
+        $('#listState').textContent=ZimsUI.t('Cancelled');
+        $('#listState').className='pill';
+        return;
+      }
+      if(!d.videos?.length) throw new Error('No videos found');
+      const {added,dupes}=mergeVideos(d.videos,{channel:d.channel});
+      $('#listState').className='pill ok';
+      $('#listState').textContent='+'+added+' · '+dupes+' '+ZimsUI.t('duplicates');
+      const heading=document.createElement('strong');
+      heading.textContent=(d.channel||'YouTube')+' · '+d.count+' '+ZimsUI.t('videos');
+      const list=document.createElement('ol');
+      for(const v of d.videos.slice(0,4)){
+        const li=document.createElement('li');
+        li.textContent=v.title;list.append(li);
+      }
+      summary.append(heading,list);
+      for(const warning of d.warnings||[]){
+        const p=document.createElement('p');p.textContent=warning;summary.append(p);
+      }
+      $('#showFetched').hidden=false;
+    } catch(e){
+      $('#listState').textContent=ZimsUI.t('Error');
+      $('#listState').className='pill err';
+      summary.textContent=e.message;
     } finally {
-      $('#btnFetchUrl').disabled = false;
+      activeList=null;
+      clearInterval(timer);
+      controls.forEach(id=>$('#'+id).disabled=false);
+      $('#cancelList').hidden=true;
     }
   };
+  $('#showFetched').onclick=()=>switchTab('curate');
+
 
   async function importText(content, filename) {
     try {
@@ -1666,7 +1760,11 @@
   }
 
   /* ================= Render Video Table ================= */
-  function renderTable() {
+  let rowPage=0;
+  $('#prevRows').onclick=()=>{rowPage--;renderTable();};
+  $('#nextRows').onclick=()=>{rowPage++;renderTable();};
+  function renderTable(event) {
+    if(event || STATE.importMode==='replace' && !STATE.videos.length)rowPage=0;
     closePopover();
     const list = getFilteredVideos();
     const tb = $('#vidRows');
@@ -1676,7 +1774,13 @@
     $('#emptyTable').classList.toggle('hidden', list.length > 0);
 
     const frag = document.createDocumentFragment();
-    list.forEach((v, idx) => {
+    const pages=Math.max(1,Math.ceil(list.length/100));
+    rowPage=Math.max(0,Math.min(rowPage,pages-1));
+    $('#prevRows').disabled=!rowPage;
+    $('#nextRows').disabled=rowPage+1>=pages;
+    $('#rowsPage').textContent=(rowPage+1)+' / '+pages;
+    list.slice(rowPage*100,rowPage*100+100).forEach((v, offset) => {
+      const idx=rowPage*100+offset;
       const tr = document.createElement('tr');
       if (STATE.failedIds.has(v.id)) tr.className = 'row-fail';
 
@@ -1795,7 +1899,7 @@
 
   // Fetch missing metadata for imported URLs
   $('#btnFetchMeta').onclick = async () => {
-    const missing = STATE.videos.filter(v => !v.title || v.duration == null).map(v => v.id);
+    const missing = STATE.videos.filter(v => !v.local_path && (!v.title || v.duration == null)).map(v => v.id).slice(0,200);
     if (!missing.length) return toast('All videos already have titles & durations!', 'ok');
     $('#btnFetchMeta').disabled = true;
     $('#btnFetchMeta').textContent = `Fetching (${missing.length})…`;
@@ -1824,7 +1928,7 @@
       toast('Metadata fetch error: ' + e.message, 'err');
     } finally {
       $('#btnFetchMeta').disabled = false;
-      $('#btnFetchMeta').textContent = 'Fetch Missing Info';
+      $('#btnFetchMeta').textContent=ZimsUI.t('Fetch Missing Info');
     }
   };
 
@@ -2097,7 +2201,7 @@
     $('#pxRetries').value = p.retries_per_video || 2;
     $('#pxPool').value = (p.pool || []).join('\n');
     const hdrBtn = $('#btnOpenProxyModal');
-    hdrBtn.textContent = on ? `🌐 Proxy (${cnt})` : '🌐 Proxy';
+    hdrBtn.textContent = '🌐 '+ZimsUI.t('Proxy')+(on?' ('+cnt+')':'');
     hdrBtn.style.borderColor = on ? 'var(--ok)' : '';
     hdrBtn.style.color = on ? 'var(--ok)' : '';
     const bp = $('#buildProxyPill');
@@ -2117,7 +2221,7 @@
     $('#auPass2').value = '';
     $('#auPwHint').textContent = a.has_password ? '(password set — leave blank to keep)' : '(required to enable)';
     const hdrBtn = $('#btnOpenAuthModal');
-    hdrBtn.textContent = on ? '🔒 Login ON' : '🔓 Login';
+    hdrBtn.textContent=(on?'🔒 ':'🔓 ')+ZimsUI.t('Login');
     hdrBtn.style.borderColor = on ? 'var(--ok)' : '';
     hdrBtn.style.color = on ? 'var(--ok)' : '';
     $('#btnLogout').classList.toggle('hidden', !on);
@@ -2164,7 +2268,7 @@
       ).join('') || 'No valid proxy entries found.';
       toast(`Proxy test: ${d.ok}/${d.total} reachable`, d.ok > 0 ? 'ok' : 'warn');
     } catch (e) { out.textContent = 'Error: ' + e.message; }
-    finally { $('#btnTestProxies').disabled = false; $('#btnTestProxies').textContent = 'Test Proxies'; }
+    finally { $('#btnTestProxies').disabled = false; $('#btnTestProxies').textContent=ZimsUI.t('Test Proxies'); }
   };
   $('#btnSaveProxy').onclick = async () => {
     try {
@@ -2290,7 +2394,7 @@
       if (!d.ok) throw new Error(d.error || 'Connection failed');
       toast(`✓ Connected to ${d.provider} (${d.model})`, 'ok');
     } catch (e) { toast('AI test failed: ' + e.message, 'err'); }
-    finally { $('#btnTestAi').disabled = false; $('#btnTestAi').textContent = 'Test Connection'; }
+    finally { $('#btnTestAi').disabled = false; $('#btnTestAi').textContent=ZimsUI.t('Test Connection'); }
   };
 
   $('#btnAiCat').onclick = async () => {
@@ -2333,13 +2437,19 @@
       if (String(e.message).toLowerCase().includes('api key')) openAiModal();
     } finally {
       $('#btnAiCat').disabled = false;
-      $('#btnAiCat').textContent = '✨ AI Categorize';
+      $('#btnAiCat').textContent = '✨ '+ZimsUI.t('AI Categorize');
     }
   };
 
   /* ================= Quality Cards, Template Cards & Size Estimate ================= */
+  function syncCaptions(){
+    $('#encSubsOn').disabled=STATE.quality==='audio';
+    $('#encSubsLangs').disabled=$('#encSubsOn').disabled || !$('#encSubsOn').checked;
+  }
+  $('#encSubsOn').onchange=syncCaptions;
   function selectQuality(q) {
     STATE.quality = q;
+    syncCaptions();
     $$('#qualityCards .choice-card').forEach(b => b.classList.toggle('active', b.dataset.q === q));
     $('#customEncFields').classList.toggle('hidden', q !== 'custom');
     const p = STATE.presets[q];
@@ -2405,6 +2515,8 @@
         ff_preset: $('#encSpeed').value,
         subs_enabled: isAudio ? false : $('#encSubsOn').checked,
         subs_langs: $('#encSubsLangs').value.trim(),
+        metadata_enabled: $('#encMetadata').checked,
+        comments_enabled: $('#encComments').checked,
         clean_workspace: $('#encCleanWs').checked,
       },
       ai: {
@@ -2673,7 +2785,7 @@
       const slug = rp.dataset.repackws;
       const r = await fetch('/api/repackage', {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ slug }),
+        body: JSON.stringify({ slug, encoding:collectBuildPayload([]).encoding }),
       });
       const d = await r.json();
       if (d.error) return toast(d.error, 'err');

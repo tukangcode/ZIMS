@@ -9,7 +9,7 @@ if not exist "%CSC%" (
 )
 set "ICON_ARG="
 if exist "portable\zmk.ico" set "ICON_ARG=/win32icon:portable\zmk.ico"
-"%CSC%" /nologo /target:winexe /optimize+ /platform:anycpu %ICON_ARG% /out:ZIM_Maker_Kit.exe portable\launcher.cs
+"%CSC%" /nologo /codepage:65001 /r:System.Web.Extensions.dll /target:winexe /optimize+ /platform:anycpu %ICON_ARG% /out:ZIM_Maker_Kit.exe portable\launcher.cs portable\control.cs
 if errorlevel 1 (
     echo Build failed.
     pause

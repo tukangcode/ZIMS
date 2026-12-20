@@ -22,13 +22,19 @@ if __name__=='__main__':
                 break
             except OSError:time.sleep(.2)
         else:raise RuntimeError("Cannot reach local Hub via loopback")
-        assert status['version']=='2.1.0'
+        assert status['version']=='2.2.1'
         for sid in ['lilith','luna','terra']:
             result=api('service/start',{'id':sid})
             print(sid,result,flush=True)
             assert result['ok']
             with web.urlopen(result['url'],timeout=10) as r:
-                assert r.status==200 and len(r.read())>100
+                page = r.read()
+                assert r.status==200 and len(page)>100
+                if sid != 'terra':
+                    assert b'data-theme="dark"' in page and b'id="btnLang"' in page
+                    assert b'/*ZIMS_LOCALIZATION*/' not in page
+                    for name in ('Español', '简体中文', 'Русский'):
+                        assert name.encode('utf-8') in page
             if sid=='terra':
                 assert not api('status')['services']['terra']['lan_url']
                 with web.urlopen(result['url']+'catalog/v2/entries') as r:
