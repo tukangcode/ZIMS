@@ -32,6 +32,11 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+try:
+    from .plugins import multisite
+except ImportError:  # standalone lilith/server.py
+    from plugins import multisite
+
 # ---------------- Path Resolution (Windows + Linux, Dev + Unified Frozen) ----------------
 _ENV_ROOT = (os.environ.get('LILITH_DATA_DIR') or '').strip()
 if _ENV_ROOT:
@@ -810,14 +815,6 @@ def _graceful_release_terra():
 # ---------------- YouTube & Generic Video ID / URL Helpers ----------------
 _YT_ID_RE = re.compile(r'^[A-Za-z0-9_-]{11}$')
 _GENERIC_ID_RE = re.compile(r'^(?:g|loc)_[a-f0-9]{10}$')
-_YT_URL_PATTERNS = [
-    re.compile(r'(?:youtube\.com/watch\?(?:.*&)?v=)([A-Za-z0-9_-]{11})'),
-    re.compile(r'(?:youtu\.be/)([A-Za-z0-9_-]{11})'),
-    re.compile(r'(?:youtube\.com/shorts/)([A-Za-z0-9_-]{11})'),
-    re.compile(r'(?:youtube\.com/embed/)([A-Za-z0-9_-]{11})'),
-    re.compile(r'(?:youtube\.com/live/)([A-Za-z0-9_-]{11})'),
-    re.compile(r'(?:youtube\.com/v/)([A-Za-z0-9_-]{11})'),
-]
 
 
 def extract_video_id(raw):
@@ -828,16 +825,26 @@ def extract_video_id(raw):
         return None
     if _YT_ID_RE.match(s) or _GENERIC_ID_RE.match(s):
         return s
-    for pat in _YT_URL_PATTERNS:
-        m = pat.search(s)
-        if m:
-            return m.group(1)
-    # Support generic yt-dlp HTTP(S) URLs (Vimeo, TED, Archive.org, Bilibili, Coursera, etc.)
-    if s.startswith(('http://', 'https://')) and len(s) > 10:
-        u = urllib.parse.urlparse(s)
-        if u.hostname and '.' in u.hostname:
-            return 'g_' + hashlib.sha1(s.encode('utf-8')).hexdigest()[:10]
-    return None
+    # Parse the actual host/path instead of searching arbitrary query text.
+    try:
+        parsed = urllib.parse.urlsplit(s if '://' in s else '//' + s)
+        host = parsed.hostname or ''
+        if parsed.scheme not in ('', 'http', 'https') or parsed.username or parsed.password:
+            return None
+        candidate = ''
+        if host in ('youtu.be', 'www.youtu.be'):
+            candidate = parsed.path.strip('/')
+        elif host == 'youtube.com' or host.endswith(('.youtube.com', '.youtube-nocookie.com')) or host == 'youtube-nocookie.com':
+            if parsed.path == '/watch':
+                candidate = urllib.parse.parse_qs(parsed.query).get('v', [''])[0]
+            else:
+                m = re.fullmatch(r'/(?:shorts|embed|live|v)/([^/]+)/?', parsed.path)
+                candidate = m[1] if m else ''
+        if _YT_ID_RE.fullmatch(candidate):
+            return candidate
+    except ValueError:
+        return None
+    return multisite.cache_id(s)
 
 
 def _parse_tags_field(val):
@@ -890,7 +897,7 @@ def _normalize_video_entry(item):
     if isinstance(item, str):
         raw_s = item.strip().strip('"\'<>')
         vid = extract_video_id(raw_s)
-        if not vid:
+        if not vid or _GENERIC_ID_RE.fullmatch(raw_s):
             return None
         url = raw_s if raw_s.startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
         return {
@@ -910,6 +917,8 @@ def _normalize_video_entry(item):
             if key in low and low[key]:
                 vid = extract_video_id(low[key])
                 if vid:
+                    if not orig_url and multisite.http_url(low[key]):
+                        orig_url = str(low[key]).strip()
                     break
         if not vid:
             for v in low.values():
@@ -921,6 +930,15 @@ def _normalize_video_entry(item):
                         break
         if not vid:
             return None
+
+        if orig_url and not low.get('local_path'):
+            if not multisite.http_url(orig_url):
+                return None
+            # Keep legacy cache IDs for their exact original URL.
+            legacy = 'g_' + hashlib.sha1(orig_url.encode('utf-8')).hexdigest()[:10]
+            source_id = extract_video_id(orig_url)
+            if source_id and vid != legacy:
+                vid = source_id
 
         title = ''
         for key in ('title', 'name', 'video_title', 'label'):
@@ -954,7 +972,9 @@ def _normalize_video_entry(item):
                     if t not in tags:
                         tags.append(t)
 
-        url = orig_url if (orig_url and vid.startswith('g_')) else (orig_url or f'https://www.youtube.com/watch?v={vid}')
+        if not orig_url and vid.startswith('g_'):
+            return None
+        url = orig_url or (f'https://www.youtube.com/watch?v={vid}' if _YT_ID_RE.fullmatch(vid) else '')
         local_path = str(low.get('local_path') or '').strip()
         rec = {
             'id': vid, 'url': url,
@@ -1063,7 +1083,7 @@ def parse_import_data(content_text, filename=''):
                                 tags = _parse_tags_field(rest[2])
                         else:
                             tags = _parse_tags_field(rest[1])
-                    raw_items.append({'id': vid, 'title': title, 'duration': dur, 'tags': tags})
+                    raw_items.append({'id': vid, 'url': cells[vid_idx] if multisite.http_url(cells[vid_idx]) else '', 'title': title, 'duration': dur, 'tags': tags})
         else:
             for ln in lines:
                 raw_items.append(ln.strip())
@@ -1177,16 +1197,24 @@ class _Deadline:
         return time.monotonic() >= self.until or bool(self.stop and self.stop.is_set())
 
 
-def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None):
+def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None, source_plugin='auto'):
     """One bounded page per tab. Never turn a channel/playlist into a playable item."""
     url = (url or '').strip()
     page, limit = int(page), int(limit)
     if not 1 <= limit <= 100 or not 1 <= page <= 100 or len(url)>2048:
         raise ValueError('Use 1–100 items per tab and page 1–100')
-    yt, sources = _channel_sources(url,mode)
+    if source_plugin not in ('auto', 'youtube', multisite.ID):
+        raise ValueError('Unknown source plugin')
+    yt, sources = _channel_sources(url,mode if source_plugin != multisite.ID else 'auto')
+    if source_plugin == 'youtube' and not yt:
+        raise ValueError('Select Multi-site (experimental) for non-YouTube URLs')
+    if source_plugin == multisite.ID and yt:
+        raise ValueError('Select the YouTube source for YouTube URLs')
+    if not multisite.http_url(sources[0][1]):
+        raise ValueError('Enter a valid HTTP(S) media URL')
     pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
     start = (page-1)*limit+1
-    fields = '%(.{id,title,duration,channel,uploader,playlist_channel,playlist_uploader,webpage_url,url,ie_key,_type,availability,description})j'
+    fields = '%(.{id,title,duration,channel,uploader,playlist_channel,playlist_uploader,webpage_url,url,ie_key,extractor_key,_type,availability,description,is_live,live_status,has_drm})j'
     seen, videos, warnings = set(), [], []
     for tab, target in sources:
         before = len(videos)
@@ -1210,9 +1238,11 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
                     return
                 link = 'https://www.youtube.com/watch?v='+vid
             else:
-                if not link.startswith(('https://','http://')):
-                    link = target
-                vid = extract_video_id(link) or 'g_'+hashlib.sha1((vid or link).encode()).hexdigest()[:10]
+                resolved = multisite.item_source(e)
+                if not resolved:
+                    return
+                vid, link = resolved
+                vid = extract_video_id(link) or vid
             if vid in seen:
                 return
             seen.add(vid)
@@ -1221,12 +1251,12 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
                                channel=str(name)[:200],duration=_parse_duration(e.get('duration')),
                                desc=str(e.get('description') or '')[:300],tags=[]))
             report()
-        cmd = [YTDLP,'--ignore-config','--flat-playlist','--lazy-playlist','--skip-download',
+        cmd = [YTDLP,'--ignore-config',*(['--flat-playlist'] if yt else multisite.LIST_ARGS),'--lazy-playlist','--skip-download',
                '--no-warnings','--socket-timeout','12','--retries','1','--extractor-retries','1',
                '--playlist-items',f'{start}:{start+limit-1}','--print',fields,*_ytdlp_cookie_args()]
         if yt:
             cmd += ['--ignore-no-formats-error']
-            if tab=='playlist' and extract_video_id(target):
+            if tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):
                 cmd += ['--no-playlist']
         proxy = pool.next_proxy() if pool.active() and pool.apply_to_listing else None
         deadline = _Deadline(stop_event,75)
@@ -1241,7 +1271,7 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
                 break
             if not rc:
                 break
-            if attempt==0 and proxy and len(videos)==before and len(pool.pool)>1:
+            if yt and attempt==0 and proxy and len(videos)==before and len(pool.pool)>1:
                 pool.mark_failed(proxy)
                 proxy=pool.next_proxy(exclude={proxy})
                 if proxy:
@@ -1250,8 +1280,8 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
             warnings.append(tab+': '+(errors[-1][:200] if errors and not proxy else 'Could not read this tab'))
             break
     if not videos:
-        raise ValueError('; '.join(warnings) or 'No video entries on this page. Check the URL, tab and page number.')
-    return dict(channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings)
+        raise ValueError('; '.join(warnings) or ('No video entries on this page. Check the URL, tab and page number.' if yt else 'No eligible media entries found. The site may be unsupported, the media unavailable/live/DRM-protected, or the page empty.'))
+    return dict(channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings,source_plugin='youtube' if yt else multisite.ID)
 
 
 LOCAL_MEDIA_EXTS = {'.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v', '.mp3', '.m4a', '.opus', '.ogg', '.wav'}
@@ -1297,6 +1327,8 @@ def fetch_missing_metadata(ids, max_workers=4, proxy_pool=None):
     ck_args = _ytdlp_cookie_args()
 
     def _one(vid):
+        if not isinstance(vid, str) or (not _YT_ID_RE.fullmatch(vid) and not multisite.http_url(vid)):
+            return vid, None
         proxy = pool.next_proxy() if (pool.active() and pool.apply_to_listing) else None
         cmd = [YTDLP, '--ignore-config','--print','%(.{title,duration,channel,uploader,description,tags})j',
                '--skip-download','--no-playlist','--playlist-end','1','--ignore-no-formats-error',
@@ -1304,6 +1336,9 @@ def fetch_missing_metadata(ids, max_workers=4, proxy_pool=None):
         if proxy:
             cmd += ['--proxy', proxy]
         target_u = vid if str(vid).startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
+        if not _channel_sources(target_u, 'auto')[0]:
+            cmd.remove('--ignore-no-formats-error')
+            cmd.extend(['--match-filter', '!is_live & !has_drm'])
         cmd.extend(['--',target_u])
         try:
             r = _run(cmd,timeout=45)
@@ -1404,7 +1439,7 @@ def _archive_extras(vid, ws, url, proxy, captions, languages, comments, stop, lo
                 os.replace(os.path.join(tmp,name),os.path.join(folder,name))
             if not tracks:
                 log(f'{vid}: no matching subtitles')
-    if comments and _YT_ID_RE.fullmatch(vid) and extract_video_id(url)==vid:
+    if comments and _YT_ID_RE.fullmatch(vid) and _channel_sources(url, 'auto')[0] and extract_video_id(url)==vid:
         items=[]
         def collect(line):
             if not line.startswith('{'):
@@ -1436,13 +1471,22 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
         raise ValueError('Invalid media identifier')
     if local_path and not os.path.isfile(local_path):
         raise FileNotFoundError('Missing local media: ' + local_path)
+    media_url = (source_url or '').strip()
+    if not local_path:
+        if not media_url and _YT_ID_RE.fullmatch(vid):
+            media_url = f'https://www.youtube.com/watch?v={vid}'
+        if not multisite.http_url(media_url):
+            raise ValueError('Original HTTP(S) media URL required')
+        is_youtube = _channel_sources(media_url, 'auto')[0]
+    else:
+        is_youtube = False
     is_audio_only = bool(audio_only) or (int(maxh or 0) == 0)
     target_ext = '.m4a' if is_audio_only else '.mp4'
     target = os.path.join(ws, 'videos', vid + target_ext)
     if not local_path and os.path.exists(target) and os.path.getsize(target) > 2000:
         if subs_enabled or comments or metadata:
             pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
-            _archive_extras(vid,ws,source_url or f'https://www.youtube.com/watch?v={vid}',
+            _archive_extras(vid,ws,media_url,
                             pool.next_proxy() if pool.active() else None,subs_enabled,subs_langs,comments,stop_event,log,metadata)
         if progress_cb:
             progress_cb('cached', 100.0, 'already cached')
@@ -1455,7 +1499,6 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
     target = os.path.join(ws, 'src', '.pending-' + secrets.token_hex(8) + target_ext)
     label = (title or vid)[:56]
     ck_args = _ytdlp_cookie_args()
-    media_url = (source_url or '').strip() or f'https://www.youtube.com/watch?v={vid}'
 
     # Local media file ingestion (zero network!)
     if local_path and os.path.isfile(local_path):
@@ -1488,7 +1531,7 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 progress_cb('download', min(100.0, pct), ' · '.join(parts))
 
         pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else None
-        max_attempts = min(pool.retries, max(1, len(pool.pool))) if (pool and pool.active()) else 1
+        max_attempts = min(pool.retries, max(1, len(pool.pool))) if (is_youtube and pool and pool.active()) else 1
         tried_proxies = set()
         active_proxy = None
         src = os.path.join(ws, 'src', vid + ('.m4a' if is_audio_only else '.mp4'))
@@ -1506,7 +1549,7 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 progress_cb('download', 0.0, 'starting download…' + (f' (proxy #{attempt})' if active_proxy else ''))
 
             dl_cmd = [
-                YTDLP, *_ytdlp_ffmpeg_args(), *ck_args,
+                YTDLP, *([] if is_youtube else multisite.DOWNLOAD_ARGS), *_ytdlp_ffmpeg_args(), *ck_args,
                 '-f', fmt,
                 '--no-playlist', '--no-warnings', '--newline', '--progress', '--no-write-comments',
                 '--retries', '4', '--fragment-retries', '8',
@@ -1518,22 +1561,22 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 dl_cmd += ['--proxy', active_proxy]
             dl_cmd += [
                 '-o', os.path.join(ws, 'src', f'{vid}.%(ext)s'),
-                media_url,
+                '--', media_url,
             ]
             rc, tail = _run_cancellable(dl_cmd, stop_event=stop_event, line_cb=_on_dl_line)
 
             src = os.path.join(ws, 'src', vid + target_ext)
             if not os.path.exists(src):
                 cands = [p for p in glob.glob(os.path.join(ws, 'src', vid + '.*'))
-                         if not p.endswith('.info.json') and not p.endswith('.part')]
+                         if os.path.splitext(p)[1].lower() in LOCAL_MEDIA_EXTS]
                 if cands:
                     src = cands[0]
 
-            if os.path.exists(src):
+            if rc == 0 and os.path.exists(src):
                 break
 
             # Automatic 403 Forbidden fallback: retry once with alternate YouTube player clients
-            if ('403' in tail or 'Forbidden' in tail) and 'youtu' in media_url.lower():
+            if is_youtube and ('403' in tail or 'Forbidden' in tail):
                 log(f'↻ HTTP 403 on {vid} — retrying with alternate YouTube player clients (android_vr/tv/web_safari)…')
                 for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
                     try:
@@ -1546,14 +1589,14 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 src = os.path.join(ws, 'src', vid + target_ext)
                 if not os.path.exists(src):
                     cands = [p for p in glob.glob(os.path.join(ws, 'src', vid + '.*'))
-                             if not p.endswith('.info.json') and not p.endswith('.part')]
+                             if os.path.splitext(p)[1].lower() in LOCAL_MEDIA_EXTS]
                     if cands:
                         src = cands[0]
-                if os.path.exists(src):
+                if rc == 0 and os.path.exists(src):
                     break
 
             last_err = tail[-300:] or f'exit code {rc}'
-            if '403' in last_err:
+            if is_youtube and '403' in last_err:
                 last_err += ' (Tip: click "🍪 Cookies / yt-dlp" → "Update yt-dlp Now")'
             if active_proxy and pool:
                 pool.mark_failed(active_proxy)
@@ -1565,7 +1608,7 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                         except OSError:
                             pass
 
-        if not os.path.exists(src):
+        if rc != 0 or not os.path.exists(src):
             raise RuntimeError('download failed: ' + last_err)
 
         info_path = os.path.join(ws, 'src', vid + '.info.json')
@@ -1573,7 +1616,8 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
         info_dict = None
         if os.path.exists(info_path):
             try:
-                info_dict = json.load(open(info_path, encoding='utf-8'))
+                with open(info_path, encoding='utf-8') as info_file:
+                    info_dict = json.load(info_file)
                 if info_dict.get('duration'):
                     dur_sec = float(info_dict['duration'])
             except Exception:
@@ -1750,7 +1794,8 @@ def load_workspace_plan(ws):
     p = os.path.join(ws, 'categories.json')
     if os.path.exists(p):
         try:
-            return json.load(open(p, encoding='utf-8'))
+            with open(p, encoding='utf-8') as fh:
+                return json.load(fh)
         except Exception:
             pass
     return None
@@ -1759,7 +1804,8 @@ def load_workspace_plan(ws):
 def _vtt_to_plain_text(vtt_path, max_chars=8000):
     """Extract clean deduplicated caption text from WebVTT for offline Kiwix full-text indexing."""
     try:
-        raw = open(vtt_path, 'r', encoding='utf-8', errors='replace').read()
+        with open(vtt_path, 'r', encoding='utf-8', errors='replace') as fh:
+            raw = fh.read()
     except Exception:
         return ''
     lines = []

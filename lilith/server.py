@@ -276,7 +276,8 @@ def _list_page(body):
     try:
         return P.list_videos(body.get('url',''), mode=body.get('mode','auto'),
                              page=body.get('page',1),limit=body.get('limit',50),
-                             progress=progress,stop_event=stop)
+                             progress=progress,stop_event=stop,
+                             source_plugin=body.get('source_plugin','auto'))
     finally:
         with LIST_LOCK:
             LIST_JOB.clear()
@@ -444,7 +445,8 @@ def _build_job(payload):
 
         if not videos and payload.get('url'):
             _log('Listing videos from source URL…')
-            listing = P.list_videos(payload['url'], proxy_pool=proxy_pool, stop_event=STOP_EVENT)
+            listing = P.list_videos(payload['url'], proxy_pool=proxy_pool, stop_event=STOP_EVENT,
+                                    source_plugin=payload.get('source_plugin','auto'))
             vids = listing['videos']
             if payload.get('ids'):
                 want = set(payload['ids'])
@@ -949,13 +951,13 @@ class H(BaseHTTPRequestHandler):
                         mp = os.path.join(ws, 'meta', vid + '.json')
                         md = json.load(open(mp, encoding='utf-8')) if os.path.exists(mp) else {}
                         vids.append({
-                            'id': vid, 'url': f'https://www.youtube.com/watch?v={vid}',
+                            'id': vid, 'url': f'https://www.youtube.com/watch?v={vid}' if P._YT_ID_RE.fullmatch(vid) else '',
                             'title': md.get('title') or vid, 'duration': md.get('duration'),
                             'channel': md.get('uploader') or '', 'desc': (md.get('description') or '')[:300], 'tags': [],
                         })
             else:
                 for v in vids:
-                    v.setdefault('url', f'https://www.youtube.com/watch?v={v["id"]}')
+                    v.setdefault('url', f'https://www.youtube.com/watch?v={v["id"]}' if P._YT_ID_RE.fullmatch(v['id']) else '')
                     mp = os.path.join(ws, 'meta', v['id'] + '.json')
                     if os.path.exists(mp):
                         try:

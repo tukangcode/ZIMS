@@ -424,15 +424,17 @@
       <!-- Source A: YouTube URL -->
       <div class="panel">
         <div class="panel-h">
-          <h2>YouTube Channel, Playlist, or Video URL</h2>
+          <h2>Online Media Source</h2>
           <span class="pill" id="listState">Ready</span>
         </div>
         <div class="field">
-          <label>YouTube URL</label>
+          <label for="sourcePlugin">Source adapter</label>
+          <select id="sourcePlugin"><option value="youtube">YouTube (default)</option><option value="multisite">Multi-site (experimental)</option></select>
+          <label for="srcUrl">Media URL</label>
           <input type="text" id="srcUrl" placeholder="https://www.youtube.com/@channel/shorts  or  .../playlist?list=...">
         </div>
         <div class="row" style="flex-wrap:wrap;align-items:end">
-          <label>Channel tab<select id="channelTab">
+          <label id="tabControl">Channel tab<select id="channelTab">
             <option value="auto">Auto · Videos + Shorts</option>
             <option value="videos">Videos</option><option value="shorts">Shorts</option>
             <option value="both">Videos + Shorts</option>
@@ -440,7 +442,7 @@
           <label>Per tab<select id="pageLimit"><option>10</option><option>25</option><option selected>50</option><option>100</option></select></label>
           <label>Page<input type="number" id="sourcePage" min="1" max="100" value="1" required style="width:76px"></label>
         </div>
-        <p style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
+        <p id="sourceHelp" style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
         <div class="row" style="flex-wrap:wrap">
           <button class="btn-pri" id="btnFetchUrl">Fetch Videos</button>
           <button class="btn-ghost btn-sm" id="cancelList" hidden>Cancel</button>
@@ -473,8 +475,8 @@
     <!-- Source C: Paste URLs -->
     <div class="panel">
       <div class="panel-h">
-        <h2>Paste Multiple YouTube URLs or Video IDs</h2>
-        <span class="sub">One URL or 11-char video ID per line (watch?v=, youtu.be/, shorts/, embed/)</span>
+        <h2>Paste Multiple Media URLs or YouTube IDs</h2>
+        <span class="sub">One yt-dlp media URL or 11-character YouTube ID per line. Site support varies.</span>
       </div>
       <textarea id="pasteBox" placeholder="https://www.youtube.com/watch?v=Q3wUFiQGLSg&#10;https://youtu.be/d4FGJvdLMt8&#10;https://www.youtube.com/shorts/9KkOlcBeR7w"></textarea>
       <div class="row-between" style="margin-top:10px">
@@ -1480,7 +1482,7 @@ async function initInfo() {
       } else {
         const item = {
           id,
-          url: raw.url || `https://www.youtube.com/watch?v=${id}`,
+          url: raw.url || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : ''),
           local_path: raw.local_path || '',
           title: (raw.title || '').trim(),
           duration: raw.duration ?? null,
@@ -1536,7 +1538,14 @@ async function initInfo() {
     if (!r.ok || d.error) throw new Error(d.error || r.statusText);
     return d;
   };
-  for(const id of ['srcUrl','channelTab','pageLimit']){
+  $('#sourcePlugin').onchange = () => {
+    const multi = $('#sourcePlugin').value === 'multisite';
+    $('#tabControl').hidden = multi;
+    $('#channelTab').value = 'auto';
+    $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts';
+    $('#sourceHelp').textContent = multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' : 'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.';
+  };
+  for(const id of ['srcUrl','channelTab','pageLimit','sourcePlugin']){
     $('#'+id).addEventListener('input',()=>{$('#sourcePage').value=1;});
   }
   $('#cancelList').onclick=()=>{
@@ -1549,7 +1558,7 @@ async function initInfo() {
     const page=Number($('#sourcePage').value), limit=Number($('#pageLimit').value);
     const job={request_id:crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),cancel:false};
     activeList=job;
-    const controls=['btnFetchUrl','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit'];
+    const controls=['btnFetchUrl','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
     controls.forEach(id=>$('#'+id).disabled=true);
     $('#cancelList').hidden=false;
     $('#listState').className='pill run';
@@ -1575,7 +1584,7 @@ async function initInfo() {
       } catch {} finally {polling=false;}
     },600);
     try {
-      const d=await listingPost('list',{url,page,limit,mode:$('#channelTab').value,request_id:job.request_id});
+      const d=await listingPost('list',{url,page,limit,mode:$('#channelTab').value,source_plugin:$('#sourcePlugin').value,request_id:job.request_id});
       if(d.cancelled || job.cancel){
         summary.textContent='';
         $('#listState').textContent=ZimsUI.t('Cancelled');
@@ -1587,7 +1596,7 @@ async function initInfo() {
       $('#listState').className='pill ok';
       $('#listState').textContent='+'+added+' · '+dupes+' '+ZimsUI.t('duplicates');
       const heading=document.createElement('strong');
-      heading.textContent=(d.channel||'YouTube')+' · '+d.count+' '+ZimsUI.t('videos');
+      heading.textContent=(d.channel||'Media source')+' · '+d.count+' '+ZimsUI.t('videos');
       const list=document.createElement('ol');
       for(const v of d.videos.slice(0,4)){
         const li=document.createElement('li');
@@ -1652,7 +1661,7 @@ async function initInfo() {
 
   $('#btnImportPaste').onclick = () => {
     const txt = $('#pasteBox').value.trim();
-    if (!txt) return toast('Paste at least one YouTube URL or ID', 'warn');
+    if (!txt) return toast('Paste at least one media URL or YouTube ID', 'warn');
     importText(txt, 'pasted.txt');
   };
 
@@ -1793,7 +1802,7 @@ async function initInfo() {
         <td style="color:var(--mut);font-size:12px">${idx + 1}</td>
         <td>
           <div class="v-title">${esc(v.title || '(untitled — click Fetch Missing Info)')}
-            <a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open on YouTube">↗</a>
+            <a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>
           </div>
           ${v.channel ? `<div class="v-sub">${esc(v.channel)}</div>` : ''}
         </td>
@@ -1897,9 +1906,12 @@ async function initInfo() {
     toast('Video list cleared', 'info');
   };
 
+  // Generic IDs are local cache keys. yt-dlp needs the original URL.
+  const metadataKey = v => /^g_[0-9a-f]{10}$/.test(v.id) ? (v.url || v.id) : v.id;
+
   // Fetch missing metadata for imported URLs
   $('#btnFetchMeta').onclick = async () => {
-    const missing = STATE.videos.filter(v => !v.local_path && (!v.title || v.duration == null)).map(v => v.id).slice(0,200);
+    const missing = STATE.videos.filter(v => !v.local_path && (!v.title || v.duration == null)).map(metadataKey).slice(0,200);
     if (!missing.length) return toast('All videos already have titles & durations!', 'ok');
     $('#btnFetchMeta').disabled = true;
     $('#btnFetchMeta').textContent = `Fetching (${missing.length})…`;
@@ -1912,7 +1924,7 @@ async function initInfo() {
       if (d.error) throw new Error(d.error);
       let updated = 0;
       for (const v of STATE.videos) {
-        const info = d.resolved?.[v.id];
+        const info = d.resolved?.[metadataKey(v)];
         if (info) {
           if (!v.title && info.title) v.title = info.title;
           if (v.duration == null && info.duration != null) v.duration = info.duration;
