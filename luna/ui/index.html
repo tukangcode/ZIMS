@@ -378,9 +378,12 @@
   </div>
   <div class="f"><label>Proxy or Proxy Chain (optional — http://host:port, comma/newline separated; retries rotate down the chain)</label><input type="text" id="crProxy" placeholder="http://user:pass@1.2.3.4:8080, http://5.6.7.8:3128"></div>
   <div class="f"><label>User-Agent</label><input type="text" id="crUa"></div>
-  <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="crRobots" checked> Strictly respect <code>robots.txt</code></label>
-  <label style="display:flex;align-items:center;gap:7px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="crBypass" checked> Bypass anti-bot / CAPTCHA walls (stealth headers, cookies, retries)</label>
-  <div class="rb"><span class="sub">Unchecked robots = crawl everything in scope. Delay 0 = no pause. Anti-bot bypass rotates browser fingerprints &amp; proxies on challenge pages.</span>
+  <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="crBypass" checked> Detect challenge / CAPTCHA pages during crawl</label>
+  <div class="f"><label>Experimental Challenge Plugin</label><select id="crChallengePlugin">
+    <option value="disabled">Disabled (default)</option>
+    <option value="session_handoff">Session handoff (pause / resume workflow)</option>
+  </select></div>
+  <div class="rb"><span class="sub">robots.txt crawl rules are not enforced; Sitemap: entries may still be used for discovery. The experimental plugin does not solve CAPTCHAs automatically.</span>
     <div class="row"><button class="ghost sm" onclick="closeM('#crawlModal')">Cancel</button><button class="pri sm" id="btnSaveCrawl">Save</button></div>
   </div>
 </div></div>
@@ -692,8 +695,8 @@ async function loadCfg(){
   $('#aiPrompt').value=d.ai.custom_prompt||'';
   $('#crDelay').value=d.crawl.delay_sec; $('#crTimeout').value=d.crawl.timeout_sec;
   $('#crProxy').value=d.crawl.proxy||''; $('#crUa').value=d.crawl.user_agent||'';
-  $('#crRobots').checked=d.crawl.respect_robots===true;
   $('#crBypass').checked=d.crawl.bypass_antibot!==false;
+  $('#crChallengePlugin').value=d.crawl.challenge_plugin||'disabled';
   $('#auOn').checked=d.auth.enabled; $('#auUser').value=d.auth.username; $('#auHrs').value=String(d.auth.session_hours||24);
   const on=d.auth.enabled&&d.auth.has_password;
   $('#btnAuthCfg').textContent=(on?'🔒 ':'🔓 ')+ZimsUI.t('Login');
