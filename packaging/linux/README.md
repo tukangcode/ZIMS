@@ -2,7 +2,7 @@
 
 Push to the build/linux-appimage branch to run Linux preview. The workflow only uploads an Actions artifact. It does not tag or publish a release.
 
-For a local build on x86-64 Linux, install Git, uv, appimagetool and its prerequisites. From a clean checkout with these files committed, run `bash packaging/linux/build.sh`. Packaging uses HEAD. Internet is required at build time.
+For a local build on x86-64 Linux, install Git, uv, librsvg2-bin, appstream, appimagetool and its prerequisites. From a clean checkout with these files committed, run `bash packaging/linux/build.sh`. Packaging uses HEAD. Internet is required at build time.
 
 Extract the artifact, then run from its directory:
 

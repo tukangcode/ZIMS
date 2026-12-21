@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.tukangcode.ZIMS</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>ZIMS</name>
+  <summary>Build and verify ZIM archives for offline reading</summary>
+  <description>
+    <p>ZIM Maker Studio creates offline archives from websites, books and media.
+    Its local browser interface lets you manage studios, verify archives and share a library.</p>
+  </description>
+  <launchable type="desktop-id">zims.desktop</launchable>
+  <url type="homepage">https://github.com/tukangcode/ZIMS</url>
+  <url type="bugtracker">https://github.com/tukangcode/ZIMS/issues</url>
+</component>
