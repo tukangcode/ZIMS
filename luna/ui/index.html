@@ -713,7 +713,7 @@ $('#btnTestAi').onclick=async()=>{
 };
 $('#btnSaveCrawl').onclick=async()=>{
   const dv=$('#crDelay').value.trim(), tv=$('#crTimeout').value.trim();
-  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),respect_robots:$('#crRobots').checked,bypass_antibot:$('#crBypass').checked}})});
+  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),bypass_antibot:$('#crBypass').checked,challenge_plugin:$('#crChallengePlugin').value}})});
   toast('Crawl settings saved'); closeM('#crawlModal');
 };
 $('#btnSaveAuth').onclick=async()=>{
