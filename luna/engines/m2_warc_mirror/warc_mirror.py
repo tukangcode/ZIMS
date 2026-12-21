@@ -816,7 +816,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                         prefix_filter='', lock_to_start_path=True,
                         clean_content=False, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        delete_warc_cache=True, log=print, progress_cb=None, stop_event=None):
+                        delete_warc_cache=True, log=print, progress_cb=None, stop_event=None, challenge_handler=None):
     """
     Method 2B:
       1. Politely crawl ONLY URLs matching the strict path prefix (e.g. example.com/recipe and /recipe/*),
@@ -833,7 +833,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     host = parsed_start.hostname
     path_prefix = _normalize_prefix_path(start_url, prefix_filter, lock_to_start_path=lock_to_start_path)
 
-    client = CrawlClient(stop_event=stop_event, log=log)
+    client = CrawlClient(stop_event=stop_event, log=log, challenge_handler=challenge_handler)
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
@@ -870,7 +870,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     skipped_out_of_prefix = 0
     first_page = True
 
-    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | robots={respect_robots} | antibot={"on" if client.bypass else "off"} | proxies={len(client.proxies)}')
+    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | robots={respect_robots} | challenge={client.challenge_plugin.name} | proxies={len(client.proxies)}')
 
     stage = 'crawl'
     try:
@@ -897,7 +897,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
             except ChallengeError as e:
                 if page_count == 0:
                     raise RuntimeError(
-                        f'Anti-bot wall on {url} ({e.hint}) — enable "Bypass anti-bot", raise the retry count, or set a proxy.'
+                        f'Anti-bot wall on {url} ({e.hint}) — Resolve access with the site operator or import an authorized WARC capture.'
                     ) from e
                 log(f'[WARN] {e} — stopping crawl; packaging the {page_count} page(s) already in the WARC.')
                 break
@@ -905,7 +905,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                 if e.code == 429 or (e.code == 403 and page_count == 0):
                     if page_count == 0:
                         raise RuntimeError(
-                            f'HTTP {e.code} on {url} — the site refuses this crawler (enable bypass, raise retries, or set a proxy).'
+                            f'HTTP {e.code} on {url} — the site refused the crawl. Check permissions or try again later.'
                         ) from e
                     log(f'[WARN] HTTP {e.code} on {url} — rate limited; packaging the {page_count} page(s) already in the WARC.')
                     break
@@ -987,6 +987,8 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                                     _fetch_asset(urllib.parse.urljoin(target, cu), max_asset_bytes=4 * 1024 * 1024,
                                                  follow_css=False, referer=target)
                         return adata, act
+                    except JobCancelled:
+                        raise
                     except Exception:
                         return None, ''
 
@@ -1216,7 +1218,7 @@ def build_full_site_mirror(start_url, slug, title,
                            start_page_mode='homepage',
                            clean_content=False, use_ai=False, ai_cfg=None,
                            language='eng', description='', enable_ftindex=True,
-                           delete_warc_cache=True, log=print, progress_cb=None, stop_event=None):
+                           delete_warc_cache=True, log=print, progress_cb=None, stop_event=None, challenge_handler=None):
     """
     Method 2C — Full Website Mirror (Entire Site -> ISO WARC -> Offline ZIM):
       - Crawls the entire domain (optionally including subdomains), NOT restricted to a subpath prefix.
@@ -1234,7 +1236,7 @@ def build_full_site_mirror(start_url, slug, title,
     parsed_start = urllib.parse.urlparse(norm_start)
     host = (parsed_start.hostname or '').lower()
 
-    client = CrawlClient(stop_event=stop_event, log=log)
+    client = CrawlClient(stop_event=stop_event, log=log, challenge_handler=challenge_handler)
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
@@ -1271,6 +1273,11 @@ def build_full_site_mirror(start_url, slug, title,
     queued = {canonical_url(norm_start)}
     visited = set()
     assets_fetched = set()
+
+    if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', canonical_url(norm_start)):
+        if delete_warc_cache and os.path.isfile(warc_gz_path):
+            os.remove(warc_gz_path)
+        raise RuntimeError(f'robots.txt blocks the start URL: {norm_start}')
 
     if use_sitemap and max_depth > 0:
         sm_urls = _discover_sitemap_urls(
@@ -1320,6 +1327,8 @@ def build_full_site_mirror(start_url, slug, title,
             asset_count += 1
             bytes_fetched += len(adata)
             return adata, act
+        except JobCancelled:
+            raise
         except Exception:
             return None, ''
 
@@ -1354,7 +1363,7 @@ def build_full_site_mirror(start_url, slug, title,
             except ChallengeError as e:
                 if page_count == 0:
                     raise RuntimeError(
-                        f'Anti-bot wall on {url} ({e.hint}) — enable "Bypass anti-bot", raise the retry count, or set a proxy.'
+                        f'Anti-bot wall on {url} ({e.hint}) — Resolve access with the site operator or import an authorized WARC capture.'
                     ) from e
                 log(f'[WARN] {e} — stopping crawl; packaging the {page_count} page(s) already archived.')
                 break
@@ -1362,7 +1371,7 @@ def build_full_site_mirror(start_url, slug, title,
                 if e.code == 429 or (e.code == 403 and page_count == 0):
                     if page_count == 0:
                         raise RuntimeError(
-                            f'HTTP {e.code} on {url} — the site refuses this crawler (enable bypass, raise retries, or set a proxy).'
+                            f'HTTP {e.code} on {url} — the site refused the crawl. Check permissions or try again later.'
                         ) from e
                     log(f'[WARN] HTTP {e.code} on {url} — rate limited; packaging the {page_count} page(s) already archived.')
                     break
@@ -1433,7 +1442,7 @@ def build_full_site_mirror(start_url, slug, title,
                     pu = urllib.parse.urlparse(nu)
                     if not _host_in_scope(pu.hostname, host, include_subdomains):
                         continue
-                    if include_pdfs and pu.path.lower().endswith('.pdf'):
+                    if include_pdfs and depth < max_depth and pu.path.lower().endswith('.pdf'):
                         pdata, _ = _fetch_asset(nu, max_asset_bytes=25 * 1024 * 1024, referer=final_url)
                         if pdata:
                             pdf_count += 1

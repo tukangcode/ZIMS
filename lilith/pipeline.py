@@ -899,7 +899,7 @@ def _normalize_video_entry(item):
         vid = extract_video_id(raw_s)
         if not vid or _GENERIC_ID_RE.fullmatch(raw_s):
             return None
-        url = raw_s if raw_s.startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
+        url = multisite.http_url(raw_s) or f'https://www.youtube.com/watch?v={vid}'
         return {
             'id': vid, 'url': url,
             'title': '', 'duration': None, 'channel': '', 'desc': '', 'tags': [],
@@ -910,7 +910,7 @@ def _normalize_video_entry(item):
         vid = None
         orig_url = ''
         for key in ('url', 'link', 'video_url', 'videourl', 'href', 'youtube_url'):
-            if low.get(key) and str(low[key]).strip().startswith(('http://', 'https://')):
+            if multisite.http_url(low.get(key)):
                 orig_url = str(low[key]).strip()
                 break
         for key in ('id', 'video_id', 'videoid', 'yt_id', 'url', 'link', 'video_url', 'videourl', 'href', 'youtube_url'):
@@ -925,7 +925,7 @@ def _normalize_video_entry(item):
                 if isinstance(v, str):
                     vid = extract_video_id(v)
                     if vid:
-                        if not orig_url and v.strip().startswith(('http://', 'https://')):
+                        if not orig_url and multisite.http_url(v):
                             orig_url = v.strip()
                         break
         if not vid:
@@ -1176,7 +1176,7 @@ def _channel_sources(url, mode):
     if url.startswith('@'):
         url = 'https://www.youtube.com/' + url
     parsed = urllib.parse.urlsplit(url)
-    if parsed.scheme not in ('https','http') or not parsed.hostname:
+    if parsed.scheme not in ('https','http') or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('Enter an HTTP(S) video, playlist or channel URL')
     host = parsed.hostname.lower()
     yt = host in ('youtube.com','youtu.be','www.youtu.be','youtube-nocookie.com') or host.endswith(('.youtube.com','.youtube-nocookie.com'))
@@ -1335,7 +1335,7 @@ def fetch_missing_metadata(ids, max_workers=4, proxy_pool=None):
                '--socket-timeout','12','--retries','1','--extractor-retries','1','--no-warnings',*ck_args]
         if proxy:
             cmd += ['--proxy', proxy]
-        target_u = vid if str(vid).startswith(('http://', 'https://')) else f'https://www.youtube.com/watch?v={vid}'
+        target_u = multisite.http_url(vid) or f'https://www.youtube.com/watch?v={vid}'
         if not _channel_sources(target_u, 'auto')[0]:
             cmd.remove('--ignore-no-formats-error')
             cmd.extend(['--match-filter', '!is_live & !has_drm'])

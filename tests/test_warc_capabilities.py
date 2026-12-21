@@ -67,7 +67,7 @@ class WarcCapabilities(unittest.TestCase):
 
     def files(self,slug):
         ws=self.tmp/slug
-        return {str(p.relative_to(ws)):p.read_bytes() for p in ws.rglob('*') if p.is_file()}
+        return {p.relative_to(ws).as_posix():p.read_bytes() for p in ws.rglob('*') if p.is_file()}
 
     def test_static_ssr_assets_and_rewritten_links(self):
         res=self.crawl('/docs/','docs')

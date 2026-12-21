@@ -21,8 +21,9 @@ class CrawlScope(unittest.TestCase):
                     '/robots.txt': ('text/plain', 'User-agent: *\nDisallow: /blocked\n'),
                     '/docs/': ('text/html', '<title>Docs</title><link rel="stylesheet" href="/style.css">'
                                '<a href="/docs/page">Page</a><a href="/other">Other</a>'
-                               '<a href="/blocked">Blocked</a><script>fetch("/api")</script>'),
+                               '<a href="/blocked">Blocked</a><a href="/book.pdf">Book</a><script>fetch("/api")</script>'),
                     '/style.css': ('text/css', 'body{color:navy}'),
+                    '/book.pdf': ('application/pdf', '%PDF-1.4 sample'),
                     '/sitemap.xml': ('application/xml', '<urlset><url><loc>http://%s/map</loc></url></urlset>' % self.headers['Host']),
                 }.get(self.path, ('text/html', '<title>Child</title><p>Example</p>'))
                 self.send_response(200)
@@ -65,7 +66,7 @@ class CrawlScope(unittest.TestCase):
             with self.subTest(full=full):
                 self.crawl(full, depth=0)
                 self.assertIn('/style.css', self.hits)
-                self.assertFalse(set(self.hits) & {'/map', '/other', '/docs/page'}, self.hits)
+                self.assertFalse(set(self.hits) & {'/map', '/other', '/docs/page', '/book.pdf'}, self.hits)
 
     def test_blocked_seed(self):
         for full in (False, True):

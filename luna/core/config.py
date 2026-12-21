@@ -59,7 +59,8 @@ DEFAULT_CONFIG = {
         'user_agent': 'LunaWebArchiver/1.0 (+offline-archive)',
         'delay_sec': 0.8,
         'respect_robots': True,
-        'bypass_antibot': True,
+        'bypass_antibot': True,  # legacy setting; challenges always detected
+        'challenge_plugin': 'disabled',
         'retry_max': 3,
         'timeout_sec': 20,
         'proxy': '',
@@ -150,6 +151,9 @@ def save_config(new_cfg):
         for bk in ('respect_robots', 'bypass_antibot'):
             if bk in cr:
                 cr[bk] = as_bool(cr[bk], DEFAULT_CONFIG['crawl'][bk])
+        if 'challenge_plugin' in cr:
+            mode = str(cr.get('challenge_plugin') or 'disabled').strip().lower()
+            cr['challenge_plugin'] = mode if mode in ('disabled', 'session_handoff') else 'disabled'
         if 'proxy' in cr:
             cr['proxy'] = str(cr['proxy'] or '').strip()
             cr['proxy_chain'] = cr['proxy']  # chain alias keeps one source of truth

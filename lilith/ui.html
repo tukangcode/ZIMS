@@ -442,7 +442,7 @@
           <label>Per tab<select id="pageLimit"><option>10</option><option>25</option><option selected>50</option><option>100</option></select></label>
           <label>Page<input type="number" id="sourcePage" min="1" max="100" value="1" required style="width:76px"></label>
         </div>
-        <p id="sourceHelp" style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
+        <p id="sourceHelp" data-live style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
         <div class="row" style="flex-wrap:wrap">
           <button class="btn-pri" id="btnFetchUrl">Fetch Videos</button>
           <button class="btn-ghost btn-sm" id="cancelList" hidden>Cancel</button>
@@ -1538,13 +1538,16 @@ async function initInfo() {
     if (!r.ok || d.error) throw new Error(d.error || r.statusText);
     return d;
   };
-  $('#sourcePlugin').onchange = () => {
+  function updateSourceAdapter(resetTab=false) {
     const multi = $('#sourcePlugin').value === 'multisite';
-    $('#tabControl').hidden = multi;
-    $('#channelTab').value = 'auto';
+    $('#tabControl').classList.toggle('hidden', multi);
+    if(resetTab) $('#channelTab').value = 'auto';
     $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts';
-    $('#sourceHelp').textContent = multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' : 'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.';
-  };
+    $('#sourceHelp').textContent = ZimsUI.t(multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' : 'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.');
+  }
+  $('#sourcePlugin').onchange = () => updateSourceAdapter(true);
+  document.addEventListener('zims-language',()=>updateSourceAdapter());
+  updateSourceAdapter();
   for(const id of ['srcUrl','channelTab','pageLimit','sourcePlugin']){
     $('#'+id).addEventListener('input',()=>{$('#sourcePage').value=1;});
   }
@@ -1661,7 +1664,7 @@ async function initInfo() {
 
   $('#btnImportPaste').onclick = () => {
     const txt = $('#pasteBox').value.trim();
-    if (!txt) return toast('Paste at least one media URL or YouTube ID', 'warn');
+    if (!txt) return toast(ZimsUI.t('Paste at least one media URL or YouTube ID'), 'warn');
     importText(txt, 'pasted.txt');
   };
 

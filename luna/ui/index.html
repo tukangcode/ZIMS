@@ -340,9 +340,11 @@
       <div class="row"><b>Live Job Progress</b><span class="pill" id="jobPill">Idle</span><span class="sub" id="jobDetail"></span></div>
       <div class="row">
         <button class="err sm" id="btnCancel" disabled>■ Cancel</button>
+        <button class="sec sm hidden" id="btnResume" disabled>Retry paused request</button>
         <button class="ghost sm" id="btnClearLog">Clear Log</button>
       </div>
     </div>
+    <div class="sub hidden" id="challengeHelp" data-live></div>
     <div class="bar"><i id="progBar"></i></div>
     <div class="log" id="logBox">Ready. Choose one of the 4 archiving methods above.</div>
     <div class="resbox hidden" id="resBox"></div>
@@ -371,16 +373,19 @@
 
 <!-- CRAWL / PROXY MODAL -->
 <div class="mbg hidden" id="crawlModal"><div class="modal">
-  <div class="ph"><h2>⚙ Crawl Politeness &amp; Proxy</h2><button class="ghost xs" onclick="closeM('#crawlModal')">✕</button></div>
+  <div class="ph"><h2>⚙ Crawl, Proxy &amp; Challenge Handling</h2><button class="ghost xs" onclick="closeM('#crawlModal')">✕</button></div>
   <div class="g2" style="gap:10px">
     <div class="f"><label>Polite Delay (seconds)</label><input type="number" id="crDelay" step="0.1" value="0.8" min="0" max="30"></div>
     <div class="f"><label>Request Timeout (s)</label><input type="number" id="crTimeout" value="20" min="5" max="120"></div>
   </div>
   <div class="f"><label>Proxy or Proxy Chain (optional — http://host:port, comma/newline separated; retries rotate down the chain)</label><input type="text" id="crProxy" placeholder="http://user:pass@1.2.3.4:8080, http://5.6.7.8:3128"></div>
   <div class="f"><label>User-Agent</label><input type="text" id="crUa"></div>
-  <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="crRobots" checked> Strictly respect <code>robots.txt</code></label>
-  <label style="display:flex;align-items:center;gap:7px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="crBypass" checked> Bypass anti-bot / CAPTCHA walls (stealth headers, cookies, retries)</label>
-  <div class="rb"><span class="sub">Unchecked robots = crawl everything in scope. Delay 0 = no pause. Anti-bot bypass rotates browser fingerprints &amp; proxies on challenge pages.</span>
+  <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="crRobots" checked> Strictly respect robots.txt</label>
+  <div class="f"><label>Experimental Challenge Plugin</label><select id="crChallengePlugin">
+    <option value="disabled">Stop on challenge (default)</option>
+    <option value="session_handoff">Pause for operator retry</option>
+  </select></div>
+  <div class="rb"><span class="sub">Challenges are detected automatically. Pause mode preserves the current crawl and waits for one manual retry after site access is resolved. No browser cookies are imported.</span>
     <div class="row"><button class="ghost sm" onclick="closeM('#crawlModal')">Cancel</button><button class="pri sm" id="btnSaveCrawl">Save</button></div>
   </div>
 </div></div>
@@ -590,6 +595,15 @@ $('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folde
 // Bilingual ID / EN UI toggle
 
 
+let pausedChallenge = null, requestedChallenge = null;
+$('#btnResume').onclick=async()=>{
+  if(!pausedChallenge || requestedChallenge===pausedChallenge)return;
+  requestedChallenge=pausedChallenge; $('#btnResume').disabled=true;
+  try{
+    const r=await fetch('/api/job/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:pausedChallenge})});
+    if(!r.ok)throw Error((await r.json()).error||'Retry failed');
+  }catch(e){requestedChallenge=null;toast(e.message);}
+};
 $('#btnCancel').onclick=()=>fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
 $('#btnClearLog').onclick=async()=>{await fetch('/api/job/clear-log',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});$('#logBox').textContent='Cleared.';};
 
@@ -597,9 +611,16 @@ function startPoll(){if(S.poll)clearInterval(S.poll);tick();S.poll=setInterval(t
 async function tick(){
   const r=await fetch('/api/job'); if(r.status===401){location.href='/login';return;}
   const j=await r.json();
-  const run=j.state==='running';
+  const paused=j.state==='paused', run=j.state==='running'||paused;
+  pausedChallenge=paused?j.challenge?.id:null;
+  if(!paused)requestedChallenge=null;
   $('#btnCancel').disabled=!run;
-  $('#jobPill').textContent=run?`Running · ${j.phase}`:j.state.toUpperCase();
+  $('#btnResume').classList.toggle('hidden',!paused);
+  $('#btnResume').disabled=!pausedChallenge||requestedChallenge===pausedChallenge;
+  $('#challengeHelp').classList.toggle('hidden',!paused);
+  $('#challengeHelp').textContent=paused?ZimsUI.t('Resolve site access with the site operator, then retry once or cancel.')+' '+(j.challenge?.target||''):'';
+  if(j.state==='idle'){clearInterval(S.poll);S.poll=null;}
+  $('#jobPill').textContent=paused?ZimsUI.t('Paused'):run?`Running · ${j.phase}`:j.state.toUpperCase();
   $('#jobPill').className='pill '+(run?'run':j.state==='done'?'ok':j.state==='error'?'err':'');
   $('#jobDetail').textContent=j.detail||'';
   $('#progBar').style.width=Math.min(100,j.pct||0)+'%';
@@ -692,8 +713,8 @@ async function loadCfg(){
   $('#aiPrompt').value=d.ai.custom_prompt||'';
   $('#crDelay').value=d.crawl.delay_sec; $('#crTimeout').value=d.crawl.timeout_sec;
   $('#crProxy').value=d.crawl.proxy||''; $('#crUa').value=d.crawl.user_agent||'';
-  $('#crRobots').checked=d.crawl.respect_robots===true;
-  $('#crBypass').checked=d.crawl.bypass_antibot!==false;
+  $('#crRobots').checked=d.crawl.respect_robots!==false;
+  $('#crChallengePlugin').value=d.crawl.challenge_plugin||'disabled';
   $('#auOn').checked=d.auth.enabled; $('#auUser').value=d.auth.username; $('#auHrs').value=String(d.auth.session_hours||24);
   const on=d.auth.enabled&&d.auth.has_password;
   $('#btnAuthCfg').textContent=(on?'🔒 ':'🔓 ')+ZimsUI.t('Login');
@@ -713,7 +734,7 @@ $('#btnTestAi').onclick=async()=>{
 };
 $('#btnSaveCrawl').onclick=async()=>{
   const dv=$('#crDelay').value.trim(), tv=$('#crTimeout').value.trim();
-  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),respect_robots:$('#crRobots').checked,bypass_antibot:$('#crBypass').checked}})});
+  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),respect_robots:$('#crRobots').checked,challenge_plugin:$('#crChallengePlugin').value}})});
   toast('Crawl settings saved'); closeM('#crawlModal');
 };
 $('#btnSaveAuth').onclick=async()=>{
@@ -729,7 +750,7 @@ $('#btnSaveAuth').onclick=async()=>{
   const r=await fetch('/api/info'); if(r.status===401){location.href='/login';return;}
   const info=await r.json();
   if(info.disk_free) $('#diskPill').textContent='Disk: '+(info.disk_free/1073741824).toFixed(1)+' GB free';
-  loadCfg(); refreshLib(); checkServing();
+  loadCfg(); refreshLib(); checkServing(); startPoll();
   setInterval(checkServing, 8000);
 })();
 </script>

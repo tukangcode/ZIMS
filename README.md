@@ -6,7 +6,7 @@ A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
-> Status: **v2.2.1** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+> Status: **v2.3.0 (local test)** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
 
 [![Control Hub with launch controls for Lilith, Luna, and Terra and options for LAN sharing](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -46,6 +46,13 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 Paste a channel URL or `@handle`. Auto lists both Videos and Shorts unless the URL specifies a tab. Each page requests 50 items per tab by default, up to 100. Increase the page number and choose **Append & Dedupe** to keep earlier results. Cancel stops the current fetch without replacing your list.
 
 In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouTube comments per video. All three default to off. Comments include public display names and exclude replies. YouTube decides the order and availability. Repackaging uses cached data only. Turning off an option excludes it from the next archive but does not erase local cache files. Basic title, duration and channel information remain available.
+
+### v2.3.0 experiments (local)
+
+- Lilith: select **YouTube** or **Multi-site (experimental)** for HTTP(S) media URLs supported by yt-dlp. Provider compatibility varies. Live, DRM-protected, and private media are excluded.
+- Luna: depth 0 fetches the seed page and its assets only. robots.txt is respected by default, including blocked seed pages.
+- Challenge handling: **Stop on challenge** (default) or **Pause for operator retry**. Resolve access with the site operator, then click **Retry paused request** once or **Cancel**. No browser cookies are imported and no CAPTCHA is solved. Use an authorized WARC/WACZ capture for browser-session content.
+- The HTTP crawler does not execute JavaScript or SPA APIs. WARC/WACZ conversion does not yet support full replay, revisit records, redirects, or partial responses.
 
 ## Why I made this tool
 
