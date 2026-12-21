@@ -1,4 +1,4 @@
-# ZIMS — ZIM Maker Studio
+# ![ZIMS — ZIM Maker Studio](assets/zims-header.png)
 
 Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
