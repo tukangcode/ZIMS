@@ -2,23 +2,24 @@
 set -eu
 umask 077
 app=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
-data=${XDG_DATA_HOME:-"$HOME/.local/share"}/zims
-case "$data" in /*) ;; *) echo "Expected absolute data path" >&2; exit 1 ;; esac
+data=${ZIMS_DATA_DIR:-${XDG_DATA_HOME:-"$HOME/.local/share"}/zims/data}
+case "$data" in /*) ;; *) echo "Expected an absolute data path" >&2; exit 1 ;; esac
 unset PYTHONHOME PYTHONPATH
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
-export PATH="$app/python/bin:$PATH"
-# The studios resolve writable paths relative to __file__. Stage the source
-# once per revision, leaving large Python dependencies in the image.
-root="$data/$(cat "$app/revision")"
-mkdir -p "$data"
-if [ ! -d "$root" ]; then
-    tmp=$(mktemp -d "$data/.stage.XXXXXXXX")
-    trap 'rm -rf "$tmp"' EXIT
-    cp -R "$app/src/." "$tmp/"
-    chmod -R u+rwX "$tmp"
-    mv -Tn "$tmp" "$root"
-    if [ -d "$tmp" ]; then rm -rf "$tmp"; fi
-    trap - EXIT
-fi
-cd "$root"
+export PATH="$app/tools:$app/python/bin:$PATH"
+export ZIMS_DATA_DIR="$data" LUNA_DATA_DIR="$data/luna" LILITH_DATA_DIR="$data/lilith" TERRA_DATA_DIR="$data/terra"
+mkdir -p "$data/luna/out" "$data/lilith/out" "$data/terra/library" "$data/ZIM_Library" "$data/logs"
+printf 'ZIMS data: %s\n' "$data"
+case "${1:-}" in
+    --headless) shift; set -- --no-browser "$@" ;;
+    --check)
+        "$app/python/bin/python3" -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, yt_dlp, pymupdf'
+        for tool in ffmpeg kiwix-serve kiwix-manage yt-dlp; do
+            test -x "$app/tools/$tool"
+            if [ "$tool" = ffmpeg ]; then "$tool" -version >/dev/null; else "$tool" --version >/dev/null; fi
+            echo "$tool OK"
+        done
+        exit 0 ;;
+esac
+cd "$app/src"
 exec "$app/python/bin/python3" -B -X utf8 zmk_main.py hub "$@"

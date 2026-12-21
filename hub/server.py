@@ -41,7 +41,7 @@ if getattr(sys, 'frozen', False):
 else:
     BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     BUNDLE_DIR = BASE_DIR
-    DATA_ROOT = BASE_DIR
+    DATA_ROOT = os.environ.get("ZIMS_DATA_DIR") or BASE_DIR
 
 
 def _resolve_ui():
@@ -80,10 +80,10 @@ def _zim_roots():
             ('Terra',  os.path.join(DATA_ROOT, 'terra', 'library')),
         ]
     return [
-        ('ZIM_Library', os.path.join(BASE_DIR, 'ZIM_Library')),
-        ('Lilith', os.path.join(BASE_DIR, 'lilith', 'out')),
-        ('Luna',   os.path.join(BASE_DIR, 'luna', 'out')),
-        ('Terra',  os.path.join(BASE_DIR, 'terra', 'library')),
+        ('ZIM_Library', os.path.join(DATA_ROOT, 'ZIM_Library')),
+        ('Lilith', os.path.join(DATA_ROOT, 'lilith', 'out')),
+        ('Luna',   os.path.join(DATA_ROOT, 'luna', 'out')),
+        ('Terra',  os.path.join(DATA_ROOT, 'terra', 'library')),
     ]
 
 
@@ -149,7 +149,7 @@ def start_service(svc_id, guest_http_port=0, share=False):
         extra = ['--host', host, '--port', str(port)]
         if svc_id == 'terra':
             extra.append('--https' if svc['proto'] == 'https' else '--http')
-        log_path = os.path.join(BASE_DIR, 'logs', svc_id + '.log')
+        log_path = os.path.join(DATA_ROOT, 'logs', svc_id + '.log')
         try:
             os.makedirs(os.path.dirname(log_path), exist_ok=True)
             with open(log_path, 'wb') as log:
@@ -256,7 +256,7 @@ def _hub_status():
                 'guest_url': (f'http://{lan_ip}:{s["guest_port"]}/' if (running and s.get('guest_port')) else ''),
             }
     try:
-        disk_free = shutil.disk_usage(BASE_DIR).free
+        disk_free = shutil.disk_usage(DATA_ROOT if not getattr(sys, "frozen", False) else BASE_DIR).free
     except Exception:
         disk_free = 0
     zims = SN.discover_all_zims(_zim_roots())
@@ -383,7 +383,7 @@ class HubHandler(BaseHTTPRequestHandler):
             self._json(dict(pid=os.getpid(), services=running,
                             cpu=psutil.cpu_percent(interval=0.15),
                             memory=psutil.virtual_memory().percent,
-                            free=round(shutil.disk_usage(BASE_DIR).free / (1024 ** 3), 1)))
+                            free=round(shutil.disk_usage(DATA_ROOT if not getattr(sys, "frozen", False) else BASE_DIR).free / (1024 ** 3), 1)))
         elif path == '/api/hub/status':
             self._json(_hub_status())
         elif path == '/api/hub/zims':
@@ -482,9 +482,14 @@ def _find_free_port(host, preferred):
 
 def _launch_ui(url):
     try:
-        webbrowser.open(url)
-    except Exception:
+        if webbrowser.open(url):
+            return
+        if os.environ.get('WSL_DISTRO_NAME') and shutil.which('explorer.exe'):
+            subprocess.Popen(['explorer.exe', url])
+            return
+    except (OSError, webbrowser.Error):
         pass
+    print('Open the Hub in a browser: ' + url, flush=True)
 
 
 def main(argv=None):
@@ -508,6 +513,9 @@ def main(argv=None):
     if not args.no_browser and has_gui:
         threading.Timer(0.5, _launch_ui, args=(url,)).start()
 
+    if sys.platform.startswith('linux') and threading.current_thread() is threading.main_thread():
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=httpd.shutdown, daemon=True).start())
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
