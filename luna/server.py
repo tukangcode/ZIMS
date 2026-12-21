@@ -716,7 +716,7 @@ class H(BaseHTTPRequestHandler):
             started = _start_bg(
                 build_polite_mirror, body.get('url', ''),
                 body.get('slug', ''), body.get('title', ''),
-                int(body.get('max_pages') or 40), int(body.get('max_depth') or 2),
+                int(body.get('max_pages') or 40), int(body['max_depth'] if body.get('max_depth') is not None else 2),
                 body.get('prefix_filter', ''), bool(body.get('lock_to_start_path', True)),
                 bool(body.get('clean_content', False)), bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
@@ -729,7 +729,7 @@ class H(BaseHTTPRequestHandler):
             started = _start_bg(
                 build_full_site_mirror, body.get('url', ''),
                 body.get('slug', ''), body.get('title', ''),
-                int(body.get('max_pages') or 300), int(body.get('max_depth') or 6),
+                int(body.get('max_pages') or 300), int(body['max_depth'] if body.get('max_depth') is not None else 6),
                 int(body.get('max_size_mb') if body.get('max_size_mb') is not None else 500),
                 bool(body.get('include_subdomains', False)), bool(body.get('use_sitemap', True)),
                 bool(body.get('include_pdfs', True)), body.get('exclude_patterns', ''),

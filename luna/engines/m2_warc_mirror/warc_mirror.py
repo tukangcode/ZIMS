@@ -568,7 +568,8 @@ def _build_from_warc_impl(warc_path, slug, title, language='eng', description=''
 
     for url, rel, dst in css_records:
         try:
-            raw_c = open(dst, 'rb').read()
+            with open(dst, 'rb') as fh:
+                raw_c = fh.read()
             with open(dst, 'wb') as fh:
                 fh.write(_rewrite_css_urls(raw_c, url, rel, url_to_rel))
         except Exception:
@@ -577,7 +578,8 @@ def _build_from_warc_impl(warc_path, slug, title, language='eng', description=''
     pages_meta = []
     inject_bar = (start_page_mode == 'homepage')
     for url, rel, dst in html_records:
-        raw = open(dst, 'rb').read()
+        with open(dst, 'rb') as fh:
+            raw = fh.read()
         rewritten, ptitle, excerpt = _rewrite_links(raw, url, rel, url_to_rel)
         if inject_bar:
             rewritten = _inject_offline_bar(rewritten, rel)
@@ -856,7 +858,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     _write_warcinfo(warc_gz_path)
 
     max_pages = max(1, min(5000, int(max_pages or 40)))
-    max_depth = max(0, min(8, int(max_depth or 2)))
+    max_depth = max(0, min(8, int(2 if max_depth is None else max_depth)))
 
     seed_url = canonical_url(start_url)
     q = deque([(seed_url, 0)])
@@ -880,7 +882,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                 continue
             if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
                 if page_count == 0:
-                    log(f'[WARN] robots.txt blocks the start URL — crawling it anyway')
+                    raise RuntimeError(f'robots.txt blocks the start URL: {url}')
                 else:
                     log(f'↷ Skipped by robots.txt: {url}')
                     continue
@@ -1254,7 +1256,7 @@ def build_full_site_mirror(start_url, slug, title,
 
     excl = _parse_exclude_patterns(exclude_patterns) if str(exclude_patterns or '').strip() else list(DEFAULT_EXCLUDES)
     max_pages = max(1, min(10000, int(max_pages or 500)))
-    max_depth = max(0, min(15, int(max_depth or 6)))
+    max_depth = max(0, min(15, int(6 if max_depth is None else max_depth)))
     max_bytes = max(0, int(max_size_mb or 0)) * 1024 * 1024
 
     slug = slugify(slug or title or _base_domain(host))
@@ -1270,7 +1272,7 @@ def build_full_site_mirror(start_url, slug, title,
     visited = set()
     assets_fetched = set()
 
-    if use_sitemap:
+    if use_sitemap and max_depth > 0:
         sm_urls = _discover_sitemap_urls(
             client, norm_start, host, include_subdomains, excl,
             robots_sitemaps=robots_sitemaps, max_urls=min(max_pages * 2, 5000),
@@ -1337,7 +1339,7 @@ def build_full_site_mirror(start_url, slug, title,
                 continue
             if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
                 if page_count == 0:
-                    log(f'[WARN] robots.txt blocks the start URL — crawling it anyway')
+                    raise RuntimeError(f'robots.txt blocks the start URL: {url}')
                 else:
                     log(f'↷ Skipped by robots.txt: {url}')
                     continue
