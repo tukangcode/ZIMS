@@ -950,8 +950,6 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                     au = canonical_url(au)
                     if au in assets_fetched or not au.startswith(('http://', 'https://')):
                         return None, ''
-                    if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', au):
-                        return None, ''
                     assets_fetched.add(au)
                     try:
                         ar = client.fetch(au, timeout=12, max_bytes=max_asset_bytes, referer=referer, asset=True)
