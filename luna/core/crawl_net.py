@@ -385,6 +385,8 @@ class CrawlClient:
                     attempt += 1
                     continue
                 raise
+            except ChallengeError:
+                raise
             except JobCancelled:
                 raise
             except Exception as e:
