@@ -1,0 +1,37 @@
+name: Linux preview
+on:
+  push:
+    branches: [build/linux-appimage]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - name: Get appimagetool and check GitHub asset digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=appimagetool-x86_64.AppImage
+          gh api repos/AppImage/appimagetool/releases/tags/continuous |
+            jq -er --arg name "$asset" '.assets[] | select(.name==$name) | [.browser_download_url,.digest] | @tsv' > asset.tsv
+          read -r url digest < asset.tsv
+          curl -fLsS "$url" -o "$RUNNER_TEMP/appimagetool"
+          echo "${digest#sha256:}  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: bash packaging/linux/build.sh
+      - run: timeout 90 bash packaging/linux/check.sh ./dist/*.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZIMS-Linux-x86_64
+          path: dist/
+          if-no-files-found: error

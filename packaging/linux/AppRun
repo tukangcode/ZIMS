@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+umask 077
+app=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}/zims
+case "$data" in /*) ;; *) echo "Expected absolute data path" >&2; exit 1 ;; esac
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export PATH="$app/python/bin:$PATH"
+# The studios resolve writable paths relative to __file__. Stage the source
+# once per revision, leaving large Python dependencies in the image.
+root="$data/$(cat "$app/revision")"
+mkdir -p "$data"
+if [ ! -d "$root" ]; then
+    tmp=$(mktemp -d "$data/.stage.XXXXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    cp -R "$app/src/." "$tmp/"
+    chmod -R u+rwX "$tmp"
+    mv -Tn "$tmp" "$root"
+    if [ -d "$tmp" ]; then rm -rf "$tmp"; fi
+    trap - EXIT
+fi
+cd "$root"
+exec "$app/python/bin/python3" -B -X utf8 zmk_main.py hub "$@"

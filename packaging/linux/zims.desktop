@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=ZIMS
+Exec=AppRun
+Icon=zims
+Terminal=true
+Categories=Utility;
