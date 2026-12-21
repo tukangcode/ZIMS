@@ -30,7 +30,7 @@ except ImportError:
     import sneakernet as SN
 
 APP_NAME = 'ZIM Maker Kit Hub'
-APP_VERSION = '2.3.1'
+APP_VERSION = '2.3.2'
 DEFAULT_HOST = os.environ.get('ZMK_HUB_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('ZMK_HUB_PORT', '8780'))
 

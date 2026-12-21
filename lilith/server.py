@@ -38,7 +38,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
         os.add_dll_directory(_meipass)
 
 APP_NAME = 'Lilith'
-APP_VERSION = '2.3.1'
+APP_VERSION = '2.3.2'
 DEFAULT_HOST = os.environ.get('LILITH_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LILITH_PORT', '8788'))
 OUT_DIR = P.OUT_DIR

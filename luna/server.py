@@ -45,7 +45,7 @@ from engines.m4_elearning.elearning import build_from_course_source, build_from_
 from engines.m5_documents.documents import build_documents_library
 
 APP_NAME = 'Luna'
-APP_VERSION = '2.3.1'
+APP_VERSION = '2.3.2'
 DEFAULT_HOST = os.environ.get('LUNA_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LUNA_PORT', '8789'))
 
@@ -904,7 +904,7 @@ class H(BaseHTTPRequestHandler):
                 bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
-                body.get('ui_theme', 'kindle'),
+                body.get('ui_theme', 'kindle'), bool(body.get('thumbnails', True)),
                 cleanup_paths=cleanups,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)

@@ -443,9 +443,21 @@
           <label>Page<input type="number" id="sourcePage" min="1" max="100" value="1" required style="width:76px"></label>
         </div>
         <p id="sourceHelp" data-live style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
+        <details id="pagePlanner" style="margin:12px 0">
+          <summary style="cursor:pointer;font-weight:600">YouTube page calculator</summary>
+          <p class="sub">Enter how many items you want from each channel tab. Use Videos for a playlist. Change Per tab above to compare batch sizes.</p>
+          <div class="row" style="flex-wrap:wrap;align-items:end">
+            <label>Videos<input type="number" min="0" max="10000000" id="wantVideos" value="100" required style="width:110px"></label>
+            <label>Shorts<input type="number" min="0" max="10000000" id="wantShorts" value="0" required style="width:110px"></label>
+          </div>
+          <div id="pageMath" aria-live="polite" data-live style="margin:10px 0"></div>
+          <div class="row" style="flex-wrap:wrap">
+            <button type="button" class="btn-sec btn-sm" id="planVideos">Use Videos</button>
+            <button type="button" class="btn-sec btn-sm" id="planShorts">Use Shorts</button>
+          </div>
+          <p class="sub">Fetch each page in order with Append &amp; Dedupe. Trim extra items on the last page before building. Unavailable items can reduce the count.</p>
+        </details>
         <div class="row" style="flex-wrap:wrap">
-          <select id="estimateCap" aria-label="Library scan limit"><option value="100">100 / tab</option><option value="250">250 / tab</option><option value="500">500 / tab</option><option value="1000">1000 / tab</option></select>
-          <button class="btn-sec" id="btnEstimateLibrary" type="button">Estimate YouTube library</button>
           <button class="btn-pri" id="btnFetchUrl">Fetch Videos</button>
           <button class="btn-ghost btn-sm" id="cancelList" hidden>Cancel</button>
           <button class="btn-ghost btn-sm" id="btnClearUrl">Clear</button>
@@ -1544,6 +1556,7 @@ async function initInfo() {
   function updateSourceAdapter(resetTab=false) {
     const multi = $('#sourcePlugin').value === 'multisite';
     $('#tabControl').classList.toggle('hidden', multi);
+    $('#pagePlanner').hidden=multi;
     if(resetTab) $('#channelTab').value = 'auto';
     $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts';
     $('#sourceHelp').textContent = ZimsUI.t(multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' : 'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.');
@@ -1564,7 +1577,7 @@ async function initInfo() {
     const page=Number($('#sourcePage').value), limit=Number($('#pageLimit').value);
     const job={request_id:crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),cancel:false};
     activeList=job;
-    const controls=['btnFetchUrl','btnEstimateLibrary','estimateCap','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
+    const controls=['btnFetchUrl','planVideos','planShorts','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
     controls.forEach(id=>$('#'+id).disabled=true);
     $('#cancelList').hidden=false;
     $('#listState').className='pill run';
@@ -1621,36 +1634,39 @@ async function initInfo() {
       activeList=null;
       clearInterval(timer);
       controls.forEach(id=>$('#'+id).disabled=false);
+      updatePlanner();
       $('#cancelList').hidden=true;
     }
   };
-  $('#btnEstimateLibrary').onclick=async()=>{
-    const url=$('#srcUrl').value.trim();
-    if(!url||activeList)return;
-    const job={request_id:crypto.randomUUID?crypto.randomUUID():Date.now().toString(),cancel:false};
-    activeList=job;
-    const controls=['btnFetchUrl','btnEstimateLibrary','estimateCap','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
-    controls.forEach(id=>$('#'+id).disabled=true);$('#cancelList').hidden=false;
-    $('#listState').textContent=ZimsUI.t('Estimating…');$('#listState').className='pill run';
-    const summary=$('#sourceResult');summary.textContent='';
-    let polling=false;
-    const timer=setInterval(async()=>{if(polling)return;polling=true;
-      try{const d=await listingPost('list-progress',job);if(activeList===job&&d.total)$('#listState').textContent=d.tab+' · '+d.count+'/'+d.total;}
-      catch{}finally{polling=false;}},650);
-    try{
-      const d=await listingPost('estimate-library',{url,mode:$('#channelTab').value,cap:Number($('#estimateCap').value),quality:STATE.quality,request_id:job.request_id});
-      if(d.cancelled||job.cancel){$('#listState').textContent=ZimsUI.t('Cancelled');return;}
-      $('#listState').className='pill ok';$('#listState').textContent=ZimsUI.t('Estimate ready');
-      const lines=[(d.complete?'': '≥ ')+d.observed+' '+ZimsUI.t('media entries observed')];
-      for(const t of d.tabs||[])lines.push(t.tab+': '+(t.complete?'':'≥ ')+t.count+(t.reported_total&&!t.complete?' ('+ZimsUI.t('reported total')+' '+t.reported_total+')':''));
-      lines.push(ZimsUI.t('Known duration')+': '+fmtTime(d.known_seconds)+' ('+d.known_durations+'/'+d.observed+')');
-      if(d.size_bytes)lines.push(ZimsUI.t('Estimated media size')+' ('+d.quality+', '+ZimsUI.t(d.size_scope)+'): '+d.size_bytes.map(fmtBytes).join(' – '));
-      lines.push(ZimsUI.t('Suggested items per page')+': '+d.suggested_page_size,ZimsUI.t(d.size_note));
-      for(const w of d.warnings||[])lines.push(w);
-      for(const line of lines){const p=document.createElement('p');p.textContent=line;summary.append(p);}
-    }catch(e){$('#listState').textContent=ZimsUI.t('Error');summary.textContent=e.message;}
-    finally{activeList=null;clearInterval(timer);controls.forEach(id=>$('#'+id).disabled=false);$('#cancelList').hidden=true;}
-  };
+  function updatePlanner(){
+    const limit=Number($('#pageLimit').value), out=$('#pageMath');
+    out.replaceChildren();
+    for(const tab of ['Videos','Shorts']){
+      const input=$('#want'+tab), count=input.valueAsNumber;
+      const valid=input.validity.valid && count>0, pages=Math.ceil(count/limit);
+      const btn=$('#plan'+tab);
+      btn.disabled=!!activeList || !valid || pages>100;
+      if(!valid && input.validity.valid) continue;
+      const line=document.createElement('p');
+      line.textContent=ZimsUI.t(tab)+' · '+(!valid ? ZimsUI.t('Enter a whole number') :
+        pages>100 ? ZimsUI.t('Over 100 pages. Increase Per tab. Maximum items per tab')+' '+limit*100 :
+        ZimsUI.t('Pages')+' '+(pages===1?'1':'1–'+pages)+' · '+ZimsUI.t('Keep on last page')+' '+(count-(pages-1)*limit)+' / '+limit);
+      out.append(line);
+    }
+  }
+  for(const tab of ['Videos','Shorts']){
+    $('#want'+tab).oninput=updatePlanner;
+    $('#plan'+tab).onclick=()=>{
+      if(activeList)return;
+      $('#channelTab').value=tab.toLowerCase();
+      $('#sourcePage').value=1;
+      $('#importMode [data-mode="append"]').click();
+      $('#btnFetchUrl').focus();
+    };
+  }
+  $('#pageLimit').addEventListener('change',updatePlanner);
+  document.addEventListener('zims-language',updatePlanner);
+  updatePlanner();
   $('#showFetched').onclick=()=>switchTab('curate');
 
 

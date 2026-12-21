@@ -186,7 +186,12 @@
         <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer" title="Deletes temporary .warc.gz and extracted workspace cache right after ZIM succeeds (uncheck to also keep .warc.gz in out/)">
           <input type="checkbox" id="m2CleanWarcB" checked> <b>Delete WARC &amp; workspace cache after ZIM finishes</b> (uncheck to keep <code>.warc.gz</code> in <code>out/</code>)
         </label>
-        <div class="row" style="margin:8px 0"><button class="sec sm" type="button" id="btnEstimateB">Estimate site size &amp; depth</button><button class="ghost sm hidden" id="cancelEstimateB">Cancel estimate</button></div>
+        <details style="margin:12px 0"><summary style="cursor:pointer">How to choose crawl depth</summary>
+            <p class="sub">Count clicks from the starting page. Home (0) → Category (1) → Article (2) → Related article (3). URL folders do not count.</p>
+            <p class="sub">Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.</p>
+            <p class="sub">Use Full Website Mirror for the whole site. Section mode stays within your selected path.</p>
+          </details>
+          <div class="row" style="margin:8px 0"><button class="sec sm" type="button" id="btnEstimateB">Sample site (optional)</button><button class="ghost sm hidden" id="cancelEstimateB">Cancel estimate</button></div>
           <div class="sub hidden" id="estimateResultB" data-live></div>
           <button class="ghost sm hidden" type="button" id="applyEstimateB">Apply suggested limits</button>
           <button class="acc2" id="btnM2Mirror">▶ Crawl → WARC → Build ZIM</button>
@@ -227,7 +232,12 @@
             <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cAi"> ✨ AI Organize</label>
             <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cCleanWarc" checked> Delete WARC cache</label>
           </div>
-          <div class="row" style="margin:8px 0"><button class="sec sm" type="button" id="btnEstimateC">Estimate site size &amp; depth</button><button class="ghost sm hidden" id="cancelEstimateC">Cancel estimate</button></div>
+          <details style="margin:12px 0"><summary style="cursor:pointer">How to choose crawl depth</summary>
+            <p class="sub">Count clicks from the starting page. Home (0) → Category (1) → Article (2) → Related article (3). URL folders do not count.</p>
+            <p class="sub">Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.</p>
+            <p class="sub">For the whole site, enable sitemaps. Sitemap pages start at depth 1. Page and size limits still apply. Login screens and JavaScript can leave gaps.</p>
+          </details>
+          <div class="row" style="margin:8px 0"><button class="sec sm" type="button" id="btnEstimateC">Sample site (optional)</button><button class="ghost sm hidden" id="cancelEstimateC">Cancel estimate</button></div>
           <div class="sub hidden" id="estimateResultC" data-live></div>
           <button class="ghost sm hidden" type="button" id="applyEstimateC">Apply suggested limits</button>
           <button class="pri" id="btnM2FullSite">🌐 Mirror Entire Website → ZIM</button>
@@ -317,6 +327,8 @@
               <option value="minimal">▤ Simple Minimal UI (Clean distraction-free grid)</option>
             </select>
           </div>
+          <label><input type="checkbox" id="m5Covers" checked> <b>Book thumbnails</b></label>
+          <p class="sub">Use the first PDF page or embedded EPUB cover. Generated locally. Turn off for faster builds. PDF covers require PyMuPDF.</p>
           <label style="display:flex;align-items:center;gap:7px;margin:8px 0 14px;cursor:pointer;color:var(--txt)">
             <input type="checkbox" id="m5Ai"> <b>✨ AI Organizer</b> (auto-group books by topic &amp; generate summaries)
           </label>
@@ -643,7 +655,7 @@ async function queueM5(flist){
   $('#m5FileList').textContent=S.m5Files.length?`${S.m5Files.length} document(s) ready: `+S.m5Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded documents queued yet.';
 }
 $('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent=ZimsUI.t('No uploaded documents queued yet.');};
-$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
+$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, thumbnails:$('#m5Covers').checked, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
 
 // Bilingual ID / EN UI toggle
 
