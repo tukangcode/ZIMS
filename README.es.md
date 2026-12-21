@@ -1,4 +1,4 @@
-# ZIMS — ZIM Maker Studio
+# ![ZIMS — ZIM Maker Studio](assets/zims-header.png)
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
