@@ -11,11 +11,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.robotparser
 import zlib
 from http.cookiejar import CookieJar
 
 from core.config import as_bool, clamp_float
+from core.challenge_plugins import get_challenge_plugin
 from core.zim_builder import JobCancelled
 
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
@@ -252,8 +252,8 @@ class CrawlClient:
         self.user_agent = (cfg.get('user_agent') or DEFAULT_CONFIG['crawl']['user_agent']).strip()
         self.delay = clamp_float(cfg.get('delay_sec'), 0.8, 0.0, 30.0)
         self.timeout = int(clamp_float(cfg.get('timeout_sec'), 20, 5, 120))
-        self.respect_robots = as_bool(cfg.get('respect_robots'), True)
         self.bypass = as_bool(cfg.get('bypass_antibot'), True)
+        self.challenge_plugin = get_challenge_plugin(cfg.get('challenge_plugin'))
         self.retries = int(clamp_float(cfg.get('retry_max'), 3, 0, 8))
         raw_proxy = cfg.get('proxy_chain') or cfg.get('proxy') or ''
         self.proxies = parse_proxy_chain(raw_proxy)
@@ -339,6 +339,11 @@ class CrawlClient:
                 ct = _header_get(rh, 'Content-Type') or 'application/octet-stream'
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json', 'javascript', 'css')) else ''
                 if self.bypass and is_challenge(status, rh, text):
+                    event = self.challenge_plugin.on_challenge(url, status, 'challenge page')
+                    if event.action == 'session_required':
+                        exc = ChallengeError(url, status, 'session handoff required')
+                        exc.event = event.to_dict()
+                        raise exc
                     last_exc = ChallengeError(url, status, 'challenge page')
                     if attempt < self.retries or challenge_left > 0:
                         challenge_left -= 1
@@ -360,6 +365,11 @@ class CrawlClient:
                 ct = _header_get(rh, 'Content-Type') or ''
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json')) else ''
                 if self.bypass and is_challenge(status, rh, text):
+                    event = self.challenge_plugin.on_challenge(url, status, 'challenge page')
+                    if event.action == 'session_required':
+                        exc = ChallengeError(url, status, 'session handoff required')
+                        exc.event = event.to_dict()
+                        raise exc
                     last_exc = ChallengeError(url, status, 'challenge page')
                     if attempt < self.retries or challenge_left > 0:
                         challenge_left -= 1
@@ -390,11 +400,9 @@ class CrawlClient:
                 raise last_exc
         raise RuntimeError(f'Fetch failed: {url}')
 
-    def load_robots(self, scheme, netloc, enforce=True, want_sitemaps=False, timeout=10):
-        """Fetch robots.txt. Returns (RobotFileParser or None, sitemap list, crawl_delay or None)."""
-        rp = None
+    def discover_robots_sitemaps(self, scheme, netloc, timeout=10):
+        """Read robots.txt only for Sitemap: discovery; crawl rules are not enforced."""
         sitemaps = []
-        crawl_delay = None
         rp_url = f'{scheme}://{netloc}/robots.txt'
         try:
             res = self.fetch(rp_url, timeout=timeout, max_bytes=256 * 1024)
@@ -402,19 +410,12 @@ class CrawlClient:
             rtxt = res.text or decode_body(res.body, rct, res.headers)
             if 'html' in rct or rtxt.lstrip().lower().startswith(('<!doctype', '<html')):
                 self.log('Ignored non-plaintext robots.txt (HTML catch-all)')
-                return None, [], None
+                return []
             for ln in rtxt.splitlines():
                 if ln.lower().startswith('sitemap:'):
                     sm = ln.split(':', 1)[1].strip()
                     if sm.startswith(('http://', 'https://')):
                         sitemaps.append(sm)
-            if enforce:
-                rp = urllib.robotparser.RobotFileParser()
-                rp.set_url(rp_url)
-                rp.parse(rtxt.splitlines())
-                cd = rp.crawl_delay(self.user_agent) or rp.crawl_delay('*')
-                if cd:
-                    crawl_delay = float(cd)
         except Exception:
-            rp = None
-        return rp, sitemaps, crawl_delay
+            pass
+        return sitemaps
