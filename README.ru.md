@@ -2,6 +2,8 @@
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
+**[Предварительная версия · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Галерея](SHOWCASE.md) · [Устранение неполадок Linux](packaging/linux/README.md)
+
 ZIMS создаёт архивы ZIM из видео, аудио, книг и сайтов для чтения без интернета в [Kiwix](https://kiwix.org/). **Версия исходного кода 2.3.3** · [История изменений](CHANGELOG.md#ru) · [Предыдущая версия](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
 
 ## Установка

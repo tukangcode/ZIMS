@@ -4,6 +4,8 @@ Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
+**[Prarilis · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Galeri](SHOWCASE.md) · [Pemecahan masalah Linux](packaging/linux/README.md)
+
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 
 > Status: **v2.3.3** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
@@ -21,6 +23,10 @@ Cek nomor versi di [Releases](https://github.com/tukangcode/ZIMS/releases). Jika
 5. **Periksa dan baca.** Jalankan pemeriksaan integritas di Hub. Buka ZIM dengan Kiwix atau tambahkan ke Terra. Bagikan lewat LAN hanya di jaringan tepercaya. Setelah pekerjaan selesai, klik **Stop all & exit**. Menutup tab saja tidak menghentikan server.
 
 [![Hub untuk menjalankan Lilith, Luna, dan Terra serta mengatur berbagi lewat LAN](assets/screenshots/hub.png)](assets/screenshots/hub.png)
+
+| [Luna](SHOWCASE.md) | [Lilith](SHOWCASE.md) |
+| --- | --- |
+| [![Luna](assets/screenshots/luna-bookshelf.webp)](SHOWCASE.md) | [![Lilith](assets/screenshots/lilith-library.webp)](SHOWCASE.md) |
 
 <details>
 <summary>Lihat tampilan Lilith dan Luna</summary>
@@ -137,7 +143,7 @@ terra bumi kita.
 
 ### A. Windows x64 portabel
 
-Unduh paket Windows dari [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Tutup semua instance ZIMS lama sebelum menjalankan versi baru. Ekstrak semua isinya ke folder yang bisa ditulis, lalu klik dua kali `ZIM_Maker_Kit.exe`. Biarkan folder `bin` dan `runtime` di samping EXE. Di Hub, pilih **Start**, lalu **Open UI**. Klik **Hentikan semua & keluar** sebelum mencabut USB.
+Unduh paket Windows dari [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1). Tutup semua instance ZIMS lama sebelum menjalankan versi baru. Ekstrak semua isinya ke folder yang bisa ditulis, lalu klik dua kali `ZIM_Maker_Kit.exe`. Biarkan folder `bin` dan `runtime` di samping EXE. Di Hub, pilih **Start**, lalu **Open UI**. Klik **Hentikan semua & keluar** sebelum mencabut USB.
 
 Log peluncur ada di `logs\hub_launch.log`.
 
@@ -166,7 +172,7 @@ build-exe.bat
 
 ### C. Linux (eksperimental)
 
-Unduh ZIP Linux dari [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Ekstrak ZIP Linux, lalu buka terminal di folder hasil ekstraksi. Instalasi awal memerlukan internet. Contoh untuk Debian 13 x86-64
+Unduh ZIP Linux dari [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1). Ekstrak ZIP Linux, lalu buka terminal di folder hasil ekstraksi. Instalasi awal memerlukan internet. Contoh untuk Debian 13 x86-64
 
 ```bash
 sudo apt install python3 python3-venv ffmpeg kiwix-tools

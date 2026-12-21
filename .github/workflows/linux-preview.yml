@@ -31,7 +31,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/appimagetool"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: bash packaging/linux/build.sh
-      - run: timeout 90 bash packaging/linux/check.sh ./dist/*.AppImage
+      - run: timeout 360 bash packaging/linux/check.sh ./dist/*.AppImage
       - uses: actions/upload-artifact@v6
         with:
           name: ZIMS-Linux-x86_64

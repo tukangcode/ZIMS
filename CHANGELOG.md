@@ -8,6 +8,12 @@
 
 ## English
 
+### 2.3.3 Beta 1 · Windows and Linux pre-release
+
+- Portable Windows ZIP, Linux source ZIP and x86-64 AppImage with SHA-256 checksums.
+- The AppImage bundles FFmpeg, Kiwix Tools, Python and PyMuPDF. It supports `--headless`, `--check` and a persistent data directory. Earlier preview data needs manual migration.
+- [Linux setup and troubleshooting](packaging/linux/README.md) · [Archive screenshots](SHOWCASE.md)
+
 ### 2.3.3
 - Lilith now retries unresolved handles using an exact uploader-handle match. You can also resolve a channel from a public video link.
 - Choose one page, an inclusive date cutoff, or up to 10,000 entries per tab. Review Videos and Shorts with separate counts and filters.

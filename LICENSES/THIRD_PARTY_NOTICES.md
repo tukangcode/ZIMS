@@ -34,5 +34,13 @@ See runtime/LICENSE.txt and the package metadata under runtime/packages.
 The Windows PDF fallback uses PyMuPDF 1.28.2 and MuPDF. See
 runtime/packages/pymupdf-1.28.2.dist-info/COPYING and
 https://github.com/pymupdf/PyMuPDF for source and licensing (AGPLv3 or commercial).
-Linux uses pypdf. Check the licenses and corresponding source requirements before redistribution.
+The Linux source ZIP uses pypdf. The AppImage also bundles PyMuPDF and MuPDF for PDF covers. Check the licenses and corresponding source requirements before redistribution.
 The AI-assisted family portrait (hub/family.png) depicts the ZIMS mascots in the About Me view. No separate distribution license for the artwork is assumed.
+
+## Linux x86-64 AppImage Beta 1
+
+- [Kiwix Tools 3.8.2](https://github.com/kiwix/kiwix-tools/tree/3.8.2) · [Linux musl binary archive](https://download.kiwix.org/release/kiwix-tools/kiwix-tools_linux-x86_64-musl-3.8.2.tar.gz). The build script verifies its SHA-256 digest.
+- [imageio-ffmpeg 0.6.0](https://pypi.org/project/imageio-ffmpeg/0.6.0/) supplies the Linux [FFmpeg](https://ffmpeg.org/download.html) executable. The wrapper and the executable have separate licensing. Inspect the executable with `squashfs-root/tools/ffmpeg -version` and `-buildconf`.
+- [PyMuPDF](https://github.com/pymupdf/PyMuPDF) and [MuPDF](https://mupdf.com/) are available under AGPLv3 or a commercial license.
+- [Python standalone builds](https://github.com/astral-sh/python-build-standalone) provide the runtime. [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime) launches the image.
+- Run the image with `--appimage-extract` in an empty folder. See `squashfs-root/python-packages.txt`, package metadata and license files under `squashfs-root/python/lib/python3.12/site-packages/`. The recipe is in [build.sh](../packaging/linux/build.sh).

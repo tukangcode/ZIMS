@@ -4,6 +4,8 @@ A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
+**[Pre-release · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Gallery](SHOWCASE.md) · [Linux troubleshooting](packaging/linux/README.md)
+
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
 > Status: **v2.3.3** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
@@ -21,6 +23,10 @@ Check the version on [Releases](https://github.com/tukangcode/ZIMS/releases). If
 5. **Verify and read.** Run **Archive Integrity Check** in the Hub. Open the ZIM in Kiwix or add it to Terra. Use LAN sharing only on a trusted network. When jobs finish, click **Stop all & exit**. Closing the browser leaves the services running.
 
 [![Control Hub with launch controls for Lilith, Luna, and Terra and options for LAN sharing](assets/screenshots/hub.png)](assets/screenshots/hub.png)
+
+| [Luna](SHOWCASE.md) | [Lilith](SHOWCASE.md) |
+| --- | --- |
+| [![Luna](assets/screenshots/luna-bookshelf.webp)](SHOWCASE.md) | [![Lilith](assets/screenshots/lilith-library.webp)](SHOWCASE.md) |
 
 <details>
 <summary>View Lilith and Luna screenshots</summary>
@@ -139,7 +145,7 @@ Terra? Our Earth.
 
 ### A. Portable Windows x64
 
-Download the Windows bundle from [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Close any older running ZIMS instances before launching the new version. Extract the entire folder somewhere writable, and double-click `ZIM_Maker_Kit.exe`. Keep `bin` and `runtime` next to the EXE. In the Hub, click **Start**, then **Open UI**. Click **Stop all & exit** before unplugging a USB drive.
+Download the Windows bundle from [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1). Close any older running ZIMS instances before launching the new version. Extract the entire folder somewhere writable, and double-click `ZIM_Maker_Kit.exe`. Keep `bin` and `runtime` next to the EXE. In the Hub, click **Start**, then **Open UI**. Click **Stop all & exit** before unplugging a USB drive.
 
 The launcher log is at `logs\hub_launch.log`.
 
@@ -168,7 +174,7 @@ build-exe.bat
 
 ### C. Linux (experimental)
 
-Download the Linux ZIP from [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/latest). Extract the Linux ZIP, and open a terminal in the extracted folder. First-time setup needs internet access. On Debian 13 x86-64, run
+Download the Linux ZIP from [GitHub Releases](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1). Extract the Linux ZIP, and open a terminal in the extracted folder. First-time setup needs internet access. On Debian 13 x86-64, run
 
 ```bash
 sudo apt install python3 python3-venv ffmpeg kiwix-tools
