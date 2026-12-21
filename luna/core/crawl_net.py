@@ -11,7 +11,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.robotparser
 import zlib
 from http.cookiejar import CookieJar
 
@@ -166,9 +165,12 @@ def is_challenge(status, headers, text):
     return False
 
 
-def _decompress(raw, headers):
+def _decompress(raw, headers, max_bytes=None):
     ce = (_header_get(headers, 'Content-Encoding') or '').lower()
     if 'gzip' in ce or (not ce and raw[:2] == b'\x1f\x8b'):
+        if max_bytes:
+            try:return zlib.decompressobj(31).decompress(raw,max_bytes)
+            except zlib.error:return raw[:max_bytes]
         try:
             return gzip.decompress(raw)
         except Exception:
@@ -178,6 +180,11 @@ def _decompress(raw, headers):
             except Exception:
                 return raw
     if 'deflate' in ce:
+        if max_bytes:
+            for bits in (zlib.MAX_WBITS,-zlib.MAX_WBITS):
+                try:return zlib.decompressobj(bits).decompress(raw,max_bytes)
+                except zlib.error:pass
+            return raw[:max_bytes]
         try:
             return zlib.decompress(raw)
         except Exception:
@@ -209,7 +216,7 @@ def _sleep(seconds, stop_event=None):
 
 
 class CrawlClient:
-    """Retrying, stealth-capable HTTP client with optional proxy chain rotation."""
+    """HTTP client with bounded retries, a cookie jar and optional proxy chain."""
 
     def __init__(self, crawl_cfg=None, stop_event=None, log=print, challenge_handler=None):
         from core.config import load_config, DEFAULT_CONFIG
@@ -222,7 +229,6 @@ class CrawlClient:
         self.user_agent = (cfg.get('user_agent') or DEFAULT_CONFIG['crawl']['user_agent']).strip()
         self.delay = clamp_float(cfg.get('delay_sec'), 0.8, 0.0, 30.0)
         self.timeout = int(clamp_float(cfg.get('timeout_sec'), 20, 5, 120))
-        self.respect_robots = as_bool(cfg.get('respect_robots'), True)
         self.challenge_handler = challenge_handler
         self.challenge_plugin = get_challenge_plugin(cfg.get('challenge_plugin'))
         self.retries = int(clamp_float(cfg.get('retry_max'), 3, 0, 8))
@@ -311,7 +317,7 @@ class CrawlClient:
                     rh = resp.headers
                     raw = resp.read(max_bytes) if max_bytes else resp.read()
                     final_url = resp.geturl() or url
-                body = _decompress(raw, rh)
+                body = _decompress(raw, rh,max_bytes)
                 ct = _header_get(rh, 'Content-Type') or 'application/octet-stream'
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json', 'javascript', 'css')) else ''
                 if is_challenge(status, rh, text):
@@ -328,7 +334,7 @@ class CrawlClient:
                     raw = b''
                 finally:
                     e.close()
-                body = _decompress(raw, rh)
+                body = _decompress(raw, rh,64*1024)
                 ct = _header_get(rh, 'Content-Type') or ''
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json')) else ''
                 if is_challenge(status, rh, text):
@@ -352,33 +358,23 @@ class CrawlClient:
                     continue
                 raise
 
-    def load_robots(self, scheme, netloc, enforce=True, want_sitemaps=False, timeout=10):
-        """Fetch robots.txt. Returns (RobotFileParser or None, sitemap list, crawl_delay or None)."""
-        rp = None
-        sitemaps = []
-        crawl_delay = None
-        rp_url = f'{scheme}://{netloc}/robots.txt'
+    def discover_robots_sitemaps(self, scheme, netloc, timeout=10):
+        """Read Sitemap directives only. No crawl-rule filtering."""
+        url = f'{scheme}://{netloc}/robots.txt'
         try:
-            res = self.fetch(rp_url, timeout=timeout, max_bytes=256 * 1024)
-            rct = (res.content_type or '').lower()
-            rtxt = res.text or decode_body(res.body, rct, res.headers)
-            if 'html' in rct or rtxt.lstrip().lower().startswith(('<!doctype', '<html')):
-                self.log('Ignored non-plaintext robots.txt (HTML catch-all)')
-                return None, [], None
-            for ln in rtxt.splitlines():
-                if ln.lower().startswith('sitemap:'):
-                    sm = ln.split(':', 1)[1].strip()
-                    if sm.startswith(('http://', 'https://')):
-                        sitemaps.append(sm)
-            if enforce:
-                rp = urllib.robotparser.RobotFileParser()
-                rp.set_url(rp_url)
-                rp.parse(rtxt.splitlines())
-                cd = rp.crawl_delay(self.user_agent) or rp.crawl_delay('*')
-                if cd:
-                    crawl_delay = float(cd)
-        except (ChallengeError, JobCancelled):
+            res = self.fetch(url, timeout=timeout, max_bytes=256*1024)
+            text = res.text or decode_body(res.body,res.content_type,res.headers)
+            if 'html' in (res.content_type or '').lower():
+                return []
+            result = []
+            for line in text.splitlines():
+                if line.lower().startswith('sitemap:'):
+                    target = line.split(':',1)[1].strip()
+                    if target.startswith(('http://','https://')) and target not in result:
+                        result.append(target)
+                        if len(result)>=20: break
+            return result
+        except (JobCancelled,ChallengeError):
             raise
         except Exception:
-            rp = None
-        return rp, sitemaps, crawl_delay
+            return []

@@ -91,6 +91,11 @@ class Extras(unittest.TestCase):
                 out=p.build_zim(str(ws/(str(enabled)+'.zim')),str(ws),'Example','example')
                 archive=Archive(out['path'])
                 self.assertEqual(archive.has_entry_by_path('subs/'+vid+'.en.vtt'),enabled)
+                self.assertEqual(archive.has_entry_by_path('comments/'+vid+'.json'),enabled)
+                if enabled:
+                    rows=json.loads(bytes(archive.get_entry_by_path('comments/'+vid+'.json').get_item().content))
+                    self.assertEqual(len(rows),100)
+                    self.assertEqual(rows[0]['text'],'<script>')
                 self.assertFalse(archive.has_entry_by_path('v/stale.html'))
                 del archive
 

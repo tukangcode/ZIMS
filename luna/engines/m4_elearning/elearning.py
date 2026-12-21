@@ -271,17 +271,6 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
-    respect_robots = client.respect_robots
-    rp = None
-    if respect_robots:
-        rp, _, cd = client.load_robots(pu.scheme, pu.netloc, enforce=True, timeout=10)
-        if rp is not None:
-            if cd:
-                delay = max(delay, float(cd))
-            log(f'Loaded robots.txt (polite delay={delay:.1f}s)')
-    else:
-        log('robots.txt ignored (respect_robots disabled)')
-
     slug = slugify(slug or title or host)
     ws = os.path.join(WORKSPACES, slug)
     if os.path.isdir(ws):
@@ -310,11 +299,6 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
         url = q.popleft()
         if url in visited:
             continue
-        if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
-            if not lessons:
-                raise RuntimeError(f'robots.txt blocks the start URL: {url}')
-            else:
-                continue
         visited.add(url)
 
         try:

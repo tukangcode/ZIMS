@@ -1168,6 +1168,79 @@ def clean_workspace_videos(ws):
     return freed
 
 
+def clean_archived_cache(ws, archived_ids, stop_event=None):
+    """Remove only generated artifacts for successfully archived online media."""
+    import stat
+    real_root = os.path.realpath(WORKSPACES)
+    real_ws = os.path.realpath(ws)
+    if os.path.dirname(real_ws) != real_root or os.path.islink(ws):
+        raise ValueError('Invalid cleanup workspace')
+    plan = load_workspace_plan(ws)
+    records = (plan or {}).get('videos') or []
+    original_paths = {os.path.normcase(os.path.realpath(v['local_path']))
+                      for v in records if v.get('local_path')}
+    local_ids = {v['id'] for v in records if v.get('local_path')}
+    ids = {v for v in archived_ids if isinstance(v,str) and
+           (_YT_ID_RE.fullmatch(v) or re.fullmatch(r'g_[a-f0-9]{10}',v)) and v not in local_ids}
+    result = dict(freed=0, removed=0, errors=[], cancelled=False)
+    completed = set(ids)
+    def remove(path):
+        if stop_event is not None and stop_event.is_set():
+            result['cancelled'] = True
+            return False
+        try:
+            st = os.lstat(path)
+            resolved = os.path.normcase(os.path.realpath(path))
+            if not stat.S_ISREG(st.st_mode) or resolved in original_paths:
+                return False
+            os.remove(path)
+            result['freed'] += st.st_size
+            result['removed'] += 1
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError as exc:
+            result['errors'].append(os.path.basename(path)+': '+type(exc).__name__)
+            return False
+    if not ids:
+        return result
+    for subdir in ('videos','src','meta','subs','thumbs','v','comments'):
+        directory = os.path.join(real_ws,subdir)
+        if not os.path.isdir(directory):
+            continue
+        if os.path.realpath(directory) != directory:
+            result['errors'].append(subdir+': unsafe folder skipped')
+            completed.clear()
+            continue
+        for filename in os.listdir(directory):
+            vid = filename.split('.',1)[0]
+            if vid in ids and not remove(os.path.join(directory,filename)):
+                completed.discard(vid)
+    # Generated archive manifests contain duplicated metadata. Rebuild them on next package.
+    if completed and not result['cancelled']:
+        for filename in ('manifest.json','data.js'):
+            remove(os.path.join(real_ws,filename))
+        if plan:
+            remaining = [v for v in records if v.get('id') not in completed]
+            plan_file = os.path.join(real_ws,'categories.json')
+            if remaining:
+                # Atomic rewrite of generated plan, preserving only still-cached/unarchived selections.
+                import tempfile
+                with tempfile.NamedTemporaryFile(mode='w',encoding='utf8',dir=real_ws,delete=False) as fh:
+                    staged = fh.name
+                    plan['videos'] = remaining
+                    json.dump(plan,fh,ensure_ascii=False,indent=2)
+                try:
+                    if os.path.islink(plan_file) or os.path.normcase(os.path.realpath(plan_file)) in original_paths:
+                        raise OSError('Unsafe plan')
+                    os.replace(staged,plan_file)
+                finally:
+                    if os.path.isfile(staged): os.remove(staged)
+            else:
+                remove(plan_file)
+    return result
+
+
 def _channel_sources(url, mode):
     if mode not in ('auto','videos','shorts','both'):
         raise ValueError('Invalid channel tab')
@@ -1282,6 +1355,80 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
     if not videos:
         raise ValueError('; '.join(warnings) or ('No video entries on this page. Check the URL, tab and page number.' if yt else 'No eligible media entries found. The site may be unsupported, the media unavailable/live/DRM-protected, or the page empty.'))
     return dict(channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings,source_plugin='youtube' if yt else multisite.ID)
+
+
+# Estimates use metadata only, a sentinel item beyond the chosen cap, and no media downloads.
+_ESTIMATE_RATES = {'audio':(0.08,0.192),'360p':(0.35,1.2),'480p':(0.6,2.0),
+                   '720p':(1.0,4.0),'1080p':(1.8,8.0),'1440p':(3,12),'2160p':(6,25)}
+
+def estimate_youtube_library(url, mode='auto', cap=100, quality='720p', stop_event=None, progress=None):
+    cap=int(cap)
+    if cap not in (100,250,500,1000) or len(url)>2048:
+        raise ValueError('Select a scan limit of 100, 250, 500 or 1000 per tab')
+    yt,sources=_channel_sources(url.strip(),mode)
+    if not yt or not multisite.http_url(sources[0][1]):
+        raise ValueError('Library estimate supports YouTube channel, playlist or video URLs')
+    tabs=[]; seen={}; warnings=[]
+    # Shared wall clock cap across all tabs.
+    deadline=_Deadline(stop_event,90)
+    for tab,target in sources:
+        if deadline.is_set():
+            if stop_event and stop_event.is_set(): raise BuildCancelled('Cancelled')
+            warnings.append(tab+': estimate deadline reached')
+            tabs.append(dict(tab=tab,count=0,complete=False,reported_total=None,known_durations=0,seconds=0))
+            continue
+        ids={}; received=0; counts=[]; finished=False
+        def consume(line):
+            nonlocal received
+            if not line.startswith('{'):return
+            try:e=json.loads(line)
+            except ValueError:return
+            if not isinstance(e,dict):return
+            received+=1
+            if received>cap:return
+            vid=str(e.get('id') or '')
+            if not _YT_ID_RE.fullmatch(vid) or 'tab' in str(e.get('ie_key','')).lower() or e.get('_type') in ('playlist','multi_video'):return
+            if e.get('availability') in ('private','premium_only','subscriber_only','needs_auth'):return
+            if e.get('is_live') or e.get('live_status') in ('is_live','is_upcoming'):return
+            duration=_parse_duration(e.get('duration'))
+            ids.setdefault(vid,duration if duration and duration>0 else None)
+            seen.setdefault(vid,ids[vid])
+            n=e.get('playlist_count')
+            if isinstance(n,int) and n>=0: counts.append(n)
+            if progress:progress(tab,len(seen),cap*len(sources),[])
+        cmd=[YTDLP,'--ignore-config','--flat-playlist','--lazy-playlist','--skip-download',
+             '--no-warnings','--socket-timeout','10','--retries','0','--extractor-retries','0',
+             '--playlist-items',f'1:{cap+1}','--ignore-no-formats-error',
+             '--print','%(.{id,duration,playlist_count,ie_key,_type,availability,is_live,live_status})j',*_ytdlp_cookie_args()]
+        if tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):cmd+=['--no-playlist']
+        try:
+            rc,_=_run_cancellable(cmd+['--',target],stop_event=deadline,line_cb=consume)
+            finished=(rc==0 and received<=cap)
+            if rc:warnings.append(tab+': provider did not finish the scan')
+        except BuildCancelled:
+            if stop_event and stop_event.is_set():raise
+            warnings.append(tab+': estimate deadline reached')
+        # playlist_count is optional and may represent all entries including unavailable media.
+        reported=max(counts) if counts and max(counts)>=len(ids) else None
+        durations=[v for v in ids.values() if v]
+        tabs.append(dict(tab=tab,count=len(ids),complete=finished,reported_total=reported,
+                         known_durations=len(durations),seconds=sum(durations)))
+    observed=len(seen); known=[v for v in seen.values() if v]; seconds=sum(known)
+    complete=all(t['complete'] for t in tabs)
+    declared=(sum(t['count'] if t['complete'] else t['reported_total'] for t in tabs)
+              if all(t['complete'] or t['reported_total'] is not None for t in tabs) else None)
+    total=observed if complete else declared
+    # Do not extrapolate from sparse missing duration metadata.
+    projected_seconds=(seconds/len(known)*total if total is not None and known
+                       and len(known)>=max(1,observed/2) else None)
+    rates=_ESTIMATE_RATES.get(quality,_ESTIMATE_RATES['720p'])
+    scope='whole estimated library' if projected_seconds is not None else 'known sampled durations only'
+    period=projected_seconds if projected_seconds is not None else seconds
+    size=[round(period*rate*1e6/8) for rate in rates] if period else None
+    return dict(tabs=tabs,observed=observed,complete=complete,provider_total=declared if not complete else None,
+                known_durations=len(known),known_seconds=seconds,projected_seconds=projected_seconds,
+                size_bytes=size,size_scope=scope,quality=quality,cap=cap,warnings=warnings,
+                suggested_page_size=10 if observed<=10 else 25 if observed<=25 else 50,size_note='Approximate encoded media only; source formats, overhead and temporary files vary.')
 
 
 LOCAL_MEDIA_EXTS = {'.mp4', '.webm', '.mkv', '.mov', '.avi', '.m4v', '.mp3', '.m4a', '.opus', '.ogg', '.wav'}
@@ -1931,7 +2078,9 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
         if opts.get('comments_enabled') and not spec.get('local_path'):
             try:
                 with open(os.path.join(ws,'meta',vid+'.comments.json'),encoding='utf8') as fh:
-                    comments=json.load(fh)[:100]
+                    rows=json.load(fh)
+                    if isinstance(rows,list):
+                        comments=[r for r in rows[:100] if isinstance(r,dict)]
             except (OSError,ValueError):
                 pass
         # Fix: preserve exact VTT filename (including -orig!) in subTracks so captions never 404
@@ -1972,7 +2121,15 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
         transcript = ''
         if sub_tracks:
             transcript = _vtt_to_plain_text(os.path.join(ws, *sub_tracks[0]['file'].split('/')))
+        comments = [dict(author=str(c.get('author') or '')[:120],text=str(c.get('text') or '')[:2000])
+                    for c in comments if isinstance(c,dict) and c.get('text')][:100]
         vrec['commentCount']=len(comments)
+        if comments:
+            folder=os.path.join(ws,'comments')
+            os.makedirs(folder,exist_ok=True)
+            vrec['commentFile']='comments/'+vid+'.json'
+            with open(os.path.join(folder,vid+'.json'),'w',encoding='utf8') as fh:
+                json.dump(comments,fh,ensure_ascii=False)
         _write_searchable_video_stub(ws, vrec, transcript_text=transcript, comments=comments)
         videos.append(vrec)
         if progress_cb:
@@ -2052,7 +2209,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
             with open(man_path, encoding='utf-8') as mf:
                 man = json.load(mf)
             for v in (man.get('videos') or []):
-                allowed.update([v.get('src'),v.get('thumb'),'v/'+v['id']+'.html'])
+                allowed.update([v.get('src'),v.get('thumb'),v.get('commentFile'),'v/'+v['id']+'.html'])
                 allowed.update(track['file'] for track in v.get('subTracks',[]))
                 if v.get('id') and v.get('title'):
                     title_map['v/' + v['id'] + '.html'] = v['title']
@@ -2064,7 +2221,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         p = os.path.join(ws, n)
         if os.path.exists(p):
             files.append((n, p))
-    for d in ('v', 'videos', 'thumbs', 'subs'):
+    for d in ('v', 'videos', 'thumbs', 'subs', 'comments'):
         dp = os.path.join(ws, d)
         if os.path.isdir(dp):
             for f in sorted(os.listdir(dp)):

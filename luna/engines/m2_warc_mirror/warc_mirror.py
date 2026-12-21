@@ -820,7 +820,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     """
     Method 2B:
       1. Politely crawl ONLY URLs matching the strict path prefix (e.g. example.com/recipe and /recipe/*),
-         plus images/CSS referenced by those pages (respecting robots.txt; stops on CAPTCHA/403/429).
+         plus images/CSS referenced by those pages (stops on CAPTCHA/403/429).
       2. Record all HTML + assets into a standard ISO 28500 `.warc.gz` cache file.
       3. Convert that `.warc.gz` into a Kiwix-ready `.zim` (Mirrored layout OR Clean Content + AI Wiki Reader).
       4. Delete temporary `.warc.gz` & workspace cache when delete_warc_cache=True (default).
@@ -837,18 +837,6 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
-    respect_robots = client.respect_robots
-
-    rp = None
-    if respect_robots:
-        rp, _, cd = client.load_robots(parsed_start.scheme, parsed_start.netloc, enforce=True, timeout=10)
-        if rp is not None:
-            if cd:
-                delay = max(delay, float(cd))
-            log(f'Loaded robots.txt (polite delay={delay:.1f}s)')
-    else:
-        log('robots.txt ignored (respect_robots disabled)')
-
     slug = slugify(slug or title or host)
     warc_cache_dir = os.path.join(WORKSPACES, '_warc_cache')
     os.makedirs(warc_cache_dir, exist_ok=True)
@@ -870,7 +858,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     skipped_out_of_prefix = 0
     first_page = True
 
-    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | robots={respect_robots} | challenge={client.challenge_plugin.name} | proxies={len(client.proxies)}')
+    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | challenge={client.challenge_plugin.name} | proxies={len(client.proxies)}')
 
     stage = 'crawl'
     try:
@@ -880,12 +868,6 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
             url, depth = q.popleft()
             if url in visited:
                 continue
-            if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
-                if page_count == 0:
-                    raise RuntimeError(f'robots.txt blocks the start URL: {url}')
-                else:
-                    log(f'↷ Skipped by robots.txt: {url}')
-                    continue
             visited.add(url)
 
             try:
@@ -968,8 +950,6 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                         raise JobCancelled('Cancelled')
                     au = canonical_url(au)
                     if au in assets_fetched or not au.startswith(('http://', 'https://')):
-                        return None, ''
-                    if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', au):
                         return None, ''
                     assets_fetched.add(au)
                     try:
@@ -1240,21 +1220,9 @@ def build_full_site_mirror(start_url, slug, title,
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
-    respect_robots = client.respect_robots
-
-    rp = None
-    robots_sitemaps = []
-    if respect_robots or use_sitemap:
-        rp, robots_sitemaps, cd = client.load_robots(
-            parsed_start.scheme, parsed_start.netloc,
-            enforce=respect_robots, want_sitemaps=use_sitemap, timeout=10,
-        )
-        if rp is not None:
-            if cd:
-                delay = max(delay, float(cd))
-            log(f'Loaded robots.txt (polite delay={delay:.1f}s)')
-        if not respect_robots:
-            log('robots.txt rules ignored (respect_robots disabled)')
+    robots_sitemaps = client.discover_robots_sitemaps(parsed_start.scheme,parsed_start.netloc) if use_sitemap else []
+    if robots_sitemaps:
+        log(f'Discovered {len(robots_sitemaps)} sitemap hint(s) from robots.txt')
 
     excl = _parse_exclude_patterns(exclude_patterns) if str(exclude_patterns or '').strip() else list(DEFAULT_EXCLUDES)
     max_pages = max(1, min(10000, int(max_pages or 500)))
@@ -1273,11 +1241,6 @@ def build_full_site_mirror(start_url, slug, title,
     queued = {canonical_url(norm_start)}
     visited = set()
     assets_fetched = set()
-
-    if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', canonical_url(norm_start)):
-        if delete_warc_cache and os.path.isfile(warc_gz_path):
-            os.remove(warc_gz_path)
-        raise RuntimeError(f'robots.txt blocks the start URL: {norm_start}')
 
     if use_sitemap and max_depth > 0:
         sm_urls = _discover_sitemap_urls(
@@ -1312,8 +1275,6 @@ def build_full_site_mirror(start_url, slug, title,
         au = canonical_url(au)
         if au in assets_fetched or not au.startswith(('http://', 'https://')):
             return None, ''
-        if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', au):
-            return None, ''
         if max_bytes > 0 and bytes_fetched >= max_bytes:
             return None, ''
         assets_fetched.add(au)
@@ -1346,12 +1307,6 @@ def build_full_site_mirror(start_url, slug, title,
             if _is_excluded_url(url, excl):
                 skipped_excl += 1
                 continue
-            if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
-                if page_count == 0:
-                    raise RuntimeError(f'robots.txt blocks the start URL: {url}')
-                else:
-                    log(f'↷ Skipped by robots.txt: {url}')
-                    continue
             visited.add(url)
 
             try:

@@ -38,7 +38,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
         os.add_dll_directory(_meipass)
 
 APP_NAME = 'Lilith'
-APP_VERSION = '2.3.0'
+APP_VERSION = '2.3.1'
 DEFAULT_HOST = os.environ.get('LILITH_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LILITH_PORT', '8788'))
 OUT_DIR = P.OUT_DIR
@@ -248,6 +248,7 @@ def _fresh_job():
         'log': [],
         'result': None,
         'error': None,
+        'cleanup': None,
     }
 
 
@@ -263,7 +264,7 @@ LIST_LOCK = threading.Lock()
 LIST_JOB = {}
 
 
-def _list_page(body):
+def _list_page(body, estimate=False):
     token = str(body.get('request_id') or '')[:80]
     stop = threading.Event()
     with LIST_LOCK:
@@ -274,6 +275,8 @@ def _list_page(body):
         with LIST_LOCK:
             LIST_JOB.update(tab=tab, count=count, total=total, preview=preview)
     try:
+        if estimate:
+            return P.estimate_youtube_library(body.get("url",""),mode=body.get("mode","auto"),cap=body.get("cap",100),quality=body.get("quality","720p"),stop_event=stop,progress=progress)
         return P.list_videos(body.get('url',''), mode=body.get('mode','auto'),
                              page=body.get('page',1),limit=body.get('limit',50),
                              progress=progress,stop_event=stop,
@@ -647,27 +650,49 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
     LAST_ZIM['filename'] = zim_filename
     LAST_ZIM['path'] = zim_path
 
-    if clean_ws:
-        freed = P.clean_workspace_videos(ws)
-        _log(f'Cleaned workspace MP4 cache (freed {freed / 1048576:.1f} MiB).')
-
+    result = {
+        'filename': zim_filename, 'path': zim_path, 'size': res['size'],
+        'videos': man['count'], 'items': res['items'],
+        'categories': len(man['chipOrder']), 'template': template_id,
+    }
+    mode = (options or {}).get('cleanup_mode') or ('now' if clean_ws or (options or {}).get('clean_workspace') else 'keep')
+    if mode not in ('keep','countdown','now'):
+        mode = 'keep'
+    online_ids = [v['id'] for v in man['videos']
+                  if P._YT_ID_RE.fullmatch(v['id']) or v['id'].startswith('g_')]
+    if mode != 'keep' and online_ids:
+        _log('ZIM verified. Cleanup removes packaged online media cache and metadata; rebuilding requires downloading again.', level='warn')
+        deadline = time.monotonic() + (30 if mode == 'countdown' else 0)
+        with JOB_LOCK:
+            JOB.update(phase='cleanup', result=result, overall_pct=100.0,
+                       current={'id':'','title':'ZIM ready','stage':'cleanup','pct':100.0,'detail':''},
+                       cleanup={'mode':mode,'state':'waiting','seconds':max(0,round(deadline-time.monotonic()))})
+        while not STOP_EVENT.is_set() and time.monotonic() < deadline:
+            with JOB_LOCK:
+                JOB['cleanup']['seconds'] = max(0, int(deadline-time.monotonic()+0.999))
+            STOP_EVENT.wait(0.2)
+        if STOP_EVENT.is_set():
+            with JOB_LOCK:
+                JOB['cleanup'].update(state='kept',seconds=0)
+            _log('Cleanup cancelled. ZIM and cache kept.')
+        else:
+            with JOB_LOCK:
+                JOB['cleanup'].update(state='deleting',seconds=0)
+            try:
+                cleaned = P.clean_archived_cache(ws,online_ids,stop_event=STOP_EVENT)
+                with JOB_LOCK:
+                    JOB['cleanup'].update(cleaned,state='partial' if cleaned['errors'] or cleaned['cancelled'] else 'cleaned')
+                _log(f'Cleanup removed {cleaned["removed"]} files ({cleaned["freed"]/1048576:.1f} MiB).')
+            except Exception as e:
+                _log(f'Cache cleanup incomplete: {e}',level='warn')
+                with JOB_LOCK:
+                    JOB['cleanup'].update(state='partial')
     _log(f'DONE -> {zim_path} ({res["size"] / 1048576:.1f} MiB, {res["items"]} items)', level='ok')
-
     with JOB_LOCK:
-        JOB.update(
-            state='done', phase='done', overall_pct=100.0, eta_sec=0,
-            elapsed=round(time.time() - (JOB['started_at'] or time.time()), 1),
-            current={'id': '', 'title': 'Complete', 'stage': 'done', 'pct': 100.0, 'detail': f'{res["size"] / 1048576:.1f} MiB'},
-            result={
-                'filename': zim_filename,
-                'path': zim_path,
-                'size': res['size'],
-                'videos': man['count'],
-                'items': res['items'],
-                'categories': len(man['chipOrder']),
-                'template': template_id,
-            },
-        )
+        JOB.update(state='done',phase='done',overall_pct=100.0,eta_sec=0,
+                   elapsed=round(time.time()-(JOB['started_at'] or time.time()),1),
+                   current={'id':'','title':'Complete','stage':'done','pct':100.0,'detail':f'{res["size"]/1048576:.1f} MiB'},
+                   result=result)
 
 
 def _resolve_preview_target(path_after_preview):
@@ -1093,9 +1118,9 @@ class H(BaseHTTPRequestHandler):
                 state = {k: LIST_JOB[k] for k in ('tab','count','total','preview')} if match else {}
             self._json(state)
 
-        elif path == '/api/list':
+        elif path in ('/api/list','/api/estimate-library'):
             try:
-                self._json(_list_page(body))
+                self._json(_list_page(body,estimate=True) if path=='/api/estimate-library' else _list_page(body))
             except P.BuildCancelled:
                 self._json({'cancelled': True})
             except ValueError as exc:

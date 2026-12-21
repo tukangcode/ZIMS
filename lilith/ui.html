@@ -444,6 +444,8 @@
         </div>
         <p id="sourceHelp" data-live style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
         <div class="row" style="flex-wrap:wrap">
+          <select id="estimateCap" aria-label="Library scan limit"><option value="100">100 / tab</option><option value="250">250 / tab</option><option value="500">500 / tab</option><option value="1000">1000 / tab</option></select>
+          <button class="btn-sec" id="btnEstimateLibrary" type="button">Estimate YouTube library</button>
           <button class="btn-pri" id="btnFetchUrl">Fetch Videos</button>
           <button class="btn-ghost btn-sm" id="cancelList" hidden>Cancel</button>
           <button class="btn-ghost btn-sm" id="btnClearUrl">Clear</button>
@@ -821,7 +823,8 @@
         </fieldset>
         <div class="row" style="gap:14px;margin-top:4px">
           <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0" title="Delete cached MP4s from workspace/ right after ZIM finishes (great for 30 GB SSDs)">
-            <input type="checkbox" id="encCleanWs"> Clean workspace MP4s after ZIM (SSD saver)
+            After successful ZIM creation <select id="encCleanupMode"><option value="keep">Keep cache (default)</option><option value="countdown">Clean after 30 seconds</option><option value="now">Clean immediately</option></select>
+          <span class="sub">Warning: deletes packaged online video cache, subtitles and metadata. Keep cache to repackage offline. Original local files and failed downloads are kept.</span>
           </label>
         </div>
       </div>
@@ -1561,7 +1564,7 @@ async function initInfo() {
     const page=Number($('#sourcePage').value), limit=Number($('#pageLimit').value);
     const job={request_id:crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),cancel:false};
     activeList=job;
-    const controls=['btnFetchUrl','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
+    const controls=['btnFetchUrl','btnEstimateLibrary','estimateCap','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
     controls.forEach(id=>$('#'+id).disabled=true);
     $('#cancelList').hidden=false;
     $('#listState').className='pill run';
@@ -1620,6 +1623,33 @@ async function initInfo() {
       controls.forEach(id=>$('#'+id).disabled=false);
       $('#cancelList').hidden=true;
     }
+  };
+  $('#btnEstimateLibrary').onclick=async()=>{
+    const url=$('#srcUrl').value.trim();
+    if(!url||activeList)return;
+    const job={request_id:crypto.randomUUID?crypto.randomUUID():Date.now().toString(),cancel:false};
+    activeList=job;
+    const controls=['btnFetchUrl','btnEstimateLibrary','estimateCap','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
+    controls.forEach(id=>$('#'+id).disabled=true);$('#cancelList').hidden=false;
+    $('#listState').textContent=ZimsUI.t('Estimating…');$('#listState').className='pill run';
+    const summary=$('#sourceResult');summary.textContent='';
+    let polling=false;
+    const timer=setInterval(async()=>{if(polling)return;polling=true;
+      try{const d=await listingPost('list-progress',job);if(activeList===job&&d.total)$('#listState').textContent=d.tab+' · '+d.count+'/'+d.total;}
+      catch{}finally{polling=false;}},650);
+    try{
+      const d=await listingPost('estimate-library',{url,mode:$('#channelTab').value,cap:Number($('#estimateCap').value),quality:STATE.quality,request_id:job.request_id});
+      if(d.cancelled||job.cancel){$('#listState').textContent=ZimsUI.t('Cancelled');return;}
+      $('#listState').className='pill ok';$('#listState').textContent=ZimsUI.t('Estimate ready');
+      const lines=[(d.complete?'': '≥ ')+d.observed+' '+ZimsUI.t('media entries observed')];
+      for(const t of d.tabs||[])lines.push(t.tab+': '+(t.complete?'':'≥ ')+t.count+(t.reported_total&&!t.complete?' ('+ZimsUI.t('reported total')+' '+t.reported_total+')':''));
+      lines.push(ZimsUI.t('Known duration')+': '+fmtTime(d.known_seconds)+' ('+d.known_durations+'/'+d.observed+')');
+      if(d.size_bytes)lines.push(ZimsUI.t('Estimated media size')+' ('+d.quality+', '+ZimsUI.t(d.size_scope)+'): '+d.size_bytes.map(fmtBytes).join(' – '));
+      lines.push(ZimsUI.t('Suggested items per page')+': '+d.suggested_page_size,ZimsUI.t(d.size_note));
+      for(const w of d.warnings||[])lines.push(w);
+      for(const line of lines){const p=document.createElement('p');p.textContent=line;summary.append(p);}
+    }catch(e){$('#listState').textContent=ZimsUI.t('Error');summary.textContent=e.message;}
+    finally{activeList=null;clearInterval(timer);controls.forEach(id=>$('#'+id).disabled=false);$('#cancelList').hidden=true;}
   };
   $('#showFetched').onclick=()=>switchTab('curate');
 
@@ -2532,7 +2562,7 @@ async function initInfo() {
         subs_langs: $('#encSubsLangs').value.trim(),
         metadata_enabled: $('#encMetadata').checked,
         comments_enabled: $('#encComments').checked,
-        clean_workspace: $('#encCleanWs').checked,
+        cleanup_mode: $('#encCleanupMode').value,
       },
       ai: {
         enabled: $('#buildAiAuto').checked,
@@ -2622,7 +2652,9 @@ async function initInfo() {
     const running = j.state === 'running';
     $('#btnBuild').disabled = running;
     $('#btnRepackage').disabled = running;
-    $('#btnCancel').disabled = !running;
+    const cleanup=j.cleanup;
+    $('#btnCancel').disabled = !running || (cleanup?.state === 'deleting');
+    $('#btnCancel').textContent = cleanup?.state === 'waiting' ? ZimsUI.t('Keep cache') : ZimsUI.t('Cancel Build');
 
     STATE.failedIds = new Set(j.failed_ids || []);
     $('#btnRetryFailed').disabled = running || STATE.failedIds.size === 0;
@@ -2678,7 +2710,7 @@ async function initInfo() {
 
     // Result banner
     const rb = $('#resultBox');
-    if (j.state === 'done' && j.result) {
+    if ((j.state === 'done' || j.phase === 'cleanup') && j.result) {
       rb.className = 'result-box';
       rb.innerHTML = `
         <div class="row-between">
@@ -2699,6 +2731,14 @@ async function initInfo() {
             <button class="btn-ghost btn-sm" type="button" onclick="openServerFolder()">Open Folder</button>
           </div>
         </div>`;
+      if(cleanup){
+        const p=document.createElement('p');p.className='sub';
+        if(cleanup.state==='waiting')p.textContent=ZimsUI.t('Cache cleanup begins in')+' '+cleanup.seconds+' s. '+ZimsUI.t('Use Keep cache to cancel.');
+        else if(cleanup.state==='deleting')p.textContent=ZimsUI.t('Cleaning cache…');
+        else if(cleanup.state==='kept')p.textContent=ZimsUI.t('Cache kept.');
+        else p.textContent=ZimsUI.t('Cache cleanup finished:')+' '+fmtBytes(cleanup.freed||0)+(cleanup.state==='partial'?' · '+ZimsUI.t('Some files were retained.'):'');
+        rb.append(p);
+      }
     } else if (j.state === 'error' || j.state === 'cancelled') {
       rb.className = 'result-box err';
       rb.innerHTML = `<b style="color:var(--err)">✗ ${esc(j.error || j.state)}</b>`;

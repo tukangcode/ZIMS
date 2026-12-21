@@ -18,13 +18,13 @@ class CrawlScope(unittest.TestCase):
             def do_GET(self):
                 hits.append(self.path)
                 mime, body = {
-                    '/robots.txt': ('text/plain', 'User-agent: *\nDisallow: /blocked\n'),
+                    '/robots.txt': ('text/plain', 'User-agent: *\nDisallow: /blocked\nSitemap: http://%s/custom-map.xml\n' % self.headers['Host']),
                     '/docs/': ('text/html', '<title>Docs</title><link rel="stylesheet" href="/style.css">'
                                '<a href="/docs/page">Page</a><a href="/other">Other</a>'
                                '<a href="/blocked">Blocked</a><a href="/book.pdf">Book</a><script>fetch("/api")</script>'),
                     '/style.css': ('text/css', 'body{color:navy}'),
                     '/book.pdf': ('application/pdf', '%PDF-1.4 sample'),
-                    '/sitemap.xml': ('application/xml', '<urlset><url><loc>http://%s/map</loc></url></urlset>' % self.headers['Host']),
+                    '/custom-map.xml': ('application/xml', '<urlset><url><loc>http://%s/map</loc></url></urlset>' % self.headers['Host']),
                 }.get(self.path, ('text/html', '<title>Child</title><p>Example</p>'))
                 self.send_response(200)
                 self.send_header('Content-Type', mime)
@@ -57,9 +57,10 @@ class CrawlScope(unittest.TestCase):
                 self.assertIn('/docs/page', self.hits)
                 self.assertIn('/style.css', self.hits)
                 self.assertNotIn('/api', self.hits)
-                self.assertNotIn('/blocked', self.hits)
+                self.assertEqual('/blocked' in self.hits, full)
                 self.assertEqual('/other' in self.hits, full)
                 self.assertEqual('/map' in self.hits, full)
+                self.assertEqual('/custom-map.xml' in self.hits, full)
 
     def test_seed_only(self):
         for full in (False, True):
@@ -68,9 +69,8 @@ class CrawlScope(unittest.TestCase):
                 self.assertIn('/style.css', self.hits)
                 self.assertFalse(set(self.hits) & {'/map', '/other', '/docs/page', '/book.pdf'}, self.hits)
 
-    def test_blocked_seed(self):
+    def test_robots_sitemap_only(self):
         for full in (False, True):
             with self.subTest(full=full):
-                with self.assertRaisesRegex(RuntimeError, 'robots.txt'):
-                    self.crawl(full, '/blocked')
-                self.assertNotIn('/blocked', self.hits)
+                self.crawl(full, '/blocked')
+                self.assertIn('/blocked', self.hits)

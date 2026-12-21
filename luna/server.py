@@ -39,12 +39,13 @@ from core.ai_engine import ai_test_connection
 from core.zim_builder import MIMES, JobCancelled
 from engines.m1_html_stitcher.stitcher import run_stitcher
 from engines.m2_warc_mirror.warc_mirror import build_from_warc, build_full_site_mirror, build_polite_mirror
+from engines.m2_warc_mirror.estimator import estimate_site
 from engines.m3_mediawiki.mediawiki import build_from_wiki_api, build_from_xml_dump, list_wiki_pages, probe_wiki
 from engines.m4_elearning.elearning import build_from_course_source, build_from_docs_url
 from engines.m5_documents.documents import build_documents_library
 
 APP_NAME = 'Luna'
-APP_VERSION = '2.3.0'
+APP_VERSION = '2.3.1'
 DEFAULT_HOST = os.environ.get('LUNA_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LUNA_PORT', '8789'))
 
@@ -164,6 +165,8 @@ JOB = _fresh_job()
 JOB_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
 RESUME_EVENT = threading.Event()
+ESTIMATE_LOCK = threading.Lock()
+ESTIMATE_JOB = {}
 SERVER_REF = {'httpd': None}
 ARCHIVE_CACHE = {}
 ARCHIVE_LOCK = threading.Lock()
@@ -753,6 +756,32 @@ class H(BaseHTTPRequestHandler):
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
+        elif path == '/api/m2/estimate':
+            stop=threading.Event()
+            token=str(body.get('request_id') or '')[:80]
+            with ESTIMATE_LOCK:
+                if ESTIMATE_JOB:
+                    self._json({'error':'An estimate is already running'},409)
+                    return
+                ESTIMATE_JOB.update(token=token,stop=stop)
+            try:
+                self._json(estimate_site(body.get('url',''),full=bool(body.get('full')),
+                    include_subdomains=bool(body.get('include_subdomains')),prefix_filter=body.get('prefix_filter',''),
+                    lock_to_start_path=bool(body.get('lock_to_start_path',True)),exclude_patterns=body.get('exclude_patterns',''),
+                    limit=body.get('limit',24),stop_event=stop))
+            except JobCancelled:
+                self._json({'cancelled':True})
+            except Exception as e:
+                self._json({'error':str(e)},400)
+            finally:
+                with ESTIMATE_LOCK:ESTIMATE_JOB.clear()
+
+        elif path == '/api/m2/estimate/cancel':
+            with ESTIMATE_LOCK:
+                if ESTIMATE_JOB and ESTIMATE_JOB['token']==body.get('request_id'):
+                    ESTIMATE_JOB['stop'].set()
+            self._json({'ok':True})
+
         elif path == '/api/m2/mirror':
             started = _start_bg(
                 build_polite_mirror, body.get('url', ''),
@@ -899,6 +928,8 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/shutdown':
             self._json({'ok': True})
             STOP_EVENT.set()
+            with ESTIMATE_LOCK:
+                if ESTIMATE_JOB:ESTIMATE_JOB['stop'].set()
             threading.Timer(0.3, lambda: SERVER_REF['httpd'].shutdown() if SERVER_REF['httpd'] else None).start()
 
         else:
