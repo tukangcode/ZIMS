@@ -9,7 +9,7 @@
     <p>ZIM Maker Studio creates offline archives from websites, books and media.
     Its local browser interface lets you manage studios, verify archives and share a library.</p>
   </description>
-  <launchable type="desktop-id">zims.desktop</launchable>
+  <launchable type="desktop-id">io.github.tukangcode.ZIMS.desktop</launchable>
   <url type="homepage">https://github.com/tukangcode/ZIMS</url>
   <url type="bugtracker">https://github.com/tukangcode/ZIMS/issues</url>
 </component>
