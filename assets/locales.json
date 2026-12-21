@@ -667,7 +667,15 @@
     "Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.": "Empieza con 20 páginas y profundidad 2. Revisa el archivo y amplía los límites si faltan enlaces. La muestra solo mide HTML.",
     "For the whole site, enable sitemaps. Sitemap pages start at depth 1. Page and size limits still apply. Login screens and JavaScript can leave gaps.": "Para todo el sitio activa mapas del sitio. Sus páginas empiezan en profundidad 1. Siguen los límites de páginas y tamaño. El acceso y JavaScript pueden impedir capturas.",
     "Use Full Website Mirror for the whole site. Section mode stays within your selected path.": "Usa el modo de sitio completo para todo el sitio. El modo de sección sigue la ruta elegida.",
-    "Sample site (optional)": "Muestrear sitio (opcional)"
+    "Sample site (optional)": "Muestrear sitio (opcional)",
+    "Fetch range": "Intervalo",
+    "One page": "Una página",
+    "Latest to date": "Desde lo último hasta la fecha",
+    "Fetch all": "Obtener todo",
+    "Include uploads since": "Incluir desde",
+    "Channel from video link": "Canal desde enlace de vídeo",
+    "All tabs": "Todas las pestañas",
+    "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "Hasta 10 000 entradas por pestaña. Se comprueba cada fecha hasta el primer vídeo anterior. Puede tardar varios minutos."
   },
   "zh": {
     "About me": "关于我",
@@ -1337,7 +1345,15 @@
     "Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.": "先尝试 20 页，深度为 2。检查归档，如缺少链接可增加页数或深度。采样仅统计 HTML。",
     "For the whole site, enable sitemaps. Sitemap pages start at depth 1. Page and size limits still apply. Login screens and JavaScript can leave gaps.": "整站抓取请启用站点地图。地图中的页面深度为 1。页数和大小限制仍适用。登录和 JavaScript 可能造成遗漏。",
     "Use Full Website Mirror for the whole site. Section mode stays within your selected path.": "整站请使用完整网站镜像。分区模式仅限选定路径。",
-    "Sample site (optional)": "网站采样（可选）"
+    "Sample site (optional)": "网站采样（可选）",
+    "Fetch range": "获取范围",
+    "One page": "单页",
+    "Latest to date": "最新至指定日期",
+    "Fetch all": "获取全部",
+    "Include uploads since": "包含此日及以后的上传",
+    "Channel from video link": "从视频链接获取频道",
+    "All tabs": "全部标签页",
+    "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "每个标签页最多 10,000 条。日期模式逐项检查，遇到更早的上传即停止。可能需要几分钟。"
   },
   "ru": {
     "About me": "Обо мне",
@@ -2007,7 +2023,15 @@
     "Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.": "Начните с 20 страниц и глубины 2. Проверьте архив и увеличьте лимиты, если не хватает ссылок. Выборка учитывает только HTML.",
     "For the whole site, enable sitemaps. Sitemap pages start at depth 1. Page and size limits still apply. Login screens and JavaScript can leave gaps.": "Для всего сайта включите карты сайта. Их страницы начинаются с глубины 1. Лимиты страниц и размера сохраняются. Вход и JavaScript могут мешать сбору.",
     "Use Full Website Mirror for the whole site. Section mode stays within your selected path.": "Для всего сайта выберите полное зеркало. Режим раздела ограничен выбранным путём.",
-    "Sample site (optional)": "Выборка сайта (необязательно)"
+    "Sample site (optional)": "Выборка сайта (необязательно)",
+    "Fetch range": "Диапазон",
+    "One page": "Одна страница",
+    "Latest to date": "От новых до даты",
+    "Fetch all": "Получить всё",
+    "Include uploads since": "Включая публикации с",
+    "Channel from video link": "Канал по ссылке на видео",
+    "All tabs": "Все вкладки",
+    "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "До 10 000 записей на вкладку. Даты проверяются по одной до первого более раннего видео. Это может занять несколько минут."
   },
   "id": {
     "About me": "Tentang saya",
@@ -2153,7 +2177,15 @@
     "Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.": "Mulai dengan 20 halaman dan kedalaman 2. Periksa arsip, lalu naikkan batas halaman atau kedalaman jika ada tautan yang hilang. Sampel hanya mengukur HTML.",
     "For the whole site, enable sitemaps. Sitemap pages start at depth 1. Page and size limits still apply. Login screens and JavaScript can leave gaps.": "Untuk seluruh situs, aktifkan sitemap. Halaman sitemap dimulai pada kedalaman 1. Batas halaman dan ukuran tetap berlaku. Login dan JavaScript bisa menghambat pengarsipan.",
     "Use Full Website Mirror for the whole site. Section mode stays within your selected path.": "Gunakan mode situs penuh untuk seluruh situs. Mode bagian tetap di jalur terpilih.",
-    "Sample site (optional)": "Ambil sampel situs (opsional)"
+    "Sample site (optional)": "Ambil sampel situs (opsional)",
+    "Fetch range": "Rentang pengambilan",
+    "One page": "Satu halaman",
+    "Latest to date": "Terbaru hingga tanggal",
+    "Fetch all": "Ambil semua",
+    "Include uploads since": "Sertakan unggahan sejak",
+    "Channel from video link": "Cari kanal dari tautan video",
+    "All tabs": "Semua tab",
+    "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "Maksimal 10.000 entri per tab. Mode tanggal memeriksa unggahan satu per satu dan berhenti saat menemukan unggahan yang lebih lama. Bisa memakan beberapa menit."
   },
   "en": {
     "Sertakan Portable Windows Reader (~87 MB, Read-Only 1-Klik)": "Include portable Windows reader",

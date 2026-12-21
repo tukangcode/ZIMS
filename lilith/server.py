@@ -38,7 +38,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
         os.add_dll_directory(_meipass)
 
 APP_NAME = 'Lilith'
-APP_VERSION = '2.3.2'
+APP_VERSION = '2.3.3'
 DEFAULT_HOST = os.environ.get('LILITH_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LILITH_PORT', '8788'))
 OUT_DIR = P.OUT_DIR
@@ -278,6 +278,7 @@ def _list_page(body, estimate=False):
         if estimate:
             return P.estimate_youtube_library(body.get("url",""),mode=body.get("mode","auto"),cap=body.get("cap",100),quality=body.get("quality","720p"),stop_event=stop,progress=progress)
         return P.list_videos(body.get('url',''), mode=body.get('mode','auto'),
+                             scope=body.get('scope','page'),since=body.get('since',''),from_video=body.get('from_video') is True,
                              page=body.get('page',1),limit=body.get('limit',50),
                              progress=progress,stop_event=stop,
                              source_plugin=body.get('source_plugin','auto'))

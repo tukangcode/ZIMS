@@ -1246,6 +1246,8 @@ def _channel_sources(url, mode):
         raise ValueError('Invalid channel tab')
     if re.match(r'^(?:(?:www|m|music)\.)?youtube\.com/|^youtu\.be/', url, re.I):
         url = 'https://' + url
+    if re.fullmatch(r'UC[\w-]{22}',url,re.ASCII):
+        url='https://www.youtube.com/channel/'+url
     if url.startswith('@'):
         url = 'https://www.youtube.com/' + url
     parsed = urllib.parse.urlsplit(url)
@@ -1270,8 +1272,29 @@ class _Deadline:
         return time.monotonic() >= self.until or bool(self.stop and self.stop.is_set())
 
 
-def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None, source_plugin='auto'):
-    """One bounded page per tab. Never turn a channel/playlist into a playable item."""
+def _lookup_channel_handle(handle, deadline, proxy):
+    """Use only an exact uploader handle match. Never trust result ranking."""
+    found=set()
+    def check(line):
+        try:
+            item=json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(item,dict): return
+        cid=str(item.get('channel_id') or '')
+        if (str(item.get('uploader_id') or '').casefold()==handle.casefold()
+                and re.fullmatch(r'UC[\w-]{22}',cid,re.ASCII)):
+            found.add(cid)
+    cmd=[YTDLP,'--ignore-config','--flat-playlist','--skip-download','--no-warnings',
+         '--socket-timeout','10','--extractor-retries','0','--print','%(.{channel_id,uploader_id})j',
+         *_ytdlp_cookie_args()]
+    if proxy: cmd+=['--proxy',proxy]
+    _run_cancellable(cmd+['--','ytsearch10:'+handle],stop_event=deadline,line_cb=check)
+    return next(iter(found)) if len(found)==1 else None
+
+
+def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None, source_plugin='auto', scope='page', since='', from_video=False):
+    """List a page or stream a bounded channel tab. Never turn a channel/playlist into a playable item."""
     url = (url or '').strip()
     page, limit = int(page), int(limit)
     if not 1 <= limit <= 100 or not 1 <= page <= 100 or len(url)>2048:
@@ -1285,25 +1308,68 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
         raise ValueError('Select the YouTube source for YouTube URLs')
     if not multisite.http_url(sources[0][1]):
         raise ValueError('Enter a valid HTTP(S) media URL')
+    if scope not in ('page','all','since'):
+        raise ValueError('Invalid fetch range')
+    if from_video:
+        vid=extract_video_id(url)
+        if not yt or not vid or not _YT_ID_RE.fullmatch(vid):
+            raise ValueError('Paste a public YouTube video or Short link to find its channel.')
+        if progress: progress('Channel',0,0,[])
+        try:
+            rc,out=_run_cancellable([YTDLP,'--ignore-config','--no-playlist','--skip-download',
+                '--ignore-no-formats-error','--socket-timeout','12','--no-warnings',
+                '--print','%(channel_id)s',*_ytdlp_cookie_args(),'--','https://www.youtube.com/watch?v='+vid],
+                stop_event=_Deadline(stop_event,60))
+        except BuildCancelled:
+            if stop_event and stop_event.is_set(): raise
+            raise ValueError('Channel lookup timed out.')
+        cid=next((line for line in out.splitlines() if re.fullmatch(r'UC[\w-]{22}',line,re.ASCII)),None)
+        if rc or not cid: raise ValueError('Could not find the channel. Try another public video link.')
+        _,sources=_channel_sources(cid,mode)
+    bulk=scope!='page'
+    if bulk and (not yt or any(tab not in ('videos','shorts') for tab,_ in sources)):
+        raise ValueError('Choose a YouTube channel or enable Channel from video link.')
+    if scope=='since':
+        try:
+            cutoff=datetime.date.fromisoformat(since).strftime('%Y%m%d')
+        except (TypeError,ValueError):
+            raise ValueError('Choose a valid start date.')
     pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else ProxyPool()
     start = (page-1)*limit+1
-    fields = '%(.{id,title,duration,channel,uploader,playlist_channel,playlist_uploader,webpage_url,url,ie_key,extractor_key,_type,availability,description,is_live,live_status,has_drm})j'
+    if bulk:
+        start,limit=1,10000
+    fields = '%(.{id,title,upload_date,duration,channel,uploader,playlist_channel,playlist_uploader,webpage_url,url,ie_key,extractor_key,_type,availability,description,is_live,live_status,has_drm})j'
     seen, videos, warnings = set(), [], []
+    counts={}
+    resolved_channel=None
     for tab, target in sources:
+        if resolved_channel:
+            target=f'https://www.youtube.com/channel/{resolved_channel}/{tab}'
+        scanned=unknown=0
         before = len(videos)
         def report():
             if progress:
-                progress(tab,len(videos),limit*len(sources),[v["title"] for v in videos[:4]])
+                progress(tab,len(videos)-before,0 if bulk else limit,[v['title'] for v in videos[before:before+4]])
         report()
         def consume(line):
-            if not line.startswith('{') or len(videos)-before >= limit:
+            nonlocal scanned, unknown
+            if not line.startswith('{'):
                 return
             try:
                 e = json.loads(line)
             except ValueError:
                 return
+            scanned+=1
+            if (bulk and scanned>limit) or len(videos)-before>=limit: return
             if not isinstance(e,dict) or e.get('_type') in ('playlist','multi_video') or e.get('availability') in ('private','premium_only','subscriber_only','needs_auth'):
                 return
+            date=str(e.get('upload_date') or '')
+            if scope=='since':
+                if not re.fullmatch('[0-9]{8}',date):
+                    unknown+=1
+                    return
+                if date<cutoff: return
+            if bulk and (e.get('is_live') or e.get('live_status') in ('is_live','is_upcoming')):return
             vid = str(e.get('id') or '')
             link = str(e.get('webpage_url') or e.get('url') or '')
             if yt:
@@ -1320,29 +1386,39 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
                 return
             seen.add(vid)
             name = e.get('channel') or e.get('uploader') or e.get('playlist_channel') or e.get('playlist_uploader') or ''
-            videos.append(dict(id=vid,url=link,title=str(e.get('title') or vid)[:512],
+            videos.append(dict(id=vid,url=link,source_tab=tab,upload_date=date,title=str(e.get('title') or vid)[:512],
                                channel=str(name)[:200],duration=_parse_duration(e.get('duration')),
                                desc=str(e.get('description') or '')[:300],tags=[]))
             report()
-        cmd = [YTDLP,'--ignore-config',*(['--flat-playlist'] if yt else multisite.LIST_ARGS),'--lazy-playlist','--skip-download',
+        cmd = [YTDLP,'--ignore-config',*(([] if scope=='since' else ['--flat-playlist']) if yt else multisite.LIST_ARGS),'--lazy-playlist','--skip-download',
                '--no-warnings','--socket-timeout','12','--retries','1','--extractor-retries','1',
-               '--playlist-items',f'{start}:{start+limit-1}','--print',fields,*_ytdlp_cookie_args()]
+               '--playlist-items',f'{start}:{start+limit-1+int(bulk)}','--print',fields,*_ytdlp_cookie_args()]
+        if scope=='since':
+            cmd += ['--dateafter',cutoff,'--break-on-reject']
         if yt:
             cmd += ['--ignore-no-formats-error']
             if tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):
                 cmd += ['--no-playlist']
         proxy = pool.next_proxy() if pool.active() and pool.apply_to_listing else None
-        deadline = _Deadline(stop_event,75)
-        for attempt in range(2):
+        deadline = _Deadline(stop_event,7200 if scope=='since' else 1800 if bulk else 75)
+        for attempt in range(3):
             try:
                 rc, tail = _run_cancellable(cmd+(['--proxy',proxy] if proxy else [])+['--',target],
                                              stop_event=deadline,line_cb=consume)
+                if (rc and yt and not resolved_channel and len(videos)==before
+                        and 'failed to resolve url' in tail.lower()
+                        and target.startswith('https://www.youtube.com/@')):
+                    handle=urllib.parse.unquote(urllib.parse.urlsplit(target).path.split('/')[1])
+                    resolved_channel=_lookup_channel_handle(handle,deadline,proxy)
+                    if resolved_channel:
+                        target=f'https://www.youtube.com/channel/{resolved_channel}/{tab}'
+                        continue
             except BuildCancelled:
                 if stop_event and stop_event.is_set():
                     raise
                 warnings.append(tab+': timed out')
                 break
-            if not rc:
+            if not rc or (scope=='since' and rc==101):
                 break
             if yt and attempt==0 and proxy and len(videos)==before and len(pool.pool)>1:
                 pool.mark_failed(proxy)
@@ -1350,11 +1426,17 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
                 if proxy:
                     continue
             errors=[s for s in tail.splitlines() if s.startswith('ERROR:')]
+            if yt and 'failed to resolve url' in tail.lower():
+                warnings.append(tab+': YouTube could not resolve this channel. Check the handle or use Channel from video link with a public video by the creator.')
+                break
             warnings.append(tab+': '+(errors[-1][:200] if errors and not proxy else 'Could not read this tab'))
             break
+        counts[tab]=len(videos)-before
+        if bulk and scanned>limit: warnings.append(tab+': partial list, reached the 10,000 item safety limit.')
+        if unknown: warnings.append(f'{tab}: skipped {unknown} entries without upload dates.')
     if not videos:
-        raise ValueError('; '.join(warnings) or ('No video entries on this page. Check the URL, tab and page number.' if yt else 'No eligible media entries found. The site may be unsupported, the media unavailable/live/DRM-protected, or the page empty.'))
-    return dict(channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings,source_plugin='youtube' if yt else multisite.ID)
+        raise ValueError('; '.join(warnings) or ('No uploads found on or after this date.' if scope=='since' else '') or ('No video entries on this page. Check the URL, tab and page number.' if yt else 'No eligible media entries found. The site may be unsupported, the media unavailable/live/DRM-protected, or the page empty.'))
+    return dict(tab_counts=counts,channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings,source_plugin='youtube' if yt else multisite.ID)
 
 
 # Estimates use metadata only, a sentinel item beyond the chosen cap, and no media downloads.

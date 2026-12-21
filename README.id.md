@@ -6,7 +6,7 @@ Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 
-> Status: **v2.3.2 (uji lokal)** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
+> Status: **v2.3.3 (uji lokal)** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
 
 [![Hub untuk menjalankan Lilith, Luna, dan Terra serta mengatur berbagi lewat LAN](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -47,8 +47,9 @@ Tempel alamat kanal atau `@handle`. Mode otomatis mengambil video biasa dan Shor
 
 Di tahap pembuatan, pilih subtitel WebVTT, metadata tambahan, atau maksimal 100 komentar teratas per video. Semuanya opsional. Komentar mencakup nama publik dan tidak menyertakan balasan. Hasil bergantung pada ketersediaan di YouTube. Pengemasan ulang hanya memakai data tersimpan. Menonaktifkan opsi tidak menghapus cache lokal.
 
-### Eksperimen v2.3.2 (lokal)
+### Eksperimen v2.3.3 (lokal)
 
+- Lilith: ambil per halaman, semua (maks. 10.000 per tab), atau hingga tanggal inklusif. Mode tanggal berhenti pada video pertama yang lebih lama. Jika handle gagal, tempel tautan video publik dan aktifkan pencarian kanal dari video.
 - Lilith: pilih **YouTube** atau **Multi-site (experimental)** untuk URL media HTTP(S) yang didukung yt-dlp. Dukungan tiap penyedia berbeda. Media live, DRM, dan sumber privat dikecualikan.
 - Luna: kedalaman 0 hanya mengambil halaman awal dan asetnya. robots.txt dipakai hanya untuk menemukan sitemap; aturan crawl tidak disaring. Arsipkan situs yang diizinkan saja.
 - Lilith: isi target Video dan Shorts di kalkulator halaman. Untuk 125 video dengan batas 50 per tab, ambil halaman 1–3 dengan Append & Dedupe dan pilih 25 dari halaman terakhir.

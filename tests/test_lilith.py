@@ -12,6 +12,58 @@ from libzim.reader import Archive
 
 
 class Listing(unittest.TestCase):
+    def test_channel_date_inclusive_and_video_resolution(self):
+        def run(cmd,stop_event,line_cb=None):
+            if '--no-playlist' in cmd:
+                return 0,'UC'+'a'*22
+            self.assertIn('/channel/UC'+'a'*22+'/',cmd[-1])
+            self.assertNotIn('--flat-playlist',cmd)
+            self.assertIn('20261217',cmd)
+            self.assertIn('--break-on-reject',cmd)
+            video='a' if cmd[-1].endswith('videos') else 'b'
+            for digit,date in enumerate(['20261217','20261216',None]):
+                line_cb(json.dumps(dict(id=video*10+str(digit),upload_date=date)))
+            return 101,''
+        with patch.object(p,'_run_cancellable',side_effect=run):
+            d=p.list_videos('https://youtu.be/abcdefghijk',from_video=True,scope='since',since='2026-12-17')
+            self.assertEqual(d['tab_counts'],dict(videos=1,shorts=1))
+            self.assertEqual([v['source_tab'] for v in d['videos']],['videos','shorts'])
+            self.assertEqual(len(d['warnings']),2)
+
+    def test_all_ignores_page_and_separates_tabs(self):
+        def run(cmd,stop_event,line_cb):
+            self.assertIn('1:10001',cmd)
+            self.assertIn('--flat-playlist',cmd)
+            for i in range(151):
+                line_cb(json.dumps(dict(id=str(i).zfill(11))))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run):
+            d=p.list_videos('@sample/shorts',scope='all',page=3,limit=10)
+            self.assertEqual(d['tab_counts'],dict(shorts=151))
+        with self.assertRaises(ValueError):
+            p.list_videos('@sample',scope='since',since='2026-02-30')
+
+    def test_exact_handle_recovery(self):
+        def run(cmd,stop_event,line_cb):
+            if cmd[-1].startswith('ytsearch'):
+                line_cb(json.dumps(dict(channel_id='UC'+'x'*22,uploader_id='@other')))
+                line_cb(json.dumps(dict(channel_id='UC'+'y'*22,uploader_id='@DEMO')))
+            elif '/@demo/' in cmd[-1]:
+                return 1,'ERROR: Failed to resolve url'
+            else:
+                self.assertIn('/channel/UC'+'y'*22+'/',cmd[-1])
+                line_cb(json.dumps(dict(id='a'*11 if cmd[-1].endswith('videos') else 'b'*11)))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run) as runner:
+            result=p.list_videos('@demo',scope='all')
+            self.assertEqual(result['tab_counts'],dict(videos=1,shorts=1))
+            self.assertEqual(runner.call_count,4)
+
+    def test_bad_handle_help(self):
+        with patch.object(p,'_run_cancellable',return_value=(1,'ERROR: Failed to resolve url')):
+            with self.assertRaisesRegex(ValueError,'Channel from video link'):
+                p.list_videos('@missing',scope='all')
+
     def test_both_tabs_range_filter_and_dedup(self):
         def run(cmd,stop_event,line_cb):
             self.assertIn('--lazy-playlist',cmd)

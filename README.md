@@ -6,7 +6,7 @@ A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
-> Status: **v2.3.2 (local test)** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+> Status: **v2.3.3 (local test)** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
 
 [![Control Hub with launch controls for Lilith, Luna, and Terra and options for LAN sharing](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -47,8 +47,9 @@ Paste a channel URL or `@handle`. Auto lists both Videos and Shorts unless the U
 
 In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouTube comments per video. All three default to off. Comments include public display names and exclude replies. YouTube decides the order and availability. Repackaging uses cached data only. Turning off an option excludes it from the next archive but does not erase local cache files. Basic title, duration and channel information remain available.
 
-### v2.3.2 experiments (local)
+### v2.3.3 experiments (local)
 
+- Lilith: choose one page, all (up to 10,000 per tab), or an inclusive date cutoff. Date mode stops at the first older upload per tab. If a handle fails, paste a public video link and enable **Channel from video link**.
 - Lilith: select **YouTube** or **Multi-site (experimental)** for HTTP(S) media URLs supported by yt-dlp. Provider compatibility varies. Live, DRM-protected, and private media are excluded.
 - Luna: depth 0 fetches the seed page and its assets only. robots.txt is used only for sitemap discovery; crawl rules are not filtered. Archive only sites you have permission to access.
 - Lilith: enter target counts for Videos and Shorts in the page calculator. For 125 videos at 50 per tab, fetch pages 1–3 with Append & Dedupe, then keep 25 from page 3.
