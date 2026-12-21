@@ -39,12 +39,13 @@ from core.ai_engine import ai_test_connection
 from core.zim_builder import MIMES, JobCancelled
 from engines.m1_html_stitcher.stitcher import run_stitcher
 from engines.m2_warc_mirror.warc_mirror import build_from_warc, build_full_site_mirror, build_polite_mirror
+from engines.m2_warc_mirror.estimator import estimate_site
 from engines.m3_mediawiki.mediawiki import build_from_wiki_api, build_from_xml_dump, list_wiki_pages, probe_wiki
 from engines.m4_elearning.elearning import build_from_course_source, build_from_docs_url
 from engines.m5_documents.documents import build_documents_library
 
 APP_NAME = 'Luna'
-APP_VERSION = '2.0.0'
+APP_VERSION = '2.3.3'
 DEFAULT_HOST = os.environ.get('LUNA_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LUNA_PORT', '8789'))
 
@@ -156,13 +157,16 @@ f.onsubmit=async e=>{
 def _fresh_job():
     return {
         'state': 'idle', 'phase': '', 'pct': 0.0, 'detail': '',
-        'started_at': None, 'elapsed': 0.0, 'log': [], 'result': None, 'error': None,
+        'started_at': None, 'elapsed': 0.0, 'log': [], 'result': None, 'error': None, 'challenge': None,
     }
 
 
 JOB = _fresh_job()
 JOB_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
+RESUME_EVENT = threading.Event()
+ESTIMATE_LOCK = threading.Lock()
+ESTIMATE_JOB = {}
 SERVER_REF = {'httpd': None}
 ARCHIVE_CACHE = {}
 ARCHIVE_LOCK = threading.Lock()
@@ -291,19 +295,59 @@ def _prog(phase, pct, detail=''):
             JOB['elapsed'] = round(time.time() - JOB['started_at'], 1)
 
 
-def _start_bg(fn, *args, cleanup_paths=None):
+def _pause_for_challenge(event):
+    """Keep the current crawl and queue alive until explicit retry or cancellation."""
+    # Display host/path only. Never expose query credentials in the new pause event.
+    u = urllib.parse.urlsplit(event.get('url', ''))
+    target = (u.hostname or '') + u.path
+    challenge = {'id': secrets.token_urlsafe(12), 'target': target[:2048],
+                 'status': event.get('status'), 'action': 'session_required'}
+    with JOB_LOCK:
+        if STOP_EVENT.is_set():
+            raise JobCancelled('Cancelled')
+        phase, detail = JOB['phase'], JOB['detail']
+        RESUME_EVENT.clear()
+        JOB.update(state='paused', phase='challenge', detail='Waiting for operator to resolve site access',
+                   challenge=challenge)
+    _log('[WARN] Crawl paused for site access. Resolve access with the site operator, then retry or cancel.')
+    try:
+        while not RESUME_EVENT.wait(0.2):
+            if STOP_EVENT.is_set():
+                raise JobCancelled('Cancelled')
+        if STOP_EVENT.is_set():
+            raise JobCancelled('Cancelled')
+        _log('Operator requested one retry of the paused request.')
+        return True
+    finally:
+        with JOB_LOCK:
+            JOB.update(state='running', phase=phase, detail=detail, challenge=None)
+            RESUME_EVENT.clear()
+
+
+def _resume_challenge(challenge_id):
+    with JOB_LOCK:
+        current = JOB.get('challenge') or {}
+        if (JOB['state'] != 'paused' or not challenge_id or current.get('id') != challenge_id
+                or STOP_EVENT.is_set() or RESUME_EVENT.is_set()):
+            return False
+        RESUME_EVENT.set()
+        return True
+
+
+def _start_bg(fn, *args, cleanup_paths=None, **kwargs):
     _close_all_archives()
     with JOB_LOCK:
-        if JOB['state'] == 'running':
+        if JOB['state'] in ('running', 'paused'):
             return False
         JOB.clear()
         JOB.update(_fresh_job())
         JOB.update(state='running', phase='starting', started_at=time.time())
-    STOP_EVENT.clear()
+        STOP_EVENT.clear()
+        RESUME_EVENT.clear()
 
     def _worker():
         try:
-            res = fn(*args)
+            res = fn(*args, **kwargs)
             if res and res.get('path'):
                 _close_archive(res['path'])
             _log(f'[OK] DONE -> {res["filename"]} ({res["size"] / 1048576:.2f} MiB, {res["items"]} items)')
@@ -528,7 +572,7 @@ class H(BaseHTTPRequestHandler):
 
         elif path == '/api/job':
             with JOB_LOCK:
-                if JOB['state'] == 'running' and JOB['started_at']:
+                if JOB['state'] in ('running', 'paused') and JOB['started_at']:
                     JOB['elapsed'] = round(time.time() - JOB['started_at'], 1)
                 self._json(dict(JOB))
 
@@ -712,16 +756,42 @@ class H(BaseHTTPRequestHandler):
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
+        elif path == '/api/m2/estimate':
+            stop=threading.Event()
+            token=str(body.get('request_id') or '')[:80]
+            with ESTIMATE_LOCK:
+                if ESTIMATE_JOB:
+                    self._json({'error':'An estimate is already running'},409)
+                    return
+                ESTIMATE_JOB.update(token=token,stop=stop)
+            try:
+                self._json(estimate_site(body.get('url',''),full=bool(body.get('full')),
+                    include_subdomains=bool(body.get('include_subdomains')),prefix_filter=body.get('prefix_filter',''),
+                    lock_to_start_path=bool(body.get('lock_to_start_path',True)),exclude_patterns=body.get('exclude_patterns',''),
+                    limit=body.get('limit',24),stop_event=stop))
+            except JobCancelled:
+                self._json({'cancelled':True})
+            except Exception as e:
+                self._json({'error':str(e)},400)
+            finally:
+                with ESTIMATE_LOCK:ESTIMATE_JOB.clear()
+
+        elif path == '/api/m2/estimate/cancel':
+            with ESTIMATE_LOCK:
+                if ESTIMATE_JOB and ESTIMATE_JOB['token']==body.get('request_id'):
+                    ESTIMATE_JOB['stop'].set()
+            self._json({'ok':True})
+
         elif path == '/api/m2/mirror':
             started = _start_bg(
                 build_polite_mirror, body.get('url', ''),
                 body.get('slug', ''), body.get('title', ''),
-                int(body.get('max_pages') or 40), int(body.get('max_depth') or 2),
+                int(body.get('max_pages') or 40), int(body['max_depth'] if body.get('max_depth') is not None else 2),
                 body.get('prefix_filter', ''), bool(body.get('lock_to_start_path', True)),
                 bool(body.get('clean_content', False)), bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), bool(body.get('delete_warc_cache', True)),
-                _log, _prog, STOP_EVENT,
+                _log, _prog, STOP_EVENT, challenge_handler=_pause_for_challenge,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -729,7 +799,7 @@ class H(BaseHTTPRequestHandler):
             started = _start_bg(
                 build_full_site_mirror, body.get('url', ''),
                 body.get('slug', ''), body.get('title', ''),
-                int(body.get('max_pages') or 300), int(body.get('max_depth') or 6),
+                int(body.get('max_pages') or 300), int(body['max_depth'] if body.get('max_depth') is not None else 6),
                 int(body.get('max_size_mb') if body.get('max_size_mb') is not None else 500),
                 bool(body.get('include_subdomains', False)), bool(body.get('use_sitemap', True)),
                 bool(body.get('include_pdfs', True)), body.get('exclude_patterns', ''),
@@ -737,7 +807,7 @@ class H(BaseHTTPRequestHandler):
                 bool(body.get('clean_content', False)), bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), bool(body.get('delete_warc_cache', True)),
-                _log, _prog, STOP_EVENT,
+                _log, _prog, STOP_EVENT, challenge_handler=_pause_for_challenge,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -816,7 +886,7 @@ class H(BaseHTTPRequestHandler):
                 body.get('slug', ''), body.get('title', ''),
                 int(body.get('max_pages') or 40), bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
-                bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
+                bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT, challenge_handler=_pause_for_challenge,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -834,10 +904,14 @@ class H(BaseHTTPRequestHandler):
                 bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
-                body.get('ui_theme', 'kindle'),
+                body.get('ui_theme', 'kindle'), bool(body.get('thumbnails', True)),
                 cleanup_paths=cleanups,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
+
+        elif path == '/api/job/resume':
+            ok = _resume_challenge(body.get('challenge_id'))
+            self._json({'ok': True} if ok else {'error': 'No matching paused job'}, 200 if ok else 409)
 
         elif path == '/api/cancel':
             STOP_EVENT.set()
@@ -854,6 +928,8 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/shutdown':
             self._json({'ok': True})
             STOP_EVENT.set()
+            with ESTIMATE_LOCK:
+                if ESTIMATE_JOB:ESTIMATE_JOB['stop'].set()
             threading.Timer(0.3, lambda: SERVER_REF['httpd'].shutdown() if SERVER_REF['httpd'] else None).start()
 
         else:

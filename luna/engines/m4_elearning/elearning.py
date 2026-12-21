@@ -240,7 +240,7 @@ def _build_from_course_source_impl(source_path, slug, title, use_ai=False, ai_cf
 
 def build_from_docs_url(start_url, slug, title, max_pages=40, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        log=print, progress_cb=None, stop_event=None):
+                        log=print, progress_cb=None, stop_event=None, challenge_handler=None):
     """Method 4B wrapper: removes staging workspace on cancel/failure, preserves finished ZIM."""
     ws_slug = slugify(slug or title or (urllib.parse.urlparse(start_url or '').hostname or 'course'))
     ws = os.path.join(WORKSPACES, ws_slug)
@@ -248,7 +248,7 @@ def build_from_docs_url(start_url, slug, title, max_pages=40, use_ai=False, ai_c
         return _build_from_docs_url_impl(
             start_url, slug, title, max_pages=max_pages, use_ai=use_ai, ai_cfg=ai_cfg,
             language=language, description=description, enable_ftindex=enable_ftindex,
-            log=log, progress_cb=progress_cb, stop_event=stop_event,
+            log=log, progress_cb=progress_cb, stop_event=stop_event, challenge_handler=challenge_handler,
         )
     except BaseException:
         shutil.rmtree(ws, ignore_errors=True)
@@ -257,7 +257,7 @@ def build_from_docs_url(start_url, slug, title, max_pages=40, use_ai=False, ai_c
 
 def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        log=print, progress_cb=None, stop_event=None):
+                        log=print, progress_cb=None, stop_event=None, challenge_handler=None):
     """Method 4B: Politely archive open documentation / OpenCourseWare prefix into Offline LMS ZIM."""
     start_url = (start_url or '').strip()
     if not start_url.startswith(('http://', 'https://')):
@@ -267,21 +267,10 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
     host = pu.hostname
     base_prefix = f'{pu.scheme}://{pu.netloc}' + (pu.path.rstrip('/') if pu.path.count('/') > 1 else '')
 
-    client = CrawlClient(stop_event=stop_event, log=log)
+    client = CrawlClient(stop_event=stop_event, log=log, challenge_handler=challenge_handler)
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
-    respect_robots = client.respect_robots
-    rp = None
-    if respect_robots:
-        rp, _, cd = client.load_robots(pu.scheme, pu.netloc, enforce=True, timeout=10)
-        if rp is not None:
-            if cd:
-                delay = max(delay, float(cd))
-            log(f'Loaded robots.txt (polite delay={delay:.1f}s)')
-    else:
-        log('robots.txt ignored (respect_robots disabled)')
-
     slug = slugify(slug or title or host)
     ws = os.path.join(WORKSPACES, slug)
     if os.path.isdir(ws):
@@ -310,11 +299,6 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
         url = q.popleft()
         if url in visited:
             continue
-        if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
-            if not lessons:
-                log(f'[WARN] robots.txt blocks the start URL — crawling it anyway')
-            else:
-                continue
         visited.add(url)
 
         try:
@@ -326,7 +310,7 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
         except ChallengeError as e:
             if not lessons:
                 raise RuntimeError(
-                    f'Anti-bot wall on {url} ({e.hint}) — enable "Bypass anti-bot", raise the retry count, or set a proxy.'
+                    f'Anti-bot wall on {url} ({e.hint}) — Resolve access with the site operator or import an authorized WARC capture.'
                 ) from e
             log(f'[WARN] {e} — stopping crawl; packaging the {len(lessons)} lesson(s) already saved.')
             break
@@ -334,7 +318,7 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
             if e.code == 429 or (e.code == 403 and not lessons):
                 if not lessons:
                     raise RuntimeError(
-                        f'HTTP {e.code} on {url} — the site refuses this crawler (enable bypass, raise retries, or set a proxy).'
+                        f'HTTP {e.code} on {url} — the site refused the crawl. Check permissions or try again later.'
                     ) from e
                 log(f'[WARN] HTTP {e.code} on {url} — rate limited; packaging the {len(lessons)} lesson(s) already saved.')
                 break
@@ -386,6 +370,8 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
                                 with open(os.path.join(assets_dir, iname), 'wb') as ifh:
                                     ifh.write(idata)
                                 img_cache[abs_img] = '../assets/' + iname
+                            except JobCancelled:
+                                raise
                             except Exception:
                                 img_cache[abs_img] = ''
                         mod_img_rel = img_cache.get(abs_img, '')
@@ -458,6 +444,8 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
                         with open(os.path.join(assets_dir, iname), 'wb') as ifh:
                             ifh.write(idata)
                         img_cache[abs_img] = '../assets/' + iname
+                    except JobCancelled:
+                        raise
                     except Exception:
                         img_cache[abs_img] = None
                 if img_cache[abs_img]:
@@ -465,6 +453,8 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
                     img.attrib.pop('srcset', None)
                     img.attrib.pop('data-src', None)
             body_html = ''.join(etree.tostring(c, encoding='unicode', method='html') for c in ldoc)
+        except JobCancelled:
+            raise
         except Exception:
             pass
 
@@ -512,6 +502,8 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
                     if not re.search(r'\.(zip|png|jpg|jpeg|gif|svg|css|js|mp4)$', nu, re.I):
                         queued.add(nu)
                         q.append(nu)
+        except JobCancelled:
+            raise
         except Exception:
             pass
 
@@ -539,6 +531,8 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
                 if mapped:
                     a.set('href', mapped + (f'#{frag}' if frag else ''))
             bhtml = ''.join(etree.tostring(c, encoding='unicode', method='html') for c in ldoc)
+        except JobCancelled:
+            raise
         except Exception:
             pass
         with open(os.path.join(lessons_dir, l['dst_name']), 'w', encoding='utf-8') as fh:

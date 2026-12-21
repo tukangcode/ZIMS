@@ -137,3 +137,10 @@ button { font: inherit; }
   font-size: 12px; color: var(--mut);
 }
 .cl-foot-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+
+/* Offline discussion uses the archive's own colors and typography. */
+.offline-comments{margin:20px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel,var(--surface,var(--bg)));color:var(--txt,var(--fg,inherit))}
+.offline-comments h2{font-size:16px;margin:0 0 12px}
+.offline-comment-list article{padding:10px 0;border-top:1px solid var(--line)}
+.offline-comment-list article p{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.offline-comments>a{display:inline-block;font-size:12px;margin-top:10px;color:var(--mut,var(--muted,inherit));text-decoration:underline}

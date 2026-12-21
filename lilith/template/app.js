@@ -234,12 +234,26 @@
 
     document.getElementById('offlineComments')?.remove();
     if (v.commentCount) {
-      const link = document.createElement('a');
-      link.id = 'offlineComments';
-      link.textContent = 'Top comments (' + v.commentCount + ')';
-      link.href = 'v/' + encodeURIComponent(v.id) + '.html#comments';
-      link.style.cssText = 'display:block;padding:12px 0;color:inherit;text-decoration:underline';
-      ($('#wdescBox') || $('#wdesc')).before(link);
+      const section=document.createElement('section'); section.id='offlineComments';
+      section.className='offline-comments';
+      const heading=document.createElement('h2');heading.textContent='Top comments ('+v.commentCount+')';
+      const contents=document.createElement('div');contents.className='offline-comment-list';
+      const fallback=document.createElement('a');fallback.href='v/'+encodeURIComponent(v.id)+'.html#comments';
+      fallback.textContent='Open searchable comments page';
+      section.append(heading,contents,fallback);
+      $('.player-column').append(section);
+      if(v.commentFile) {
+        const status=document.createElement('p');status.textContent='Loading offline comments…';contents.append(status);
+        fetch(v.commentFile).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json()}).then(rows=>{
+          if(!section.isConnected)return;
+          contents.replaceChildren();
+          for(const c of rows.slice(0,100)){
+            const article=document.createElement('article'),author=document.createElement('b'),text=document.createElement('p');
+            author.textContent=c.author||'Viewer';text.textContent=c.text||'';
+            article.append(author,text);contents.append(article);
+          }
+        }).catch(()=>{if(section.isConnected)status.textContent='Comments are available on the searchable page.';});
+      }
     }
     const desc = $('#wdesc');
     if (v.desc) { desc.hidden = false; desc.textContent = v.desc; }

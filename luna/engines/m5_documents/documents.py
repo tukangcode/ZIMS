@@ -161,6 +161,30 @@ def _extract_pdf_text(pdf_path, max_pages=400, max_chars=80000):
     }
 
 
+
+def _thumbnail(source, dest, pdf=False):
+    # Keep the catalog image independent of the original document.
+    from PIL import Image
+    if pdf:
+        import pymupdf
+        with pymupdf.open(source) as doc:
+            page = doc[0]
+            scale = min(200 / page.rect.width, 280 / page.rect.height)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale),
+                                  colorspace=pymupdf.csRGB, alpha=False, annots=False)
+            image = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
+    else:
+        with Image.open(source) as original:
+            if original.width * original.height > 24000000:
+                return False
+            original.thumbnail((200, 280))
+            rgba = original.convert('RGBA')
+            image = Image.new('RGB', rgba.size, 'white')
+            image.paste(rgba, mask=rgba.getchannel('A'))
+    image.save(dest, format='JPEG', quality=78, optimize=True)
+    return True
+
+
 def _parse_epub(epub_path, assets_dir, rel_asset_prefix='../assets/'):
     """Parse an EPUB 2/3 file into combined clean HTML + headings + localized images (Zip-Slip safe)."""
     os.makedirs(assets_dir, exist_ok=True)
@@ -191,6 +215,7 @@ def _parse_epub(epub_path, assets_dir, rel_asset_prefix='../assets/'):
         opf_dir = posixpath.dirname(opf_path) if opf_path else ''
         manifest = {}   # id -> (zip_path, media_type)
         spine_ids = []
+        cover_ids = []
 
         if opf_path and opf_path in names:
             try:
@@ -201,12 +226,17 @@ def _parse_epub(epub_path, assets_dir, rel_asset_prefix='../assets/'):
                         title = el.text.strip()[:160]
                     elif tag == 'creator' and el.text and not author:
                         author = el.text.strip()[:100]
+                    elif tag == 'meta' and el.get('name') == 'cover':
+                        cover_ids.append(el.get('content'))
                     elif tag == 'item':
                         iid = el.get('id')
+                        if 'cover-image' in (el.get('properties') or '').split():
+                            cover_ids.insert(0, iid)
                         href = el.get('href')
                         mt = (el.get('media-type') or '').lower()
                         if iid and href:
-                            zp = posixpath.normpath(posixpath.join(opf_dir, href.split('#', 1)[0])).lstrip('/')
+                            from urllib.parse import unquote
+                            zp = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split('#', 1)[0]))).lstrip('/')
                             if not zp.startswith('..'):
                                 manifest[iid] = (zp, mt)
                     elif tag == 'itemref':
@@ -232,6 +262,11 @@ def _parse_epub(epub_path, assets_dir, rel_asset_prefix='../assets/'):
                     img_map[zp] = rel_asset_prefix + fname
                 except Exception:
                     pass
+
+        cover_ids.extend(i for i,(path,mt) in manifest.items()
+                         if mt.startswith('image/') and 'cover' in (i+posixpath.basename(path)).lower())
+        cover_source = next((os.path.join(assets_dir, posixpath.basename(img_map[manifest[i][0]]))
+                             for i in cover_ids if i in manifest and manifest[i][0] in img_map), None)
 
         # Resolve ordered chapter files
         chapter_paths = []
@@ -287,7 +322,7 @@ def _parse_epub(epub_path, assets_dir, rel_asset_prefix='../assets/'):
         'headings': headings[:40],
         'excerpt': plain[:320],
         'plain_text': plain[:12000],
-        'chapters': len(chapter_htmls),
+        'chapters': len(chapter_htmls), 'cover_source': cover_source,
     }
 
 
@@ -324,7 +359,7 @@ def _collect_doc_inputs(folder_path=None, uploaded_files=None):
 def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                             use_ai=False, ai_cfg=None, language='eng', description='',
                             enable_ftindex=True, log=print, progress_cb=None, stop_event=None,
-                            ui_theme='kindle'):
+                            ui_theme='kindle', thumbnails=True):
     """Method 5: Package PDFs, EPUBs, Markdown & TXT into a unified searchable Offline Document Library ZIM."""
     ui_theme = (ui_theme or 'kindle').strip().lower()
     if ui_theme not in DOC_UI_THEMES:
@@ -451,6 +486,16 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                 'orig_url': '', 'categories': cats, 'summary': '', 'related': [], 'backlinks': [],
             })
 
+        if thumbnails and ext in ('.pdf', '.epub'):
+            source = work_src if ext == '.pdf' else ep.get('cover_source')
+            if source:
+                name = f'cover-{idx}.jpg'
+                try:
+                    if _thumbnail(source, os.path.join(assets_dir, name), pdf=ext == '.pdf'):
+                        pages[-1]['cover'] = 'assets/' + name
+                except Exception as exc:
+                    log(f'Using text cover for {fname} ({type(exc).__name__})')
+
         if tmp_f and os.path.exists(tmp_f):
             try:
                 os.remove(tmp_f)
@@ -508,7 +553,7 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
             {
                 'slug': p['slug'], 'href': f'articles/{p["slug"]}.html',
                 'title': p['title'], 'author': p.get('author', ''),
-                'format': p.get('format', 'DOC'),
+                'format': p.get('format', 'DOC'), 'cover': p.get('cover', ''),
                 'pages_count': p.get('pages_count', 0),
                 'chapters': p.get('chapters', 0),
                 'size_mb': p.get('size_mb'),

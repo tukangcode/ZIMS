@@ -186,7 +186,15 @@
         <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer" title="Deletes temporary .warc.gz and extracted workspace cache right after ZIM succeeds (uncheck to also keep .warc.gz in out/)">
           <input type="checkbox" id="m2CleanWarcB" checked> <b>Delete WARC &amp; workspace cache after ZIM finishes</b> (uncheck to keep <code>.warc.gz</code> in <code>out/</code>)
         </label>
-        <button class="acc2" id="btnM2Mirror">▶ Crawl → WARC → Build ZIM</button>
+        <details style="margin:12px 0"><summary style="cursor:pointer">How to choose crawl depth</summary>
+            <p class="sub">Count clicks from the starting page. Home (0) → Category (1) → Article (2) → Related article (3). URL folders do not count.</p>
+            <p class="sub">Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.</p>
+            <p class="sub">Use Full Website Mirror for the whole site. Section mode stays within your selected path.</p>
+          </details>
+          <div class="row" style="margin:8px 0"><button class="sec sm" type="button" id="btnEstimateB">Sample site (optional)</button><button class="ghost sm hidden" id="cancelEstimateB">Cancel estimate</button></div>
+          <div class="sub hidden" id="estimateResultB" data-live></div>
+          <button class="ghost sm hidden" type="button" id="applyEstimateB">Apply suggested limits</button>
+          <button class="acc2" id="btnM2Mirror">▶ Crawl → WARC → Build ZIM</button>
       </div>
     </div>
 
@@ -224,6 +232,14 @@
             <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cAi"> ✨ AI Organize</label>
             <label style="display:flex;align-items:center;gap:5px;margin:0;cursor:pointer"><input type="checkbox" id="m2cCleanWarc" checked> Delete WARC cache</label>
           </div>
+          <details style="margin:12px 0"><summary style="cursor:pointer">How to choose crawl depth</summary>
+            <p class="sub">Count clicks from the starting page. Home (0) → Category (1) → Article (2) → Related article (3). URL folders do not count.</p>
+            <p class="sub">Start with 20 pages at depth 2. Check the archive, then raise the page limit or depth if links are missing. The sample measures HTML only.</p>
+            <p class="sub">For the whole site, enable sitemaps. Sitemap pages start at depth 1. Page and size limits still apply. Login screens and JavaScript can leave gaps.</p>
+          </details>
+          <div class="row" style="margin:8px 0"><button class="sec sm" type="button" id="btnEstimateC">Sample site (optional)</button><button class="ghost sm hidden" id="cancelEstimateC">Cancel estimate</button></div>
+          <div class="sub hidden" id="estimateResultC" data-live></div>
+          <button class="ghost sm hidden" type="button" id="applyEstimateC">Apply suggested limits</button>
           <button class="pri" id="btnM2FullSite">🌐 Mirror Entire Website → ZIM</button>
         </div>
       </div>
@@ -311,6 +327,8 @@
               <option value="minimal">▤ Simple Minimal UI (Clean distraction-free grid)</option>
             </select>
           </div>
+          <label><input type="checkbox" id="m5Covers" checked> <b>Book thumbnails</b></label>
+          <p class="sub">Use the first PDF page or embedded EPUB cover. Generated locally. Turn off for faster builds. PDF covers require PyMuPDF.</p>
           <label style="display:flex;align-items:center;gap:7px;margin:8px 0 14px;cursor:pointer;color:var(--txt)">
             <input type="checkbox" id="m5Ai"> <b>✨ AI Organizer</b> (auto-group books by topic &amp; generate summaries)
           </label>
@@ -340,9 +358,11 @@
       <div class="row"><b>Live Job Progress</b><span class="pill" id="jobPill">Idle</span><span class="sub" id="jobDetail"></span></div>
       <div class="row">
         <button class="err sm" id="btnCancel" disabled>■ Cancel</button>
+        <button class="sec sm hidden" id="btnResume" disabled>Retry paused request</button>
         <button class="ghost sm" id="btnClearLog">Clear Log</button>
       </div>
     </div>
+    <div class="sub hidden" id="challengeHelp" data-live></div>
     <div class="bar"><i id="progBar"></i></div>
     <div class="log" id="logBox">Ready. Choose one of the 4 archiving methods above.</div>
     <div class="resbox hidden" id="resBox"></div>
@@ -371,16 +391,18 @@
 
 <!-- CRAWL / PROXY MODAL -->
 <div class="mbg hidden" id="crawlModal"><div class="modal">
-  <div class="ph"><h2>⚙ Crawl Politeness &amp; Proxy</h2><button class="ghost xs" onclick="closeM('#crawlModal')">✕</button></div>
+  <div class="ph"><h2>⚙ Crawl, Proxy &amp; Challenge Handling</h2><button class="ghost xs" onclick="closeM('#crawlModal')">✕</button></div>
   <div class="g2" style="gap:10px">
     <div class="f"><label>Polite Delay (seconds)</label><input type="number" id="crDelay" step="0.1" value="0.8" min="0" max="30"></div>
     <div class="f"><label>Request Timeout (s)</label><input type="number" id="crTimeout" value="20" min="5" max="120"></div>
   </div>
   <div class="f"><label>Proxy or Proxy Chain (optional — http://host:port, comma/newline separated; retries rotate down the chain)</label><input type="text" id="crProxy" placeholder="http://user:pass@1.2.3.4:8080, http://5.6.7.8:3128"></div>
   <div class="f"><label>User-Agent</label><input type="text" id="crUa"></div>
-  <label style="display:flex;align-items:center;gap:7px;margin-bottom:8px;cursor:pointer"><input type="checkbox" id="crRobots" checked> Strictly respect <code>robots.txt</code></label>
-  <label style="display:flex;align-items:center;gap:7px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="crBypass" checked> Bypass anti-bot / CAPTCHA walls (stealth headers, cookies, retries)</label>
-  <div class="rb"><span class="sub">Unchecked robots = crawl everything in scope. Delay 0 = no pause. Anti-bot bypass rotates browser fingerprints &amp; proxies on challenge pages.</span>
+  <div class="f"><label>Experimental Challenge Plugin</label><select id="crChallengePlugin">
+    <option value="disabled">Stop on challenge (default)</option>
+    <option value="session_handoff">Pause for operator retry</option>
+  </select></div>
+  <div class="rb"><span class="sub">robots.txt is read for sitemap discovery only. Crawl only sites you have permission to archive. Challenges stop the crawl or wait for a manual retry.</span>
     <div class="row"><button class="ghost sm" onclick="closeM('#crawlModal')">Cancel</button><button class="pri sm" id="btnSaveCrawl">Save</button></div>
   </div>
 </div></div>
@@ -503,6 +525,54 @@ $('#btnM2Warc').onclick=async()=>{
     launchJob('/api/m2/warc', b);
   }catch(e){toast('Upload error: '+e.message);}
 };
+let siteEstimateJob=null;
+for(const suffix of ['B','C']){
+  const full=suffix==='C',btn=$('#btnEstimate'+suffix),cancel=$('#cancelEstimate'+suffix),result=$('#estimateResult'+suffix),apply=$('#applyEstimate'+suffix);
+  let recommendation=null;
+  cancel.onclick=async()=>{
+    if(!siteEstimateJob)return;
+    await fetch('/api/m2/estimate/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_id:siteEstimateJob.id})});
+    result.textContent=ZimsUI.t('Cancelling…');
+  };
+  btn.onclick=async()=>{
+    if(siteEstimateJob)return;
+    const url=$(full?'#m2cUrl':'#m2Url').value.trim();
+    if(!url)return toast('Enter a website URL');
+    const id=crypto.randomUUID?crypto.randomUUID():Date.now().toString();
+    siteEstimateJob={id};recommendation=null;apply.classList.add('hidden');result.classList.remove('hidden');cancel.classList.remove('hidden');
+    for(const x of ['B','C'])$('#btnEstimate'+x).disabled=true;
+    result.textContent=ZimsUI.t('Estimating sitemap and sample pages…');
+    try{
+      const r=await fetch('/api/m2/estimate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        request_id:id,url,full,limit:24,include_subdomains:full&&$('#m2cSubdomains').checked,
+        prefix_filter:full?'':$('#m2Prefix').value.trim(),lock_to_start_path:full?false:$('#m2LockPrefix').checked,
+        exclude_patterns:full?$('#m2cExclude').value.trim():''
+      })});
+      const d=await r.json();
+      if(d.cancelled){result.textContent=ZimsUI.t('Cancelled');return;}
+      if(!r.ok||d.error)throw Error(d.error||r.statusText);
+      recommendation=d;
+      const rows=[
+        ZimsUI.t('Discovered page URLs')+': '+d.discovered_pages+' ('+ZimsUI.t('sitemap')+': '+d.sitemap_urls+')',
+        ZimsUI.t('Sampled HTML pages')+': '+d.sampled_pages+' · '+ZimsUI.t('observed depth')+': '+d.sample_depth,
+        ZimsUI.t('Suggested limits')+': '+d.suggested_pages+' '+ZimsUI.t('pages')+' · '+ZimsUI.t('depth')+' '+d.suggested_depth+(full?' · '+d.suggested_mb+' MB':''),
+        ZimsUI.t('HTML estimate for suggested pages')+': '+(d.html_estimate_bytes==null?'?':fmtB(d.html_estimate_bytes)),
+        ZimsUI.t('Estimates exclude images, videos, PDFs and temporary files. The suggested depth and size are starting limits, not a complete site guarantee.')
+      ];
+      if(d.more_links||d.sitemap_incomplete)rows.push(ZimsUI.t('Scan was bounded; more pages may exist.'));
+      for(const w of d.warnings||[])rows.push(w);
+      result.replaceChildren(...rows.map(line=>{const p=document.createElement('p');p.textContent=line;return p;}));apply.classList.remove('hidden');
+    }catch(e){result.textContent=e.message;}
+    finally{siteEstimateJob=null;cancel.classList.add('hidden');for(const x of ['B','C'])$('#btnEstimate'+x).disabled=false;}
+  };
+  apply.onclick=()=>{
+    if(!recommendation)return;
+    $(full?'#m2cMaxPages':'#m2MaxPages').value=recommendation.suggested_pages;
+    $(full?'#m2cMaxDepth':'#m2MaxDepth').value=recommendation.suggested_depth;
+    if(full)$('#m2cMaxMb').value=recommendation.suggested_mb;
+    toast(ZimsUI.t('Suggested limits applied.'));
+  };
+}
 $('#btnM2Mirror').onclick=()=>{
   const useAi=$('#m2AiB').checked;
   launchJob('/api/m2/mirror',{...baseMeta(), url:$('#m2Url').value.trim(), max_pages:Number($('#m2MaxPages').value), max_depth:Number($('#m2MaxDepth').value), prefix_filter:$('#m2Prefix').value.trim(), lock_to_start_path:$('#m2LockPrefix').checked, clean_content:$('#m2CleanModeB').checked||useAi, use_ai:useAi, delete_warc_cache:$('#m2CleanWarcB').checked});
@@ -585,11 +655,20 @@ async function queueM5(flist){
   $('#m5FileList').textContent=S.m5Files.length?`${S.m5Files.length} document(s) ready: `+S.m5Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded documents queued yet.';
 }
 $('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent=ZimsUI.t('No uploaded documents queued yet.');};
-$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
+$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, thumbnails:$('#m5Covers').checked, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
 
 // Bilingual ID / EN UI toggle
 
 
+let pausedChallenge = null, requestedChallenge = null;
+$('#btnResume').onclick=async()=>{
+  if(!pausedChallenge || requestedChallenge===pausedChallenge)return;
+  requestedChallenge=pausedChallenge; $('#btnResume').disabled=true;
+  try{
+    const r=await fetch('/api/job/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge_id:pausedChallenge})});
+    if(!r.ok)throw Error((await r.json()).error||'Retry failed');
+  }catch(e){requestedChallenge=null;toast(e.message);}
+};
 $('#btnCancel').onclick=()=>fetch('/api/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
 $('#btnClearLog').onclick=async()=>{await fetch('/api/job/clear-log',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});$('#logBox').textContent='Cleared.';};
 
@@ -597,9 +676,16 @@ function startPoll(){if(S.poll)clearInterval(S.poll);tick();S.poll=setInterval(t
 async function tick(){
   const r=await fetch('/api/job'); if(r.status===401){location.href='/login';return;}
   const j=await r.json();
-  const run=j.state==='running';
+  const paused=j.state==='paused', run=j.state==='running'||paused;
+  pausedChallenge=paused?j.challenge?.id:null;
+  if(!paused)requestedChallenge=null;
   $('#btnCancel').disabled=!run;
-  $('#jobPill').textContent=run?`Running · ${j.phase}`:j.state.toUpperCase();
+  $('#btnResume').classList.toggle('hidden',!paused);
+  $('#btnResume').disabled=!pausedChallenge||requestedChallenge===pausedChallenge;
+  $('#challengeHelp').classList.toggle('hidden',!paused);
+  $('#challengeHelp').textContent=paused?ZimsUI.t('Resolve site access with the site operator, then retry once or cancel.')+' '+(j.challenge?.target||''):'';
+  if(j.state==='idle'){clearInterval(S.poll);S.poll=null;}
+  $('#jobPill').textContent=paused?ZimsUI.t('Paused'):run?`Running · ${j.phase}`:j.state.toUpperCase();
   $('#jobPill').className='pill '+(run?'run':j.state==='done'?'ok':j.state==='error'?'err':'');
   $('#jobDetail').textContent=j.detail||'';
   $('#progBar').style.width=Math.min(100,j.pct||0)+'%';
@@ -692,8 +778,7 @@ async function loadCfg(){
   $('#aiPrompt').value=d.ai.custom_prompt||'';
   $('#crDelay').value=d.crawl.delay_sec; $('#crTimeout').value=d.crawl.timeout_sec;
   $('#crProxy').value=d.crawl.proxy||''; $('#crUa').value=d.crawl.user_agent||'';
-  $('#crRobots').checked=d.crawl.respect_robots===true;
-  $('#crBypass').checked=d.crawl.bypass_antibot!==false;
+  $('#crChallengePlugin').value=d.crawl.challenge_plugin||'disabled';
   $('#auOn').checked=d.auth.enabled; $('#auUser').value=d.auth.username; $('#auHrs').value=String(d.auth.session_hours||24);
   const on=d.auth.enabled&&d.auth.has_password;
   $('#btnAuthCfg').textContent=(on?'🔒 ':'🔓 ')+ZimsUI.t('Login');
@@ -713,7 +798,7 @@ $('#btnTestAi').onclick=async()=>{
 };
 $('#btnSaveCrawl').onclick=async()=>{
   const dv=$('#crDelay').value.trim(), tv=$('#crTimeout').value.trim();
-  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),respect_robots:$('#crRobots').checked,bypass_antibot:$('#crBypass').checked}})});
+  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),challenge_plugin:$('#crChallengePlugin').value}})});
   toast('Crawl settings saved'); closeM('#crawlModal');
 };
 $('#btnSaveAuth').onclick=async()=>{
@@ -729,7 +814,7 @@ $('#btnSaveAuth').onclick=async()=>{
   const r=await fetch('/api/info'); if(r.status===401){location.href='/login';return;}
   const info=await r.json();
   if(info.disk_free) $('#diskPill').textContent='Disk: '+(info.disk_free/1073741824).toFixed(1)+' GB free';
-  loadCfg(); refreshLib(); checkServing();
+  loadCfg(); refreshLib(); checkServing(); startPoll();
   setInterval(checkServing, 8000);
 })();
 </script>

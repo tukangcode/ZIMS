@@ -69,6 +69,9 @@
     'linear-gradient(145deg,#5a3d2b,#311f15)',
     'linear-gradient(145deg,#2a3b6c,#141d38)',
   ];
+  function bookCover(p) {
+    return p.cover ? `<img class="book-cover" loading="lazy" decoding="async" alt="" src="${esc(p.cover)}">` : '';
+  }
   function coverBg(str) {
     let h = 0;
     const s = String(str || '');
@@ -192,7 +195,7 @@
         <div class="k-card">
           <a href="${esc(p.href)}" style="text-decoration:none;color:inherit">
             <div class="k-cover" style="background:${coverBg(p.title)}">
-              <div class="k-cover-top">
+              ${bookCover(p)}<div class="k-cover-top">
                 <span>${esc((p.categories && p.categories[0]) || 'Library')}</span>
                 <span class="k-fmt">${esc((p.format || 'DOC').toUpperCase())}</span>
               </div>
@@ -214,7 +217,7 @@
         <article class="ol-row">
           <a href="${esc(p.href)}" class="ol-thumb" style="background:${coverBg(p.title)};text-decoration:none">
             <span>${esc((p.format || 'DOC').toUpperCase())}</span>
-            <span class="ol-thumb-t">${esc(p.title)}</span>
+            ${bookCover(p)}<span class="ol-thumb-t">${esc(p.title)}</span>
           </a>
           <div class="ol-info">
             <h3><a href="${esc(p.href)}">${esc(p.title)}</a></h3>
@@ -233,7 +236,7 @@
         <tbody>${list.map((p, i) => `
           <tr>
             <td class="gb-num">${i + 1}</td>
-            <td><a class="gb-title" href="${esc(p.href)}">${esc(p.title)}</a></td>
+            <td>${bookCover(p)}<a class="gb-title" href="${esc(p.href)}">${esc(p.title)}</a></td>
             <td>${esc(p.author || '—')}</td>
             <td><span class="gb-fmt">${esc((p.format || 'DOC').toUpperCase())}</span></td>
             <td>${esc(bookMetaLine(p).replace(p.author ? p.author + ' · ' : '', '') || (p.categories || []).join(', '))}</td>
@@ -243,7 +246,7 @@
     } else {
       cat.innerHTML = `<div class="min-grid">${list.map(p => `
         <a class="min-card" href="${esc(p.href)}">
-          <div class="min-top"><span>${esc((p.format || 'DOC').toUpperCase())}</span><span>${esc((p.categories && p.categories[0]) || '')}</span></div>
+          ${bookCover(p)}<div class="min-top"><span>${esc((p.format || 'DOC').toUpperCase())}</span><span>${esc((p.categories && p.categories[0]) || '')}</span></div>
           <h3>${esc(p.title)}</h3>
           <p>${esc(p.summary || p.excerpt || '')}</p>
           <div class="min-meta">${esc(bookMetaLine(p))}</div>

@@ -2,11 +2,23 @@
 
 A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
-[Bahasa Indonesia](README.id.md) · **English**
+[English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
-> Status: **v2.2.1** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+> Status: **v2.3.3** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+
+## Quick start
+
+**Source version 2.3.3** · [Recent changes](CHANGELOG.md) · [Previous source (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
+
+Check the version on [Releases](https://github.com/tukangcode/ZIMS/releases). If the bundle is older, follow the source installation instructions below for 2.3.3. GitHub’s source ZIP omits the portable runtime.
+
+1. **Open the Hub.** On Windows, extract the entire portable bundle and run `ZIM_Maker_Kit.exe`. On Linux, install the dependencies listed below and run `sh run-linux.sh`. Choose your language in each studio. Click **Start** and **Open UI**.
+2. **Try a small archive.** In Lilith, paste a channel URL or `@handle`. Choose **Videos** or **Shorts**, then **One page** and **Fetch Videos**. Review the list before building. If a handle fails, paste one public video by the creator and enable **Channel from video link**.
+3. **Choose the range.** **Latest to date** includes the selected date and stops at the first older upload on each tab. Out-of-order uploads may be missed. **Fetch all** lists up to 10,000 entries per tab. Use the tab filter to review the results. The filter only changes what you see, so check your selection before building.
+4. **For books or sites, open Luna.** Under **PDF & EPUB**, choose a folder, a catalog style and optional thumbnails, then build. For web pages, try 20 pages at depth 2. The starting page is depth 0. Each link adds one level. Check the result before raising the limits.
+5. **Verify and read.** Run **Archive Integrity Check** in the Hub. Open the ZIM in Kiwix or add it to Terra. Use LAN sharing only on a trusted network. When jobs finish, click **Stop all & exit**. Closing the browser leaves the services running.
 
 [![Control Hub with launch controls for Lilith, Luna, and Terra and options for LAN sharing](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -46,6 +58,17 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 Paste a channel URL or `@handle`. Auto lists both Videos and Shorts unless the URL specifies a tab. Each page requests 50 items per tab by default, up to 100. Increase the page number and choose **Append & Dedupe** to keep earlier results. Cancel stops the current fetch without replacing your list.
 
 In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouTube comments per video. All three default to off. Comments include public display names and exclude replies. YouTube decides the order and availability. Repackaging uses cached data only. Turning off an option excludes it from the next archive but does not erase local cache files. Basic title, duration and channel information remain available.
+
+### Archiving options and limits
+
+- Lilith: choose one page, all (up to 10,000 per tab), or an inclusive date cutoff. Date mode stops at the first older upload per tab. If a handle fails, paste a public video link and enable **Channel from video link**.
+- Lilith: select **YouTube** or **Multi-site (experimental)** for HTTP(S) media URLs supported by yt-dlp. Provider compatibility varies. Live, DRM-protected, and private media are excluded.
+- Luna: depth 0 fetches the seed page and its assets only. robots.txt is used only for sitemap discovery; crawl rules are not filtered. Archive only sites you have permission to access.
+- Lilith: enter target counts for Videos and Shorts in the page calculator. For 125 videos at 50 per tab, fetch pages 1–3 with Append & Dedupe, then keep 25 from page 3.
+- Luna: count clicks from the seed to choose depth. Optional sampling estimates HTML only. Book thumbnails use embedded EPUB images and PDF first pages (PyMuPDF, bundled on Windows, optional via `pip install pymupdf` elsewhere). Turn off Book thumbnails to skip rendering.
+- Lilith displays archived comments below the video player. After a verified ZIM, keep online media cache, clean after a cancellable 30-second countdown, or clean immediately. Original local files and failed downloads are retained.
+- Challenge handling: **Stop on challenge** (default) or **Pause for operator retry**. Resolve access with the site operator, then click **Retry paused request** once or **Cancel**. No browser cookies are imported and no CAPTCHA is solved. Use an authorized WARC/WACZ capture for browser-session content.
+- The HTTP crawler does not execute JavaScript or SPA APIs. WARC/WACZ conversion does not yet support full replay, revisit records, redirects, or partial responses.
 
 ## Why I made this tool
 

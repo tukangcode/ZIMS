@@ -2,11 +2,23 @@
 
 Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
-**Bahasa Indonesia** · [English](README.md)
+[English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 
-> Status: **v2.2.1** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
+> Status: **v2.3.3** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
+
+## Panduan cepat
+
+**Versi kode sumber 2.3.3** · [Riwayat perubahan](CHANGELOG.md#id) · [Kode sebelumnya (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
+
+Cek nomor versi di [Releases](https://github.com/tukangcode/ZIMS/releases). Jika paketnya masih versi lama, ikuti petunjuk instalasi dari kode sumber di bawah untuk memakai 2.3.3. ZIP kode sumber GitHub tidak menyertakan runtime portabel.
+
+1. **Buka Hub.** Di Windows, ekstrak seluruh paket portabel dan jalankan `ZIM_Maker_Kit.exe`. Di Linux, pasang dependensi di bawah dan jalankan `sh run-linux.sh`. Pilih bahasa di setiap studio. Klik **Start**, lalu **Open UI**.
+2. **Coba arsip kecil.** Di Lilith, tempel URL kanal atau `@handle`, pilih **Videos** atau **Shorts**, lalu **Satu halaman** dan ambil daftar video. Bila handle gagal, tempel tautan video publik milik kreator itu dan aktifkan **Cari kanal dari tautan video**.
+3. **Tentukan rentang.** **Terbaru hingga tanggal** menyertakan tanggal yang dipilih dan berhenti pada unggahan pertama yang lebih lama di tiap tab. Unggahan yang tidak berurutan bisa terlewat. **Ambil semua** memuat hingga 10.000 entri per tab. Filter hanya mengubah tampilan. Periksa lagi item yang dicentang sebelum membuat ZIM.
+4. **Untuk buku atau situs, buka Luna.** Di **PDF & EPUB**, pilih folder, gaya katalog dan opsi sampul, lalu buat ZIM. Untuk situs, coba 20 halaman dengan kedalaman 2. Halaman awal bernilai 0. Setiap klik tautan menambah satu tingkat.
+5. **Periksa dan baca.** Jalankan pemeriksaan integritas di Hub. Buka ZIM dengan Kiwix atau tambahkan ke Terra. Bagikan lewat LAN hanya di jaringan tepercaya. Setelah pekerjaan selesai, klik **Stop all & exit**. Menutup tab saja tidak menghentikan server.
 
 [![Hub untuk menjalankan Lilith, Luna, dan Terra serta mengatur berbagi lewat LAN](assets/screenshots/hub.png)](assets/screenshots/hub.png)
 
@@ -47,6 +59,17 @@ Tempel alamat kanal atau `@handle`. Mode otomatis mengambil video biasa dan Shor
 
 Di tahap pembuatan, pilih subtitel WebVTT, metadata tambahan, atau maksimal 100 komentar teratas per video. Semuanya opsional. Komentar mencakup nama publik dan tidak menyertakan balasan. Hasil bergantung pada ketersediaan di YouTube. Pengemasan ulang hanya memakai data tersimpan. Menonaktifkan opsi tidak menghapus cache lokal.
 
+### Opsi dan batas pengarsipan
+
+- Lilith: ambil per halaman, semua (maks. 10.000 per tab), atau hingga tanggal inklusif. Mode tanggal berhenti pada video pertama yang lebih lama. Jika handle gagal, tempel tautan video publik dan aktifkan pencarian kanal dari video.
+- Lilith: pilih **YouTube** atau **Multi-site (experimental)** untuk URL media HTTP(S) yang didukung yt-dlp. Dukungan tiap penyedia berbeda. Media live, DRM, dan sumber privat dikecualikan.
+- Luna: kedalaman 0 hanya mengambil halaman awal dan asetnya. robots.txt dipakai hanya untuk menemukan sitemap; aturan crawl tidak disaring. Arsipkan situs yang diizinkan saja.
+- Lilith: isi target Video dan Shorts di kalkulator halaman. Untuk 125 video dengan batas 50 per tab, ambil halaman 1–3 dengan Append & Dedupe dan pilih 25 dari halaman terakhir.
+- Luna: hitung klik dari halaman awal untuk menentukan kedalaman. Sampel hanya memperkirakan HTML. Sampul EPUB dan halaman pertama PDF diproses lokal (PyMuPDF sudah tersedia di Windows, opsional melalui `pip install pymupdf` di sistem lain).
+- Lilith menampilkan komentar di bawah pemutar. Cache media online yang sudah masuk ZIM terverifikasi dapat dipertahankan, dibersihkan setelah 30 detik (bisa dibatalkan), atau langsung. File asli lokal dan hasil gagal dipertahankan.
+- Pengaturan challenge: **Stop on challenge** (bawaan) atau **Pause for operator retry**. Selesaikan izin akses dengan pengelola situs, lalu klik **Retry paused request** sekali atau **Cancel**. Tidak mengimpor cookie browser atau menyelesaikan CAPTCHA. Gunakan WARC/WACZ yang sah untuk konten yang memerlukan sesi browser.
+- Crawler HTTP tidak menjalankan JavaScript atau API SPA. Konversi WARC/WACZ belum mendukung replay lengkap, record revisit, redirect, atau respons parsial.
+
 ## Mengapa alat ini dibuat
 
 simpelnya bosan saja dan untuk kebutuhan pribadi tidak tau ada yang mau pakai atau fork
@@ -66,7 +89,7 @@ Kalau saya perkirakan, sekitar **90% pengerjaan ZIMS** dilakukan oleh AI. **10% 
 
 Saya pakai AG (Antigravity) lewat NEON dan Hydrogen, juga Opus, Codex, 6.2 Astra, dan 6.3 Astra. Untuk fitur yang AG tidak bisa buat, saya pakai Qwen dan GLM Flash 5.3 versi *abliterated*.
 
-## what inside ?
+## Modul ZIMS
 
 | Modul | Alamat bawaan | Fungsi |
 | --- | --- | --- |

@@ -30,5 +30,5 @@ if sys.platform == 'win32':
     assert health['free'] >= 0 and set(health['services']) == {'lilith','luna','terra'}
 assert get('/family.png').startswith(b'\x89PNG')
 assert b'<svg' in get('/api/hub/qr.svg?text=test')
-assert json.loads(get('/api/hub/status'))['version']=='2.2.1'
+assert json.loads(get('/api/hub/status'))['version']=='2.3.3'
 assert 'zims' in json.loads(get('/api/hub/zims'))

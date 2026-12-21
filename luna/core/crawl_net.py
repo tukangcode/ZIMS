@@ -1,8 +1,8 @@
 """
 core/crawl_net.py — Resilient HTTP client shared by Luna crawlers (2B, 2C, 4B).
 Provides: retry/backoff on transient errors & 5xx, charset-aware decoding,
-proxy chain rotation, cookie jar, stealth browser headers, and anti-bot /
-CAPTCHA challenge detection + retry.
+proxy chain, cookie jar, robots.txt rules, and challenge detection.
+Challenge pages stop or pause for explicit operator action.
 """
 import gzip
 import random
@@ -11,11 +11,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.robotparser
 import zlib
 from http.cookiejar import CookieJar
 
 from core.config import as_bool, clamp_float
+from core.challenge_plugins import get_challenge_plugin
 from core.zim_builder import JobCancelled
 
 RETRY_STATUS = {408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
@@ -37,39 +37,13 @@ STRONG_CHALLENGE_HINTS = (
     'incapsula', 'enable javascript and cookies to continue', 'captcha-delivery.com',
 )
 
-_PROFILES = (
-    {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
-        'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'none',
-        'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1',
-        'sec-ch-ua': '"Chromium";v="131", "Not_A Brand";v="24", "Google Chrome";v="131"',
-        'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"',
-    },
-    {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5',
-        'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'none',
-        'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1',
-    },
-    {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'none',
-        'Sec-Fetch-User': '?1', 'Upgrade-Insecure-Requests': '1',
-    },
-)
-
-
 class ChallengeError(RuntimeError):
-    """Raised when an anti-bot / CAPTCHA wall could not be bypassed after retries."""
-    def __init__(self, url, status=0, hint=''):
+    """Raised when a site requires operator action or refuses a request."""
+    def __init__(self, url, status=0, hint='', event=None):
         self.url = url
         self.status = status
         self.hint = hint
+        self.event = event or {}
         super().__init__(f'Anti-bot challenge at {url} (HTTP {status}{", " + hint if hint else ""})')
 
 
@@ -191,9 +165,12 @@ def is_challenge(status, headers, text):
     return False
 
 
-def _decompress(raw, headers):
+def _decompress(raw, headers, max_bytes=None):
     ce = (_header_get(headers, 'Content-Encoding') or '').lower()
     if 'gzip' in ce or (not ce and raw[:2] == b'\x1f\x8b'):
+        if max_bytes:
+            try:return zlib.decompressobj(31).decompress(raw,max_bytes)
+            except zlib.error:return raw[:max_bytes]
         try:
             return gzip.decompress(raw)
         except Exception:
@@ -203,6 +180,11 @@ def _decompress(raw, headers):
             except Exception:
                 return raw
     if 'deflate' in ce:
+        if max_bytes:
+            for bits in (zlib.MAX_WBITS,-zlib.MAX_WBITS):
+                try:return zlib.decompressobj(bits).decompress(raw,max_bytes)
+                except zlib.error:pass
+            return raw[:max_bytes]
         try:
             return zlib.decompress(raw)
         except Exception:
@@ -233,15 +215,10 @@ def _sleep(seconds, stop_event=None):
         time.sleep(seconds)
 
 
-def _is_bot_ua(ua):
-    low = (ua or '').lower()
-    return (not low) or any(t in low for t in ('luna', 'bot', 'archive', 'crawler', 'spider', 'python', 'urllib'))
-
-
 class CrawlClient:
-    """Retrying, stealth-capable HTTP client with optional proxy chain rotation."""
+    """HTTP client with bounded retries, a cookie jar and optional proxy chain."""
 
-    def __init__(self, crawl_cfg=None, stop_event=None, log=print):
+    def __init__(self, crawl_cfg=None, stop_event=None, log=print, challenge_handler=None):
         from core.config import load_config, DEFAULT_CONFIG
         cfg = dict(load_config()['crawl'])
         if crawl_cfg:
@@ -252,8 +229,8 @@ class CrawlClient:
         self.user_agent = (cfg.get('user_agent') or DEFAULT_CONFIG['crawl']['user_agent']).strip()
         self.delay = clamp_float(cfg.get('delay_sec'), 0.8, 0.0, 30.0)
         self.timeout = int(clamp_float(cfg.get('timeout_sec'), 20, 5, 120))
-        self.respect_robots = as_bool(cfg.get('respect_robots'), True)
-        self.bypass = as_bool(cfg.get('bypass_antibot'), True)
+        self.challenge_handler = challenge_handler
+        self.challenge_plugin = get_challenge_plugin(cfg.get('challenge_plugin'))
         self.retries = int(clamp_float(cfg.get('retry_max'), 3, 0, 8))
         raw_proxy = cfg.get('proxy_chain') or cfg.get('proxy') or ''
         self.proxies = parse_proxy_chain(raw_proxy)
@@ -287,18 +264,11 @@ class CrawlClient:
         return px
 
     def _headers(self, attempt, extra=None, referer=None, asset=False):
-        hdrs = {}
-        if self.bypass:
-            prof = _PROFILES[(attempt + random.randrange(len(_PROFILES))) % len(_PROFILES)]
-            hdrs.update(prof)
-            if not _is_bot_ua(self.user_agent):
-                hdrs['User-Agent'] = self.user_agent
-            hdrs['Accept-Encoding'] = 'gzip, deflate'
-        else:
-            hdrs['User-Agent'] = self.user_agent
-            hdrs['Accept'] = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+        hdrs = {'User-Agent': self.user_agent,
+                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Encoding': 'gzip, deflate'}
         if referer:
-            # Same-origin subresource hints defeat most hotlink/WAF asset blocks.
+            # Include the referring page for ordinary subresource requests.
             hdrs['Referer'] = referer
             hdrs['Sec-Fetch-Site'] = 'same-origin'
             hdrs.pop('Sec-Fetch-User', None)
@@ -317,38 +287,44 @@ class CrawlClient:
         self.log(f'↻ Retry backoff {wait:.1f}s (attempt {attempt + 1})')
         _sleep(wait, self.stop_event)
 
+    def _on_challenge(self, url, status, manual_retry):
+        event = self.challenge_plugin.on_challenge(url, status, 'challenge page').to_dict()
+        error = ChallengeError(url, status, 'session handoff required' if event['action'] == 'session_required'
+                               else 'site challenge', event)
+        if (event['action'] == 'session_required' and not manual_retry and
+                self.challenge_handler is not None and self.challenge_handler(event)):
+            self._check_stop()
+            return True
+        raise error
+
     def fetch(self, url, timeout=None, max_bytes=None, headers=None, referer=None, asset=False):
-        """GET url with retries. Returns FetchResult; raises HTTPError/ChallengeError/JobCancelled."""
+        """GET with bounded transient retries and optional explicit challenge handoff."""
         timeout = timeout or self.timeout
         attempt = 0
-        challenge_left = 3 if self.bypass else 0
-        last_exc = None
+        manual_retry = False
+        reuse_proxy = False
+        proxy = ''
         while True:
             self._check_stop()
-            proxy = self._next_proxy() if attempt else (self.proxies[0] if self.proxies else '')
+            if not reuse_proxy:
+                proxy = self._next_proxy() if attempt else (self.proxies[0] if self.proxies else '')
+            reuse_proxy = False
             opener = self._opener_for(proxy)
             req = urllib.request.Request(url, headers=self._headers(attempt, headers, referer, asset))
-            give_up = False
             try:
                 with opener.open(req, timeout=timeout) as resp:
                     status = getattr(resp, 'status', 200) or 200
                     rh = resp.headers
                     raw = resp.read(max_bytes) if max_bytes else resp.read()
                     final_url = resp.geturl() or url
-                body = _decompress(raw, rh)
+                body = _decompress(raw, rh,max_bytes)
                 ct = _header_get(rh, 'Content-Type') or 'application/octet-stream'
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json', 'javascript', 'css')) else ''
-                if self.bypass and is_challenge(status, rh, text):
-                    last_exc = ChallengeError(url, status, 'challenge page')
-                    if attempt < self.retries or challenge_left > 0:
-                        challenge_left -= 1
-                        self.log(f'[WARN] Anti-bot challenge at {url} — retrying with rotated fingerprint/proxy')
-                        self._backoff(attempt, rh)
-                        attempt += 1
-                        continue
-                    give_up = True  # raised after the except chain so it is not retried as a network error
-                else:
-                    return FetchResult(url, final_url, status, rh, body, text, ct)
+                if is_challenge(status, rh, text):
+                    manual_retry = self._on_challenge(url, status, manual_retry)
+                    reuse_proxy = True
+                    continue
+                return FetchResult(url, final_url, status, rh, body, text, ct)
             except urllib.error.HTTPError as e:
                 status = e.code
                 rh = e.headers
@@ -356,65 +332,49 @@ class CrawlClient:
                     raw = e.read(64 * 1024)
                 except Exception:
                     raw = b''
-                body = _decompress(raw, rh)
+                finally:
+                    e.close()
+                body = _decompress(raw, rh,64*1024)
                 ct = _header_get(rh, 'Content-Type') or ''
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json')) else ''
-                if self.bypass and is_challenge(status, rh, text):
-                    last_exc = ChallengeError(url, status, 'challenge page')
-                    if attempt < self.retries or challenge_left > 0:
-                        challenge_left -= 1
-                        self.log(f'[WARN] Anti-bot HTTP {status} at {url} — retrying with rotated fingerprint/proxy')
-                        self._backoff(attempt, rh)
-                        attempt += 1
-                        continue
-                    raise last_exc
+                if is_challenge(status, rh, text):
+                    manual_retry = self._on_challenge(url, status, manual_retry)
+                    reuse_proxy = True
+                    continue
                 if status in RETRY_STATUS and attempt < self.retries:
-                    last_exc = e
-                    self.log(f'[WARN] Transient HTTP {status} at {url} — retrying')
+                    self.log(f'[WARN] Transient HTTP {status} at {url}')
                     self._backoff(attempt, rh)
                     attempt += 1
                     continue
                 raise
-            except JobCancelled:
+            except (ChallengeError, JobCancelled):
                 raise
             except Exception as e:
                 self._check_stop()
-                last_exc = e
                 if attempt < self.retries:
-                    self.log(f'[WARN] Network error at {url}: {e} — retrying')
+                    self.log(f'[WARN] Network error at {url}: {e}')
                     self._backoff(attempt)
                     attempt += 1
                     continue
                 raise
-            if give_up:
-                raise last_exc
-        raise RuntimeError(f'Fetch failed: {url}')
 
-    def load_robots(self, scheme, netloc, enforce=True, want_sitemaps=False, timeout=10):
-        """Fetch robots.txt. Returns (RobotFileParser or None, sitemap list, crawl_delay or None)."""
-        rp = None
-        sitemaps = []
-        crawl_delay = None
-        rp_url = f'{scheme}://{netloc}/robots.txt'
+    def discover_robots_sitemaps(self, scheme, netloc, timeout=10):
+        """Read Sitemap directives only. No crawl-rule filtering."""
+        url = f'{scheme}://{netloc}/robots.txt'
         try:
-            res = self.fetch(rp_url, timeout=timeout, max_bytes=256 * 1024)
-            rct = (res.content_type or '').lower()
-            rtxt = res.text or decode_body(res.body, rct, res.headers)
-            if 'html' in rct or rtxt.lstrip().lower().startswith(('<!doctype', '<html')):
-                self.log('Ignored non-plaintext robots.txt (HTML catch-all)')
-                return None, [], None
-            for ln in rtxt.splitlines():
-                if ln.lower().startswith('sitemap:'):
-                    sm = ln.split(':', 1)[1].strip()
-                    if sm.startswith(('http://', 'https://')):
-                        sitemaps.append(sm)
-            if enforce:
-                rp = urllib.robotparser.RobotFileParser()
-                rp.set_url(rp_url)
-                rp.parse(rtxt.splitlines())
-                cd = rp.crawl_delay(self.user_agent) or rp.crawl_delay('*')
-                if cd:
-                    crawl_delay = float(cd)
+            res = self.fetch(url, timeout=timeout, max_bytes=256*1024)
+            text = res.text or decode_body(res.body,res.content_type,res.headers)
+            if 'html' in (res.content_type or '').lower():
+                return []
+            result = []
+            for line in text.splitlines():
+                if line.lower().startswith('sitemap:'):
+                    target = line.split(':',1)[1].strip()
+                    if target.startswith(('http://','https://')) and target not in result:
+                        result.append(target)
+                        if len(result)>=20: break
+            return result
+        except (JobCancelled,ChallengeError):
+            raise
         except Exception:
-            rp = None
-        return rp, sitemaps, crawl_delay
+            return []

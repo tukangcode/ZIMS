@@ -568,7 +568,8 @@ def _build_from_warc_impl(warc_path, slug, title, language='eng', description=''
 
     for url, rel, dst in css_records:
         try:
-            raw_c = open(dst, 'rb').read()
+            with open(dst, 'rb') as fh:
+                raw_c = fh.read()
             with open(dst, 'wb') as fh:
                 fh.write(_rewrite_css_urls(raw_c, url, rel, url_to_rel))
         except Exception:
@@ -577,7 +578,8 @@ def _build_from_warc_impl(warc_path, slug, title, language='eng', description=''
     pages_meta = []
     inject_bar = (start_page_mode == 'homepage')
     for url, rel, dst in html_records:
-        raw = open(dst, 'rb').read()
+        with open(dst, 'rb') as fh:
+            raw = fh.read()
         rewritten, ptitle, excerpt = _rewrite_links(raw, url, rel, url_to_rel)
         if inject_bar:
             rewritten = _inject_offline_bar(rewritten, rel)
@@ -814,11 +816,11 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                         prefix_filter='', lock_to_start_path=True,
                         clean_content=False, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        delete_warc_cache=True, log=print, progress_cb=None, stop_event=None):
+                        delete_warc_cache=True, log=print, progress_cb=None, stop_event=None, challenge_handler=None):
     """
     Method 2B:
       1. Politely crawl ONLY URLs matching the strict path prefix (e.g. example.com/recipe and /recipe/*),
-         plus images/CSS referenced by those pages (respecting robots.txt; stops on CAPTCHA/403/429).
+         plus images/CSS referenced by those pages (stops on CAPTCHA/403/429).
       2. Record all HTML + assets into a standard ISO 28500 `.warc.gz` cache file.
       3. Convert that `.warc.gz` into a Kiwix-ready `.zim` (Mirrored layout OR Clean Content + AI Wiki Reader).
       4. Delete temporary `.warc.gz` & workspace cache when delete_warc_cache=True (default).
@@ -831,22 +833,10 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     host = parsed_start.hostname
     path_prefix = _normalize_prefix_path(start_url, prefix_filter, lock_to_start_path=lock_to_start_path)
 
-    client = CrawlClient(stop_event=stop_event, log=log)
+    client = CrawlClient(stop_event=stop_event, log=log, challenge_handler=challenge_handler)
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
-    respect_robots = client.respect_robots
-
-    rp = None
-    if respect_robots:
-        rp, _, cd = client.load_robots(parsed_start.scheme, parsed_start.netloc, enforce=True, timeout=10)
-        if rp is not None:
-            if cd:
-                delay = max(delay, float(cd))
-            log(f'Loaded robots.txt (polite delay={delay:.1f}s)')
-    else:
-        log('robots.txt ignored (respect_robots disabled)')
-
     slug = slugify(slug or title or host)
     warc_cache_dir = os.path.join(WORKSPACES, '_warc_cache')
     os.makedirs(warc_cache_dir, exist_ok=True)
@@ -856,7 +846,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     _write_warcinfo(warc_gz_path)
 
     max_pages = max(1, min(5000, int(max_pages or 40)))
-    max_depth = max(0, min(8, int(max_depth or 2)))
+    max_depth = max(0, min(8, int(2 if max_depth is None else max_depth)))
 
     seed_url = canonical_url(start_url)
     q = deque([(seed_url, 0)])
@@ -868,7 +858,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     skipped_out_of_prefix = 0
     first_page = True
 
-    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | robots={respect_robots} | antibot={"on" if client.bypass else "off"} | proxies={len(client.proxies)}')
+    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | challenge={client.challenge_plugin.name} | proxies={len(client.proxies)}')
 
     stage = 'crawl'
     try:
@@ -878,12 +868,6 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
             url, depth = q.popleft()
             if url in visited:
                 continue
-            if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
-                if page_count == 0:
-                    log(f'[WARN] robots.txt blocks the start URL — crawling it anyway')
-                else:
-                    log(f'↷ Skipped by robots.txt: {url}')
-                    continue
             visited.add(url)
 
             try:
@@ -895,7 +879,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
             except ChallengeError as e:
                 if page_count == 0:
                     raise RuntimeError(
-                        f'Anti-bot wall on {url} ({e.hint}) — enable "Bypass anti-bot", raise the retry count, or set a proxy.'
+                        f'Anti-bot wall on {url} ({e.hint}) — Resolve access with the site operator or import an authorized WARC capture.'
                     ) from e
                 log(f'[WARN] {e} — stopping crawl; packaging the {page_count} page(s) already in the WARC.')
                 break
@@ -903,7 +887,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                 if e.code == 429 or (e.code == 403 and page_count == 0):
                     if page_count == 0:
                         raise RuntimeError(
-                            f'HTTP {e.code} on {url} — the site refuses this crawler (enable bypass, raise retries, or set a proxy).'
+                            f'HTTP {e.code} on {url} — the site refused the crawl. Check permissions or try again later.'
                         ) from e
                     log(f'[WARN] HTTP {e.code} on {url} — rate limited; packaging the {page_count} page(s) already in the WARC.')
                     break
@@ -967,8 +951,6 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                     au = canonical_url(au)
                     if au in assets_fetched or not au.startswith(('http://', 'https://')):
                         return None, ''
-                    if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', au):
-                        return None, ''
                     assets_fetched.add(au)
                     try:
                         ar = client.fetch(au, timeout=12, max_bytes=max_asset_bytes, referer=referer, asset=True)
@@ -985,6 +967,8 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                                     _fetch_asset(urllib.parse.urljoin(target, cu), max_asset_bytes=4 * 1024 * 1024,
                                                  follow_css=False, referer=target)
                         return adata, act
+                    except JobCancelled:
+                        raise
                     except Exception:
                         return None, ''
 
@@ -1214,7 +1198,7 @@ def build_full_site_mirror(start_url, slug, title,
                            start_page_mode='homepage',
                            clean_content=False, use_ai=False, ai_cfg=None,
                            language='eng', description='', enable_ftindex=True,
-                           delete_warc_cache=True, log=print, progress_cb=None, stop_event=None):
+                           delete_warc_cache=True, log=print, progress_cb=None, stop_event=None, challenge_handler=None):
     """
     Method 2C — Full Website Mirror (Entire Site -> ISO WARC -> Offline ZIM):
       - Crawls the entire domain (optionally including subdomains), NOT restricted to a subpath prefix.
@@ -1232,29 +1216,17 @@ def build_full_site_mirror(start_url, slug, title,
     parsed_start = urllib.parse.urlparse(norm_start)
     host = (parsed_start.hostname or '').lower()
 
-    client = CrawlClient(stop_event=stop_event, log=log)
+    client = CrawlClient(stop_event=stop_event, log=log, challenge_handler=challenge_handler)
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
-    respect_robots = client.respect_robots
-
-    rp = None
-    robots_sitemaps = []
-    if respect_robots or use_sitemap:
-        rp, robots_sitemaps, cd = client.load_robots(
-            parsed_start.scheme, parsed_start.netloc,
-            enforce=respect_robots, want_sitemaps=use_sitemap, timeout=10,
-        )
-        if rp is not None:
-            if cd:
-                delay = max(delay, float(cd))
-            log(f'Loaded robots.txt (polite delay={delay:.1f}s)')
-        if not respect_robots:
-            log('robots.txt rules ignored (respect_robots disabled)')
+    robots_sitemaps = client.discover_robots_sitemaps(parsed_start.scheme,parsed_start.netloc) if use_sitemap else []
+    if robots_sitemaps:
+        log(f'Discovered {len(robots_sitemaps)} sitemap hint(s) from robots.txt')
 
     excl = _parse_exclude_patterns(exclude_patterns) if str(exclude_patterns or '').strip() else list(DEFAULT_EXCLUDES)
     max_pages = max(1, min(10000, int(max_pages or 500)))
-    max_depth = max(0, min(15, int(max_depth or 6)))
+    max_depth = max(0, min(15, int(6 if max_depth is None else max_depth)))
     max_bytes = max(0, int(max_size_mb or 0)) * 1024 * 1024
 
     slug = slugify(slug or title or _base_domain(host))
@@ -1270,7 +1242,7 @@ def build_full_site_mirror(start_url, slug, title,
     visited = set()
     assets_fetched = set()
 
-    if use_sitemap:
+    if use_sitemap and max_depth > 0:
         sm_urls = _discover_sitemap_urls(
             client, norm_start, host, include_subdomains, excl,
             robots_sitemaps=robots_sitemaps, max_urls=min(max_pages * 2, 5000),
@@ -1303,8 +1275,6 @@ def build_full_site_mirror(start_url, slug, title,
         au = canonical_url(au)
         if au in assets_fetched or not au.startswith(('http://', 'https://')):
             return None, ''
-        if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', au):
-            return None, ''
         if max_bytes > 0 and bytes_fetched >= max_bytes:
             return None, ''
         assets_fetched.add(au)
@@ -1318,6 +1288,8 @@ def build_full_site_mirror(start_url, slug, title,
             asset_count += 1
             bytes_fetched += len(adata)
             return adata, act
+        except JobCancelled:
+            raise
         except Exception:
             return None, ''
 
@@ -1335,12 +1307,6 @@ def build_full_site_mirror(start_url, slug, title,
             if _is_excluded_url(url, excl):
                 skipped_excl += 1
                 continue
-            if rp and not rp.can_fetch(ccfg.get('user_agent') or '*', url):
-                if page_count == 0:
-                    log(f'[WARN] robots.txt blocks the start URL — crawling it anyway')
-                else:
-                    log(f'↷ Skipped by robots.txt: {url}')
-                    continue
             visited.add(url)
 
             try:
@@ -1352,7 +1318,7 @@ def build_full_site_mirror(start_url, slug, title,
             except ChallengeError as e:
                 if page_count == 0:
                     raise RuntimeError(
-                        f'Anti-bot wall on {url} ({e.hint}) — enable "Bypass anti-bot", raise the retry count, or set a proxy.'
+                        f'Anti-bot wall on {url} ({e.hint}) — Resolve access with the site operator or import an authorized WARC capture.'
                     ) from e
                 log(f'[WARN] {e} — stopping crawl; packaging the {page_count} page(s) already archived.')
                 break
@@ -1360,7 +1326,7 @@ def build_full_site_mirror(start_url, slug, title,
                 if e.code == 429 or (e.code == 403 and page_count == 0):
                     if page_count == 0:
                         raise RuntimeError(
-                            f'HTTP {e.code} on {url} — the site refuses this crawler (enable bypass, raise retries, or set a proxy).'
+                            f'HTTP {e.code} on {url} — the site refused the crawl. Check permissions or try again later.'
                         ) from e
                     log(f'[WARN] HTTP {e.code} on {url} — rate limited; packaging the {page_count} page(s) already archived.')
                     break
@@ -1431,7 +1397,7 @@ def build_full_site_mirror(start_url, slug, title,
                     pu = urllib.parse.urlparse(nu)
                     if not _host_in_scope(pu.hostname, host, include_subdomains):
                         continue
-                    if include_pdfs and pu.path.lower().endswith('.pdf'):
+                    if include_pdfs and depth < max_depth and pu.path.lower().endswith('.pdf'):
                         pdata, _ = _fetch_asset(nu, max_asset_bytes=25 * 1024 * 1024, referer=final_url)
                         if pdata:
                             pdf_count += 1

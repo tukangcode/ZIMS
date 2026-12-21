@@ -58,8 +58,8 @@ DEFAULT_CONFIG = {
     'crawl': {
         'user_agent': 'LunaWebArchiver/1.0 (+offline-archive)',
         'delay_sec': 0.8,
-        'respect_robots': True,
-        'bypass_antibot': True,
+        'bypass_antibot': True,  # legacy setting; challenges always detected
+        'challenge_plugin': 'disabled',
         'retry_max': 3,
         'timeout_sec': 20,
         'proxy': '',
@@ -124,10 +124,11 @@ def load_config():
         except Exception:
             pass
     cr = cfg['crawl']
+    cr.pop('respect_robots', None)
     cr['delay_sec'] = clamp_float(cr.get('delay_sec'), DEFAULT_CONFIG['crawl']['delay_sec'], 0.0, 30.0)
     cr['timeout_sec'] = int(clamp_float(cr.get('timeout_sec'), DEFAULT_CONFIG['crawl']['timeout_sec'], 5, 120))
     cr['retry_max'] = int(clamp_float(cr.get('retry_max'), DEFAULT_CONFIG['crawl']['retry_max'], 0, 8))
-    for bk in ('respect_robots', 'bypass_antibot'):
+    for bk in ('bypass_antibot',):
         cr[bk] = as_bool(cr.get(bk), DEFAULT_CONFIG['crawl'][bk])
     return cfg
 
@@ -141,15 +142,19 @@ def save_config(new_cfg):
         cfg['ai'].update(ai_in)
     if isinstance(new_cfg.get('crawl'), dict):
         cr = dict(new_cfg['crawl'])
+        cr.pop('respect_robots', None)
         if 'delay_sec' in cr:
             cr['delay_sec'] = round(clamp_float(cr.get('delay_sec'), 0.8, 0.0, 30.0), 3)
         if 'timeout_sec' in cr:
             cr['timeout_sec'] = int(clamp_float(cr.get('timeout_sec'), 20, 5, 120))
         if 'retry_max' in cr:
             cr['retry_max'] = int(clamp_float(cr.get('retry_max'), 3, 0, 8))
-        for bk in ('respect_robots', 'bypass_antibot'):
+        for bk in ('bypass_antibot',):
             if bk in cr:
                 cr[bk] = as_bool(cr[bk], DEFAULT_CONFIG['crawl'][bk])
+        if 'challenge_plugin' in cr:
+            mode = str(cr.get('challenge_plugin') or 'disabled').strip().lower()
+            cr['challenge_plugin'] = mode if mode in ('disabled', 'session_handoff') else 'disabled'
         if 'proxy' in cr:
             cr['proxy'] = str(cr['proxy'] or '').strip()
             cr['proxy_chain'] = cr['proxy']  # chain alias keeps one source of truth
