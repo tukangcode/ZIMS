@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import jobs
+from . import jobs, mobile
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILDERS = {
@@ -31,7 +31,8 @@ def bounded(low, high):
 
 
 def parser():
-    root = argparse.ArgumentParser(prog='zims', description='ZIM Maker Studio | Linux and Windows',
+    # A shortened --background could otherwise be re-parsed by a child.
+    root = argparse.ArgumentParser(prog='zims', description='ZIM Maker Studio | Linux, Windows and Termux',
                                    epilog='Run zims without arguments for the interactive menu.')
     commands = root.add_subparsers(dest='command', required=True)
     commands.add_parser('tui', help='Open the terminal menu')
@@ -41,6 +42,9 @@ def parser():
     gui.add_argument('--port', type=bounded(1, 65535))
     verify = commands.add_parser('verify', help='Check a ZIM and print SHA-256')
     verify.add_argument('archive', type=Path)
+    if mobile.is_termux():
+        opener = commands.add_parser('open', help='Open a ZIM with Kiwix via the Android chooser')
+        opener.add_argument('archive', type=Path)
     serve = commands.add_parser('serve', help='Serve one library with Terra and Kiwix')
     serve.add_argument('folder', type=Path)
     serve.add_argument('--port', type=bounded(1, 65535), default=8443, help='Preferred port (8443)')
@@ -50,12 +54,15 @@ def parser():
     build = commands.add_parser('build', help='Build and verify a new ZIM')
     types = build.add_subparsers(dest='kind', required=True)
     for name, description in BUILDERS.items():
-        p = types.add_parser(name, help=description, description=description)
+        p = types.add_parser(name, allow_abbrev=False, help=description, description=description)
         p.add_argument('source', help={'web': 'Starting URL', 'warc': 'Capture file',
                        'media': 'Media folder, HTTP(S) URL or @channel'}.get(name, 'Source folder'))
         p.add_argument('-o', '--output', type=Path, help='Destination .zim (default ./<source>.zim)')
         p.add_argument('--title', help='Archive title (default output stem)')
         p.add_argument('--force', action='store_true', help='Replace an existing ZIM only after verification')
+        p.add_argument('--low-memory', action=argparse.BooleanOptionalAction, default=mobile.is_termux(),
+                       help='One ZIM worker, one video encoding thread, no book covers (default on Termux)')
+        p.add_argument('--background', action='store_true', help='Run separately and print a private log path')
         if name == 'books':
             p.add_argument('--theme', choices=THEMES, default=THEMES[0])
             p.add_argument('--pick', action='append', help='Include a relative document path (repeatable)')
@@ -77,12 +84,21 @@ def doctor():
         if not present:
             missing.append(module)
         print(f'  {module:16} {"OK" if present else "missing"}')
+    try:
+        mobile.require_writer()
+        print('  libzim.writer    OK')
+    except RuntimeError as exc:
+        missing.append('libzim.writer')
+        print(f'  {exc}')
+    if mobile.is_termux():
+        print('Android downloads:', mobile.downloads() or 'Unavailable. Run termux-setup-storage for access.')
     print('External tools (only needed for the indicated features)')
     for tool, feature in [('ffmpeg', 'media'), ('yt-dlp', 'online media'),
                           ('kiwix-serve', 'serve'), ('kiwix-manage', 'library metadata')]:
         print(f'  {tool:16} {shutil.which(tool) or "missing"} ({feature})')
     if missing:
-        print('Install source dependencies with python -m pip install -r requirements.txt')
+        print('Run bash install-termux.sh' if mobile.is_termux() else
+              'Install source dependencies with python -m pip install -r requirements.txt')
     return int(bool(missing))
 
 
@@ -123,8 +139,16 @@ def main(argv=None):
             serve(args)
         elif args.command == 'verify':
             jobs.verify(args.archive.expanduser())
+        elif args.command == 'open':
+            mobile.open_archive(args.archive)
         elif args.command == 'build':
-            jobs.build(args)
+            mobile.require_writer()
+            if args.background:
+                # Remove only the option, never a positional argument after --.
+                argv.remove('--background')
+                mobile.background(argv)
+            else:
+                jobs.build(args)
         return 0
     except KeyboardInterrupt:
         print('Cancelled.', file=sys.stderr)

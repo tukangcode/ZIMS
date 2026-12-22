@@ -10,9 +10,16 @@ case "$(pwd -P)" in
   /storage/*|/sdcard/*|/mnt/media_rw/*) echo 'Clone ZIMS under Termux HOME, outside shared storage.' >&2; exit 1 ;;
 esac
 
+case "${1:-}" in
+  ""|--full) ;;
+  *) echo 'Usage: bash install-termux.sh [--full]' >&2; exit 2 ;;
+esac
 apt-get update
 apt-get install -y python python-pip python-ensurepip-wheels libzim clang pkg-config \
     python-lxml python-pillow python-psutil python-cryptography
+if [ "${1:-}" = --full ]; then
+    apt-get install -y ffmpeg kiwix-tools
+fi
 python -m venv --system-site-packages .venv-termux
 py=.venv-termux/bin/python
 "$py" -c 'import ctypes.util, platform; print(platform.machine(), "system libzim:", ctypes.util.find_library("zim"))'
@@ -27,4 +34,20 @@ fi
 "$py" -c 'from libzim.reader import Archive; from libzim.writer import Creator, FileProvider, Hint; print("ZIM reader and writer loaded")'
 "$py" -m pip install -r requirements.txt
 "$py" zims.py doctor
-echo 'Launch ZIMS with bash zims'
+# Exercise the whole native writer, not just the Python import.
+sample=$(mktemp -d)
+trap 'rm -rf -- "$sample"' EXIT
+mkdir "$sample/Books"
+echo "ZIMS on Termux" > "$sample/Books/hello.txt"
+bash zims build books "$sample/Books" -o "$sample/hello.zim"
+bash zims verify "$sample/hello.zim"
+
+# Keep existing user commands untouched.
+wrapper="$PREFIX/bin/zims"
+if [ ! -e "$wrapper" ] && [ ! -L "$wrapper" ]; then
+    (set -C; printf '#!%s/bin/bash\nexec bash %q "$@"\n' "$PREFIX" "$PWD/zims" > "$wrapper")
+    chmod 755 "$wrapper"
+    echo 'Run zims from any directory.'
+else
+    echo 'Existing zims command left in place. Use bash zims in this checkout.'
+fi

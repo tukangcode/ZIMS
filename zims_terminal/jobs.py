@@ -22,11 +22,11 @@ def progress(phase, percent, detail=''):
 
 
 @contextmanager
-def engine_dirs(root):
-    previous = {key: os.environ.get(key) for key in ('LUNA_DATA_DIR', 'LILITH_DATA_DIR')}
+def engine_dirs(root, low_memory=False):
+    previous = {key: os.environ.get(key) for key in ('LUNA_DATA_DIR', 'LILITH_DATA_DIR', 'ZIMS_LOW_MEMORY')}
     try:
-        for key in previous:
-            os.environ[key] = root
+        os.environ['LUNA_DATA_DIR'] = os.environ['LILITH_DATA_DIR'] = root
+        os.environ['ZIMS_LOW_MEMORY'] = '1' if low_memory else '0'
         yield
     finally:
         for key, value in previous.items():
@@ -126,6 +126,7 @@ def build_media(args, name, title, stop):
         pipeline.fetch_video(item['id'], ws, title=item['title'], source_url=item.get('url', ''),
                              local_path=item.get('local_path', ''), audio_only=args.audio_only,
                              duration_hint=item.get('duration'), progress_cb=progress,
+                             threads=1 if args.low_memory else 0,
                              log=log, stop_event=stop)
     pipeline.build_manifest(ws, title, channel=videos[0].get('channel', ''), videos_spec=videos)
     return pipeline.build_zim(str(Path(pipeline.OUT_DIR) / (name + '.zim')), ws, title, name,
@@ -152,12 +153,13 @@ def build_luna(args, name, title, stop):
         from engines.m1_html_stitcher.stitcher import run_stitcher
         return run_stitcher(folder_path=str(source), **common)
     from engines.m5_documents.documents import build_documents_library
+    common.update(thumbnails=not args.low_memory, ui_theme=args.theme)
     if args.pick:
         paths = selected(documents(source), args.pick)
         files = [dict(name=p.name, path=str(p), category=str(p.relative_to(source).parent)
                       if p.parent != source else '') for p in paths]
-        return build_documents_library(uploaded_files=files, ui_theme=args.theme, **common)
-    return build_documents_library(folder_path=str(source), ui_theme=args.theme, **common)
+        return build_documents_library(uploaded_files=files, **common)
+    return build_documents_library(folder_path=str(source), **common)
 
 
 def publish(staged, target, force):
@@ -169,13 +171,15 @@ def publish(staged, target, force):
     if os.name == 'nt':
         os.rename(staged, target)
         return
-    try:
-        os.link(staged, target)
-        return
-    except FileExistsError:
-        raise
-    except OSError:
-        pass
+    link = getattr(os, 'link', None)  # Android Python can omit os.link.
+    if link is not None:
+        try:
+            link(staged, target)
+            return
+        except FileExistsError:
+            raise
+        except OSError:
+            pass
     with target.open('xb') as placeholder:
         reserved = os.fstat(placeholder.fileno())
     try:
@@ -200,7 +204,7 @@ def build(args):
     # Engines resolve their data directories at import time. Each invocation gets
     # a fresh workspace on the output volume, never the GUI's existing cache.
     with tempfile.TemporaryDirectory(prefix='.zims-', dir=target.parent) as tmp:
-        with engine_dirs(tmp), cancellable() as stop:
+        with engine_dirs(tmp, args.low_memory), cancellable() as stop:
             builder = build_media if args.kind == 'media' else build_luna
             result = builder(args, name, title, stop)
             from hub.sneakernet import verify_zim

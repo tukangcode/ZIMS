@@ -162,6 +162,8 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
             def get_filename(self): return self._p
     
         creator = Creator(pending)
+        if os.environ.get('ZIMS_LOW_MEMORY') == '1':
+            creator.config_nbworkers(1)
         creator.config_verbose(False)
         creator.config_clustersize(1024 * 1024)
         lang3 = (language or 'eng').strip()[:3] or 'eng'

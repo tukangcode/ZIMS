@@ -40,6 +40,8 @@ class Terminal(unittest.TestCase):
     def run_cli(self, *args, code=0, launcher=False):
         if launcher:
             cmd = [str(ROOT / ('zims.cmd' if os.name == 'nt' else 'zims'))]
+            if sys.platform == 'android':
+                cmd.insert(0, 'bash')
         else:
             cmd = [sys.executable, '-B', '-X', 'utf8', str(ROOT / 'zims.py')]
         proc = subprocess.run([*cmd, *args], cwd=self.root, stdin=subprocess.DEVNULL,

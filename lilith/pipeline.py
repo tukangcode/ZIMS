@@ -2339,6 +2339,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         total_files = len(files)
         n = 0
         creator = Creator(pending)
+        if os.environ.get('ZIMS_LOW_MEMORY') == '1':
+            creator.config_nbworkers(1)
         creator.config_verbose(False)
         creator.config_clustersize(1024 * 1024)
         creator.config_indexing(True, lang3)
