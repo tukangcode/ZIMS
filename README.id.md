@@ -12,7 +12,7 @@ Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM**
 
 **[Panduan terminal Linux dan Windows](TERMINAL.md)** · Fitur eksperimental dari kode sumber. Jalankan `./zims` atau `.\zims.cmd` untuk membuka menu interaktif. Tambahkan perintah seperti `build books`, `verify`, atau `serve` untuk menjalankan tugas langsung.
 
-**[Android / Termux](TERMUX.md)** · Dukungan eksperimental ARM64. Jalankan `bash install-termux.sh --full` di Termux untuk memasang dan menguji pembuat ZIM native.
+**[Android / Termux](TERMUX.md)** · Dukungan eksperimental ARM64. Jalankan `bash install-termux.sh --full` di Termux untuk memasang dan menguji pembuat ZIM ARM64 tanpa compiler.
 
 ## Panduan cepat
 

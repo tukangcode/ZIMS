@@ -12,7 +12,7 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 
 **[Terminal guide for Linux and Windows](TERMINAL.md)** · Experimental source feature. Start the interactive menu with `./zims` or `.\zims.cmd`, or pass a command such as `build books`, `verify` or `serve`.
 
-**[Android / Termux](TERMUX.md)** · Experimental ARM64 support. Run `bash install-termux.sh --full` inside Termux to build the native writer and test it with a small ZIM.
+**[Android / Termux](TERMUX.md)** · Experimental ARM64 support. Run `bash install-termux.sh --full` inside Termux to install the prebuilt native writer and test it with a small ZIM.
 
 ## Quick start
 

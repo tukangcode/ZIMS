@@ -1,6 +1,6 @@
 # ZIMS Termux handoff
 
-Work in progress on `wip/termux-jobs-setup-preview`, based on `feature/termux` at `4413187`. Continue on this branch or branch from it. Keep the working Termux installer available on the base branch while testing.
+Termux 2.0 development is on `feature/termux-2.0`, based on `wip/termux-jobs-setup-preview` at `1799592`. See TERMUX.md for prebuilt installation and maintenance.
 
 ## What works on the base branch
 

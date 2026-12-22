@@ -4,7 +4,7 @@ The experimental terminal frontend runs from a source checkout on Linux and Wind
 Run the launcher with no arguments to open a keyboard menu. Pass a command to run
 the same task directly in a script or SSH session. Existing Hub launchers still work.
 
-For **Android ARM64**, use the [Termux setup guide](TERMUX.md). Run `bash install-termux.sh --full` from a checkout under Termux HOME. The installer compiles Python bindings against Termux's native libzim and checks a real archive before installing the launcher. The Android menu offers storage shortcuts and opening a ZIM with Kiwix.
+For **Android ARM64**, use the [Termux setup guide](TERMUX.md). Run `bash install-termux.sh --full` from a checkout under Termux HOME. The installer installs prebuilt Python 3.14 bindings for Termux libzim and checks a real archive before installing the launcher. The Android menu offers storage shortcuts and opening a ZIM with Kiwix.
 
 ## First run
 

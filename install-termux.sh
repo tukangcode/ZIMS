@@ -28,6 +28,8 @@ if [ "$#" != 2 ] || [ ! -f "$2" ]; then
 fi
 echo '[2/6] Installing runtime packages only'
 apt-get update
+# Termux python-cryptography asks pip for CFFI in its package setup hook.
+PIP_NO_INDEX=1 PIP_FIND_LINKS="$PWD/$bundle" PIP_ONLY_BINARY=:all: \
 apt-get install --no-install-recommends -y python python-pip python-ensurepip-wheels libzim termux-tools \
     python-lxml python-pillow python-psutil python-cryptography
 if [ "$1" = --full ]; then
@@ -47,7 +49,8 @@ fi
 "$py" -m pip install --no-index --no-deps --force-reinstall "$2"
 "$py" -c 'from libzim.reader import Archive; from libzim.writer import Creator, FileProvider, Hint; print("ZIM reader and writer loaded")'
 echo '[4/6] Installing Python packages and checking dependencies'
-"$py" -m pip install --only-binary=:all: --no-cache-dir -r requirements.txt
+"$py" -m pip install --find-links "$bundle" --only-binary=:all: --no-cache-dir -r requirements.txt
+"$py" -c 'import _cffi_backend; from cryptography.hazmat.bindings import _rust'
 "$py" zims.py doctor
 # Exercise the whole native writer, not just the Python import.
 echo '[5/6] Writing and verifying a test archive'

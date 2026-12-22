@@ -1,10 +1,10 @@
-# ZIMS di Termux
+# ZIMS Termux 2.0
 
-**Eksperimental · Android ARM64.** Jalankan CLI dan menu ZIMS langsung di Termux tanpa root. ZIMS bisa membuat arsip baru dan memeriksa arsip yang sudah ada. Kiwix Android bisa dipakai untuk membacanya.
+**Eksperimental · Android ARM64 · Python 3.14.** Jalankan CLI dan menu ZIMS langsung di Termux tanpa root. ZIMS bisa membuat arsip baru dan memeriksa arsip yang sudah ada. Kiwix Android bisa dipakai untuk membacanya.
 
 ## Instalasi
 
-Gunakan [Termux](https://github.com/termux/termux-app#installation) yang masih didukung. Simpan kode di folder pribadi Termux agar Python bisa menjalankan program dan membuat virtual environment. Siapkan internet dan ruang kosong untuk compiler, file sementara, serta hasil arsip.
+Gunakan [Termux](https://github.com/termux/termux-app#installation) yang masih didukung. Simpan kode di folder pribadi Termux agar Python bisa menjalankan program dan membuat virtual environment. Siapkan internet dan ruang kosong untuk paket runtime, file sementara, serta hasil arsip.
 
 Perbarui semua paket Termux sebelum memasang Git. `pkg update` hanya memperbarui daftar paket. [Termux tidak mendukung pembaruan sebagian](https://github.com/termux/termux-packages/wiki/Termux-execution-environment). Tinjau perubahan yang ditawarkan saat menjalankan `pkg upgrade`.
 
@@ -16,20 +16,39 @@ Setelah muncul `git version ...`, jalankan blok berikut. Tanda `&&` menghentikan
 
 ```sh
 cd "$HOME" &&
-git clone --depth 1 -b feature/termux https://github.com/tukangcode/ZIMS.git ZIMS-Termux &&
+git clone --depth 1 -b feature/termux-2.0 https://github.com/tukangcode/ZIMS.git ZIMS-Termux &&
 cd ZIMS-Termux &&
 bash install-termux.sh --full &&
 zims
 ```
 
 - Untuk buku, HTML, situs web dan WARC saja, jalankan `bash install-termux.sh` tanpa `--full`. Tambahkan `--full` untuk memasang FFmpeg dan server lokal berbasis libkiwix. Installer bisa dijalankan lagi di folder yang sama.
-- Instalasi pertama mengompilasi modul Python. Biarkan Termux tetap terbuka sampai muncul hasil verifikasi arsip contoh. Waktu dan ruang yang dibutuhkan bergantung pada HP dan paket yang sudah terpasang.
+- Installer memeriksa checksum dan memasang modul Python ARM64 siap pakai. Tidak perlu memasang compiler. Biarkan Termux tetap terbuka sampai muncul hasil verifikasi arsip contoh. Waktu dan ruang yang dibutuhkan bergantung pada HP dan paket yang sudah terpasang.
 - Installer memasang paket Termux, membuat `.venv-termux`, lalu membuat launcher `$PREFIX/bin/zims` bila nama itu masih tersedia. Kalau sudah ada perintah lain bernama `zims`, jalankan `bash zims` dari folder repo.
 - Jalankan `zims doctor`. Pastikan baris `libzim.writer` menunjukkan `OK`. Alat eksternal yang belum terpasang hanya memengaruhi fitur terkait.
 
+## Pindah dari versi lama
+
+Jika folder repo sudah ada, gunakan checkout yang sama agar launcher lama tetap mengarah ke folder yang benar. Simpan perubahan lokal terlebih dahulu. Perintah berikut ditujukan untuk perpindahan pertama.
+
+```sh
+cd "$HOME/ZIMS-Termux" &&
+git fetch --depth 1 origin feature/termux-2.0 &&
+git switch -c feature/termux-2.0 FETCH_HEAD &&
+bash install-termux.sh --full &&
+zims doctor
+```
+
+Installer tidak menghapus compiler atau cache lama. Paket Termux dipakai bersama aplikasi lain. Tinjau paket yang terpasang dan simulasi perubahan sebelum mempertimbangkan penghapusan.
+
+```sh
+du -sh "$PREFIX" .venv-termux
+apt -s remove clang llvm
+```
+
 ## Ruang penyimpanan
 
-Pada pengujian ARM64, APT memperkirakan 126 MB unduhan dan 734 MB ruang untuk paket dasar. Opsi `--full` menambah 31 MB unduhan dan 132 MB ruang. Lingkungan Python terpisah memakai sekitar 56 MiB. Hasil bergantung pada paket yang sudah ada. Sediakan ruang tambahan untuk kompilasi, file sementara, dan arsip. Tiga paket compiler (clang, libllvm, llvm) memakai sekitar 417 MiB karena binding libzim dikompilasi di perangkat. Paket Termux bisa dipakai bersama program lain. Installer tidak menghapus paket lama.
+Binding libzim dan pembaca Kiwix di dalam repo berukuran sekitar 640 KB. Installer juga menyertakan CFFI dan pycparser untuk dependensi python-cryptography. Python, libzim C++, pustaka gambar, dan paket runtime lainnya tetap diperlukan. Hindari `--full` bila tidak perlu FFmpeg dan server Kiwix. Sisakan ruang untuk file sementara dan hasil arsip.
 
 ## Coba tanpa izin penyimpanan
 
@@ -102,6 +121,6 @@ Setelah versi Git tampil, ulangi blok unduhan dari `cd "$HOME"`. Jangan menggant
 
 - Jalankan `uname -m` untuk memeriksa arsitektur. Target pengujian adalah `aarch64`. Perangkat 32-bit belum diuji.
 - Jika paket berubah setelah memperbarui Python atau libzim, jalankan ulang installer dari folder repo. Hindari mengganti modul hasil kompilasi dengan wheel Android dari PyPI.
-- [Wheel Android resmi](https://github.com/openzim/python-libzim#installation) versi 4.1.0 hanya menyediakan pembaca. Installer mengompilasi binding Python dengan `USE_SYSTEM_LIBZIM=1` terhadap [pustaka C++ Termux](https://github.com/termux/termux-packages/blob/master/packages/libzim/build.sh). Setelah itu installer membuat dan memverifikasi ZIM kecil untuk menguji fungsi tulis.
-- Bila kompilasi native gagal, alternatifnya adalah [Ubuntu melalui PRoot-Distro](https://github.com/termux/proot-distro#quick-start). Pasang Git, python3-venv dan ca-certificates di Ubuntu. Gunakan checkout terpisah di HOME Ubuntu dan ikuti [langkah Linux](TERMINAL.md#first-run).
+- Jika checksum gagal, periksa checkout Git. Jangan lewati verifikasi. Jika versi Python atau ABI berubah, gunakan bundle yang sesuai. Modul ini membutuhkan `libpython3.14.so` meskipun nama file memuat `abi3`.
+- [Workflow build](.github/workflows/termux-prebuilt.yml) mengompilasi binding [python-libzim 4.1.0](https://github.com/openzim/python-libzim/tree/4.1.0) dengan `USE_SYSTEM_LIBZIM=1` serta [pembaca Kiwix](packaging/termux/reader.cpp). [Build awal](https://github.com/tukangcode/ZIMS/actions/runs/51002956351) memakai libzim 9.9.1 dan libkiwix 15.0.0. [Build CFFI](https://github.com/tukangcode/ZIMS/actions/runs/51003572513) menyertakan cffi 2.1.1 dan pycparser 3.12. Untuk pembaruan, verifikasi artifact, ganti seluruh bundle beserta SHA256SUMS di `packaging/termux/arm64`, sesuaikan pemeriksaan versi Python bila perlu, lalu uji di container bersih. Workflow build tidak otomatis mengubah repo.
 - Pengujian otomatis memakai [container Termux ARM64](https://github.com/termux/termux-docker). Pemilih aplikasi Kiwix, izin penyimpanan, dan ketahanan proses latar belakang perlu diuji di HP fisik.
