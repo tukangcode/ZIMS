@@ -6,13 +6,19 @@
 
 Gunakan [Termux](https://github.com/termux/termux-app#installation) yang masih didukung. Simpan kode di folder pribadi Termux agar Python bisa menjalankan program dan membuat virtual environment. Siapkan internet dan ruang kosong untuk compiler, file sementara, serta hasil arsip.
 
+Perbarui semua paket Termux sebelum memasang Git. `pkg update` hanya memperbarui daftar paket. [Termux tidak mendukung pembaruan sebagian](https://github.com/termux/termux-packages/wiki/Termux-execution-environment). Tinjau perubahan yang ditawarkan saat menjalankan `pkg upgrade`.
+
 ```sh
-pkg update
-pkg install git
-cd "$HOME"
-git clone --depth 1 -b feature/termux https://github.com/tukangcode/ZIMS.git ZIMS-Termux
-cd ZIMS-Termux
-bash install-termux.sh --full
+pkg update && pkg upgrade && pkg install openssl git && git --version
+```
+
+Setelah muncul `git version ...`, jalankan blok berikut. Tanda `&&` menghentikan rangkaian perintah jika salah satu langkah gagal.
+
+```sh
+cd "$HOME" &&
+git clone --depth 1 -b feature/termux https://github.com/tukangcode/ZIMS.git ZIMS-Termux &&
+cd ZIMS-Termux &&
+bash install-termux.sh --full &&
 zims
 ```
 
@@ -62,6 +68,20 @@ Mode **Background** menampilkan PID dan lokasi log di `~/.local/state/zims/`. Pe
 Untuk melayani koleksi lokal dengan Terra, gunakan `zims serve FOLDER` lalu buka alamat yang tercetak. Terra menggunakan pustaka libkiwix di Termux dan hanya memuat arsip dalam folder yang dipilih. Tekan Ctrl+C dan jalankan kembali server setelah menambah atau menghapus arsip. Opsi `--lan` membuka akses tanpa kata sandi ke jaringan. Pakai hanya di jaringan tepercaya.
 
 ## Jika instalasi gagal
+
+### Git gagal dijalankan karena `libcrypto.so.4`
+
+Jika muncul `CANNOT LINK EXECUTABLE "git"`, Git belum bisa mengunduh repo. Pesan tentang folder, installer, atau perintah `zims` yang hilang bisa ikut muncul. Jalankan blok pembaruan paket di atas. Jika `pkg` ikut gagal dijalankan atau Git tetap gagal memuat OpenSSL, coba lewat APT.
+
+```sh
+apt update && apt full-upgrade &&
+apt install --reinstall openssl git &&
+git --version
+```
+
+Setelah versi Git tampil, ulangi blok unduhan dari `cd "$HOME"`. Jangan mengganti `libcrypto.so.4` dengan symlink ke versi lama. Jika masih gagal, simpan pesan kesalahan pertama dan hasil `apt policy openssl git` untuk diagnosis.
+
+### Kendala lain
 
 - Jalankan `uname -m` untuk memeriksa arsitektur. Target pengujian adalah `aarch64`. Perangkat 32-bit belum diuji.
 - Jika paket berubah setelah memperbarui Python atau libzim, jalankan ulang installer dari folder repo. Hindari mengganti modul hasil kompilasi dengan wheel Android dari PyPI.
