@@ -1,7 +1,7 @@
 name: Terminal
 on:
   push:
-    branches: [feature/terminal, main]
+    branches: [feature/terminal, feature/termux, main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -46,6 +46,8 @@ jobs:
         run: python tests/imports.py
       - name: CLI, launchers, keyboard navigation and offline builds
         run: python tests/test_terminal.py
+      - name: Mobile feature regressions
+        run: python tests/test_mobile.py
       - name: Check a running local Terra catalog on Linux
         if: runner.os == 'Linux'
         env:

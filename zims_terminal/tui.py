@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,8 +14,9 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import HSplit, Layout
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import CheckboxList, Label, RadioList
+from prompt_toolkit.utils import get_cwidth
 
-from . import jobs
+from . import jobs, mobile
 from .cli import BUILDERS, ROOT, THEMES
 
 STYLE = Style.from_dict({
@@ -34,6 +36,33 @@ HOME = [
 ]
 
 
+PHONE_HOME = [
+    ('books', 'Books / PDF / EPUB'), ('web', 'Website'), ('media', 'Video / audio'),
+    ('html', 'HTML / Markdown'), ('warc', 'WARC / WACZ'), ('verify', 'Verify ZIM'),
+    ('serve', 'Serve library'), ('doctor', 'Check setup'), ('open', 'Open in Kiwix'),
+]
+
+
+def compact():
+    return mobile.is_termux() or shutil.get_terminal_size().columns < 56
+
+
+def fit(text, cells):
+    """Do not let long filenames or wide characters push controls off screen."""
+    if get_cwidth(text) <= cells:
+        return text
+    # Keep short labels and file extensions visible on the same line.
+    prefix = text[:7] if cells >= 20 else ''
+    suffix = []
+    cells -= get_cwidth(prefix) + 1
+    for char in reversed(text):
+        cells -= get_cwidth(char)
+        if cells < 0:
+            break
+        suffix.append(char)
+    return prefix + '…' + ''.join(reversed(suffix))
+
+
 class Back(Exception):
     pass
 
@@ -44,6 +73,9 @@ def menu(title, options, *, checked=None, help_text=''):
     if not options:
         raise ValueError('No supported files found')
     options = [(key, ''.join(c if c.isprintable() else ' ' for c in text)) for key, text in options]
+    if compact():
+        cells = max(8, shutil.get_terminal_size().columns - 8)
+        options = [(key, fit(text, cells)) for key, text in options]
     if multiple:
         widget = CheckboxList(values=options, default_values=checked)
     else:
@@ -52,6 +84,8 @@ def menu(title, options, *, checked=None, help_text=''):
                            select_character='>', close_character='')
     keys = KeyBindings()
     hint = ('Space toggle' if multiple else 'Number select') + '  |  Up/Down  Enter  Esc back  ? help  Q quit'
+    if compact():
+        hint = ('Space mark' if multiple else 'Enter OK') + '  Esc back  ?  Q'
     footer = Label(hint, style='class:hint')
 
     @keys.add('?', eager=True)
@@ -106,8 +140,22 @@ def ask(label, default='', path=False):
         print('Enter a value or press Esc.')
 
 
+def path_prompt(label, default='', *, output=False):
+    folder = mobile.downloads() if mobile.is_termux() else None
+    if folder:
+        choice = menu(label, [('type', 'Type path or URL' if 'URL' in label else 'Type path'),
+                              ('downloads', 'Downloads'), ('shared', 'Shared storage')])
+        if choice != 'type':
+            base = folder if choice == 'downloads' else Path.home() / 'storage' / 'shared'
+            default = str(base) + '/' + (Path(default).name if output else '')
+    hint = ' [Tab]' if compact() else ' [Tab completes, Esc back]'
+    return ask(label + hint, default, path=True)
+
+
 def command_text(argv):
     local = ROOT == Path.cwd()
+    if mobile.is_termux():
+        return shlex.join(['bash', 'zims' if local else str(ROOT / 'zims'), *argv])
     if os.name == 'nt':
         # Render PowerShell syntax. Execution below always uses an argument list.
         def quote(s):
@@ -126,6 +174,7 @@ def execute(argv):
         status = child.wait()
     if status:
         print(f'Command exited with status {status}.')
+    return status
 
 
 def choose_items(kind, source, limit, picks):
@@ -148,6 +197,8 @@ def build_menu(kind, source):
     output = str(jobs.default_output(kind, source))
     title, theme, picks = '', THEMES[0], []
     audio = False
+    phone = mobile.is_termux()
+    low_memory, background = phone, False
     limit = 10 if kind == 'media' and jobs.online(source) else None
     pages, depth = 20, 2
     while True:
@@ -173,11 +224,19 @@ def build_menu(kind, source):
         if kind in ('books', 'media'):
             argv.extend('--pick=' + key for key in picks)
             choices.append(('pick', 'Items    ' + (str(len(picks)) + ' selected' if picks else 'All in range')))
+        if phone:
+            choices.append(('low', 'Low RAM  ' + ('On' if low_memory else 'Off')))
+            choices.append(('background', 'Background  ' + ('On' if background else 'Off')))
+            if not low_memory:
+                argv.append('--no-low-memory')
+            if background:
+                argv.append('--background')
         if exists:
             argv.append('--force')
         preview = command_text(argv)
-        if len(preview) > 220:
-            preview = preview[:217] + '...'
+        limit_width = max(18, shutil.get_terminal_size().columns - 2) if compact() else 220
+        if get_cwidth(preview) > limit_width:
+            preview = fit(preview, limit_width)
             choices.append(('show', 'Show full command'))
         action = menu('Review\n' + preview, choices, help_text=BUILDERS[kind] + '. Esc changes the source.')
         try:
@@ -185,12 +244,19 @@ def build_menu(kind, source):
                 confirm = [(False, 'Keep existing file'), (True, 'Replace after verification')]
                 if exists and not menu('Replace ' + output + '?', confirm):
                     continue
-                execute(argv)
+                status = execute(argv)
+                if phone and status == 0 and not background and shutil.which('termux-open'):
+                    if menu('Verified', [(False, 'Home'), (True, 'Open in Kiwix')]):
+                        execute(['open', output])
                 return
+            if action == 'low':
+                low_memory = not low_memory
+            if action == 'background':
+                background = not background
             if action == 'show':
                 print(command_text(argv))
             if action == 'output':
-                output = ask('Output .zim [Tab completes]', output, path=True)
+                output = path_prompt('Output .zim', output, output=True)
             if action == 'title':
                 title = ask('Title', title or Path(output).stem)
             if action == 'theme':
@@ -216,12 +282,13 @@ def task(kind):
         execute([kind])
         return
     labels = {'web': 'Website URL', 'warc': 'Capture file', 'media': 'Folder, URL or @channel',
-              'verify': 'ZIM file', 'serve': 'Library folder'}
+              'verify': 'ZIM file', 'open': 'ZIM file', 'serve': 'Library folder'}
     source = ''
     while True:
         label = labels.get(kind, 'Source folder')
-        source = ask(label + (' [Esc back]' if kind == 'web' else ' [Tab completes, Esc back]'),
-                     source, path=kind != 'web')
+        if compact() and kind == 'media':
+            label = 'Path, URL or @handle'
+        source = ask(label + ' [Esc back]', source) if kind == 'web' else path_prompt(label, source)
         try:
             if kind in BUILDERS:
                 build_menu(kind, source)
@@ -232,7 +299,10 @@ def task(kind):
                                           (True, 'Trusted LAN / public to network, no password')])
                     if lan:
                         argv.append('--lan')
-                if menu('Review\n' + command_text(argv), [(True, 'Start'), (False, 'Change source')]):
+                preview = command_text(argv)
+                if compact():
+                    preview = fit(preview, max(18, shutil.get_terminal_size().columns - 2))
+                if menu('Review\n' + preview, [(True, 'Start'), (False, 'Change source')]):
                     execute(argv)
                 else:
                     continue
@@ -255,7 +325,9 @@ def home():
     try:
         while True:
             try:
-                kind = menu('Home', HOME, help_text='Choose a source to build an archive, verify a ZIM or serve a library.')
+                phone = mobile.is_termux()
+                kind = menu('Termux' if phone else 'Home', PHONE_HOME if phone else HOME,
+                            help_text='Press a number or use arrows and Enter. Esc goes back.')
             except Back:
                 return 0
             try:

@@ -1,0 +1,97 @@
+"""Termux-specific regressions, also runnable on desktop without Android."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / 'luna')]
+from zims_terminal import cli, jobs, mobile, tui
+
+
+class Mobile(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_reader_only_fails_before_download(self):
+        with patch.dict(sys.modules, {'libzim.writer': None}), patch.object(jobs, 'build') as build, \
+                patch.object(mobile, 'is_termux', return_value=True):
+            with self.assertRaisesRegex(RuntimeError, 'install-termux.sh'):
+                mobile.require_writer()
+            self.assertEqual(cli.main(['build', 'media', '@test']), 1)
+            build.assert_not_called()
+
+    def test_android_without_hard_links(self):
+        staged, target = self.root / 'temp', self.root / 'final.zim'
+        staged.write_bytes(b'new')
+        with patch.object(os, 'link', None, create=True):
+            jobs.publish(staged, target, False)
+            self.assertEqual(target.read_bytes(), b'new')
+            staged.write_bytes(b'other')
+            with self.assertRaises(FileExistsError):
+                jobs.publish(staged, target, False)
+            self.assertEqual(target.read_bytes(), b'new')
+
+    def test_low_memory_and_menu(self):
+        with patch.object(mobile, 'is_termux', return_value=True):
+            parser = cli.parser()
+            self.assertTrue(parser.parse_args(['build', 'books', 'Books']).low_memory)
+            with patch.object(tui, 'menu', side_effect=['low', 'background', 'run']), \
+                    patch.object(tui, 'execute') as execute:
+                tui.build_menu('books', str(self.root))
+                args = parser.parse_args(execute.call_args.args[0])
+                self.assertFalse(args.low_memory)
+                self.assertTrue(args.background)
+        with jobs.engine_dirs(str(self.root), low_memory=True):
+            self.assertEqual(os.environ['ZIMS_LOW_MEMORY'], '1')
+        for cells in (18, 28, 35):
+            value = tui.fit('Documents/' + '学' * 50 + '/Buku.zim', cells)
+            self.assertLessEqual(tui.get_cwidth(value), cells)
+            self.assertTrue(value.endswith('Buku.zim'))
+
+    def test_downloads_and_android_chooser(self):
+        folder = self.root / 'storage' / 'downloads'
+        folder.mkdir(parents=True)
+        archive = folder / 'Buku & PDF.zim'
+        archive.touch()
+        with patch.object(Path, 'home', return_value=self.root), \
+                patch.object(mobile, 'is_termux', return_value=True), \
+                patch.object(tui, 'menu', return_value='downloads'), patch.object(tui, 'ask') as ask:
+            tui.path_prompt('Output', archive.name, output=True)
+            self.assertEqual(ask.call_args.args[1], str(archive))
+        with patch.object(mobile.shutil, 'which', return_value='termux-open'), \
+                patch.object(mobile.subprocess, 'run') as dispatch:
+            mobile.open_archive(archive)
+            dispatch.assert_called_once_with(['termux-open', '--view', '--chooser', '--content-type',
+                                              'application/octet-stream', str(archive)], check=True)
+
+    def test_background_real_build(self):
+        folder = self.root / 'Books & Notes'
+        folder.mkdir()
+        (folder / 'book.txt').write_text('A small story about the moon and the tides.', encoding='utf-8')
+        path = self.root / 'Offline Books.zim'
+        cmd = [sys.executable, '-B', '-X', 'utf8', str(ROOT / 'zims.py')]
+        env = dict(os.environ, HOME=str(self.root), USERPROFILE=str(self.root))
+        start = subprocess.run([*cmd, 'build', 'books', folder.name, '-o', path.name,
+                                '--low-memory', '--background'], env=env, cwd=self.root,
+                               capture_output=True, encoding='utf8', timeout=30)
+        self.assertEqual(start.returncode, 0, start.stderr)
+        log = next((self.root / '.local' / 'state' / 'zims').glob('build-*.log'))
+        for _ in range(150):
+            result = log.read_text(encoding='utf8', errors='replace')
+            if 'Built and verified:' in result or 'ZIMS:' in result:
+                break
+            time.sleep(0.1)
+        self.assertIn('Built and verified:', result)
+        self.assertIn(str(log), start.stdout)
+        subprocess.run([*cmd, 'verify', str(path)], check=True, timeout=30)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

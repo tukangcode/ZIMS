@@ -31,7 +31,6 @@ def bounded(low, high):
 
 
 def parser():
-    # A shortened --background could otherwise be re-parsed by a child.
     root = argparse.ArgumentParser(prog='zims', description='ZIM Maker Studio | Linux, Windows and Termux',
                                    epilog='Run zims without arguments for the interactive menu.')
     commands = root.add_subparsers(dest='command', required=True)
@@ -54,6 +53,7 @@ def parser():
     build = commands.add_parser('build', help='Build and verify a new ZIM')
     types = build.add_subparsers(dest='kind', required=True)
     for name, description in BUILDERS.items():
+        # Detached jobs must be able to strip the exact --background option.
         p = types.add_parser(name, allow_abbrev=False, help=description, description=description)
         p.add_argument('source', help={'web': 'Starting URL', 'warc': 'Capture file',
                        'media': 'Media folder, HTTP(S) URL or @channel'}.get(name, 'Source folder'))
@@ -62,7 +62,7 @@ def parser():
         p.add_argument('--force', action='store_true', help='Replace an existing ZIM only after verification')
         p.add_argument('--low-memory', action=argparse.BooleanOptionalAction, default=mobile.is_termux(),
                        help='One ZIM worker, one video encoding thread, no book covers (default on Termux)')
-        p.add_argument('--background', action='store_true', help='Run separately and print a private log path')
+        p.add_argument('--background', action='count', default=0, help='Run separately and print a private log path')
         if name == 'books':
             p.add_argument('--theme', choices=THEMES, default=THEMES[0])
             p.add_argument('--pick', action='append', help='Include a relative document path (repeatable)')
@@ -145,7 +145,8 @@ def main(argv=None):
             mobile.require_writer()
             if args.background:
                 # Remove only the option, never a positional argument after --.
-                argv.remove('--background')
+                for _ in range(args.background):
+                    argv.remove('--background')
                 mobile.background(argv)
             else:
                 jobs.build(args)
