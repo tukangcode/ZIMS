@@ -1,0 +1,69 @@
+name: Before Christmas Windows
+on:
+  push:
+    branches: [before-christmas]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Assemble portable GUI and terminal from this commit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = (gh api repos/tukangcode/ZIMS/releases/tags/v2.3.3-beta.1 | ConvertFrom-Json).assets
+          $assets | Format-Table name,size,digest
+          $zip = @($assets | Where-Object { $_.name -match '(win|portable).*\.zip$' -and $_.name -notmatch 'linux' })
+          if ($zip.Count -ne 1) { throw "Expected one Windows runtime bundle" }
+          $zip = $zip[0]
+          gh release download v2.3.3-beta.1 -p $zip.name -O baseline.zip
+          if ("sha256:$((Get-FileHash baseline.zip).Hash)" -ne $zip.digest) { throw "Runtime digest mismatch" }
+          Expand-Archive baseline.zip baseline
+          $runtime = Get-ChildItem baseline -Recurse -Directory -Filter runtime | Where-Object { Test-Path "$_/python.exe" } | Select-Object -First 1
+          if (!$runtime) { throw "Missing Python runtime" }
+          git archive HEAD -o source.zip -- . ':!.github' ':!packaging'
+          Expand-Archive source.zip kit
+          Copy-Item $runtime.FullName kit/runtime -Recurse
+          Copy-Item (Join-Path $runtime.Parent.FullName bin) kit/bin -Recurse
+          $site = 'kit/runtime/Lib/site-packages'
+          $pth = Get-ChildItem kit/runtime/python*._pth | Select-Object -First 1
+          if ($pth) { Add-Content $pth.FullName "`nLib/site-packages`n..`n../luna" }
+          python -m pip install --target $site --only-binary=:all: prompt-toolkit pypdf
+          if ($LASTEXITCODE) { throw "pip failed" }
+          Set-Location kit
+          .\build-exe.bat
+          if (!(Test-Path ZIM_Maker_Kit.exe)) { throw "Launcher missing" }
+          git -C .. rev-parse HEAD | Set-Content BUILD.txt
+          Set-Location ..
+          mkdir dist
+          7z a -tzip dist/ZIMS-Before-Christmas-Windows-x64.zip ./kit/*
+          if ($LASTEXITCODE) { throw "Archive failed" }
+          Set-Location dist
+          Get-ChildItem *.zip | ForEach-Object { "$((Get-FileHash $_).Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
+      - name: Exercise packaged CMD, Hub routes and services
+        shell: cmd
+        working-directory: kit
+        run: |
+          set "PATH=%CD%\bin;%CD%\runtime;%PATH%"
+          call zims.cmd doctor || exit /b 1
+          mkdir probe-books
+          echo Before Christmas test > probe-books\sample.txt
+          call zims.cmd build books probe-books -o probe.zim || exit /b 1
+          call zims.cmd verify probe.zim || exit /b 1
+          runtime\python.exe -B -X utf8 tests\routes.py || exit /b 1
+          runtime\python.exe -B -X utf8 tests\services.py || exit /b 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Before-Christmas-Windows-x64
+          path: dist/
