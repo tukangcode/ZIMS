@@ -44,3 +44,5 @@ jobs:
         run: python tests/test_kit.py
       - name: Existing import tests
         run: python tests/imports.py
+      - name: CLI, launchers, keyboard navigation and offline builds
+        run: python tests/test_terminal.py

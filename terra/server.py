@@ -73,8 +73,18 @@ def _iter_zim_files_in_dir(root_dir, max_depth=2):
                 continue
 
 
-def discover_zim_files(extra_dirs=None):
-    """Discover all deduplicated .zim/.zimaa files across ZIM_Library and configured folders."""
+def discover_zim_files(extra_dirs=None, *, only_dir=None):
+    """Limit scoped sessions to one directory, otherwise use the Hub catalog."""
+    if only_dir is not None:
+        root = os.path.realpath(only_dir)
+        found = []
+        for path in _iter_zim_files_in_dir(root):
+            try:
+                if os.path.commonpath([root, os.path.realpath(path)]) == root:
+                    found.append(path)
+            except ValueError:
+                continue  # A Windows link targets a different volume.
+        return found
     cfg = C.load_config()
     folders = list(cfg.get('folders') or [])
     for d in (extra_dirs or []):
@@ -320,7 +330,7 @@ def _wait_tcp(host, port, proc, timeout=8.0):
     return False
 
 
-def main(argv=None):
+def main(argv=None, *, library_dir=None):
     cfg = C.load_config()
     ap = argparse.ArgumentParser(description='Official Kiwix-Serve Offline ZIM Server (Auto-Library Watcher)')
     ap.add_argument('--host', default=os.environ.get('TERRA_HOST', cfg['host']))
@@ -351,8 +361,7 @@ def main(argv=None):
     extra_dirs = list(args.dir or [])
     use_https = bool(args.https) and (not args.http)
 
-    # 1. Build initial official Kiwix library.xml from current portable folders
-    zims = discover_zim_files(extra_dirs=extra_dirs)
+    zims = discover_zim_files(extra_dirs=extra_dirs, only_dir=library_dir)
     last_fp = compute_zim_fingerprint(zims)
     build_library_xml(LIBRARY_XML_PATH, zims)
 
@@ -412,7 +421,7 @@ def main(argv=None):
                 stop_event.set()
                 break
             try:
-                cur_zims = discover_zim_files(extra_dirs=extra_dirs)
+                cur_zims = discover_zim_files(extra_dirs=extra_dirs, only_dir=library_dir)
                 cur_fp = compute_zim_fingerprint(cur_zims)
                 if cur_fp != last_fp:
                     cnt = build_library_xml(LIBRARY_XML_PATH, cur_zims)
@@ -442,7 +451,7 @@ def main(argv=None):
         if args.host not in ('localhost','127.0.0.1'):
             print(f'  LAN URL   : {lan_url}', flush=True)
             print(f'  OPDS Feed : {lan_url}catalog/v2/entries', flush=True)
-        print(f'  Drop ZIMs : {C.PRIMARY_ZIM_DIR}', flush=True)
+        print(f'  Drop ZIMs : {library_dir or C.PRIMARY_ZIM_DIR}', flush=True)
         print(f'  Library   : {LIBRARY_XML_PATH}', flush=True)
         print(f'================================================================', flush=True)
 

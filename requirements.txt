@@ -5,3 +5,4 @@ cryptography>=43
 psutil>=7,<8
 pypdf>=5
 yt-dlp
+prompt-toolkit>=3.0.52,<4

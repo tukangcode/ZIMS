@@ -1,0 +1,8 @@
+#!/bin/sh
+# Resolve the kit without changing the caller's working directory.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -x "$root/.venv/bin/python" ]; then
+    exec "$root/.venv/bin/python" -B -X utf8 "$root/zims.py" "$@"
+fi
+exec python3 -B -X utf8 "$root/zims.py" "$@"
