@@ -60,6 +60,9 @@ These commands assume the checkout is on PATH. Otherwise substitute
 ```sh
 zims --help
 zims build books --help
+zims list media "@Channel" --tab videos --page 1 --limit 5
+zims list web https://example.org/ --max-pages 5 --depth 1
+zims jobs
 zims build books "./Books" --theme minimal -o "./Library/Books.zim"
 zims build books "./Books" --pick "Manual.pdf" --pick "Notes/week 1.md" -o course.zim
 zims build html "./Saved Pages" --title "Local lessons" -o lessons.zim
@@ -74,11 +77,12 @@ zims gui
 
 - **Builds** use an isolated temporary workspace on the destination volume. Leave room for the input, temporary files, the new archive and any previous output. The default output is derived from the source and written in the current directory. Use `-o` for a specific path. An existing archive requires `--force` or confirmation in the menu. The replacement is verified before publication. GUI workspaces, credentials and cached downloads are separate.
 - **Books** support the `kindle`, `minimal`, `openlibrary` and `gutenberg` themes. Use forward slashes in relative `--pick` paths.
+- **Fetch / select** previews videos or HTML pages. Toggle items with Space and commit the selection with Enter. CLI users can repeat `--pick` with IDs or exact page URLs. Explicit page picks replace recursive crawling. Media supports `--tab`, `--page`, `--from-video`, `--quality` and `--subs`.
 - **Web** starts at depth zero. Only archive content you may access. Luna's HTTP crawler stops on access challenges. Use a permitted WARC or WACZ capture for browser-rendered content.
 - **Media** accepts a local folder, HTTP(S) media URL or channel handle. The default is all matching local files or up to 10 online items. Online listing uses yt-dlp and depends on the provider. Use **Items** in the menu to select IDs. If selected IDs disappear before download, the build stops.
 - **Serve** scans the specified folder and up to two subfolder levels. Desktop sessions watch for changes. On Termux, Kiwix receives an explicit file list. Restart the server to refresh it. Open the printed address to read the library. The default is local HTTP on 127.0.0.1. `--lan` shares the catalog on all IPv4 interfaces without a password. Use only on a trusted network.
 - **Low memory** is on by default in Termux. `--low-memory` uses one writer worker and one video encoding thread and skips book thumbnails. `--no-low-memory` restores desktop settings.
-- **Background** builds (`--background`) print a process ID and a log path. Check that log for completion. Android can reclaim processes. Logs may include URLs or local paths.
+- **Background** builds (`--background`) print a process ID and a log path. Press **0** from Home or run `zims jobs` and `zims jobs ID --tail 20` for status and recent logs. Android can reclaim processes. Logs may include URLs or local paths.
 - **Doctor** checks writer support and reports missing Python packages and optional external tools. The direct commands do not import the menu library. `zims gui` opens the original Hub.
 
 With redirected input or output, bare `zims` prints help. Explicit `zims tui` needs an interactive terminal.

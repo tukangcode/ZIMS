@@ -16,8 +16,8 @@ from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import CheckboxList, Label, RadioList
 from prompt_toolkit.utils import get_cwidth
 
-from . import jobs, mobile
-from .cli import BUILDERS, ROOT, THEMES
+from . import background as history, jobs, mobile
+from .cli import BUILDERS, ROOT, THEMES, TABS, QUALITY, TERMUX_READER, parser
 
 STYLE = Style.from_dict({
     'heading': 'bold ansicyan', 'hint': 'ansigreen',
@@ -32,14 +32,14 @@ HOME = [
     ('verify', 'Verify an archive     Hub'),
     ('serve',  'Serve a library       Terra'),
     ('doctor', 'Check dependencies'),
-    ('gui',    'Open the browser Hub'),
+    ('gui',    'Open the browser Hub'), ('jobs', 'Background jobs'),
 ]
 
 
 PHONE_HOME = [
     ('books', 'Books / PDF / EPUB'), ('web', 'Website'), ('media', 'Video / audio'),
     ('html', 'HTML / Markdown'), ('warc', 'WARC / WACZ'), ('verify', 'Verify ZIM'),
-    ('serve', 'Serve library'), ('doctor', 'Check setup'), ('open', 'Open in Kiwix'),
+    ('serve', 'Serve library'), ('setup', 'Setup & install'), ('open', 'Open in Kiwix'), ('jobs', 'Background jobs'),
 ]
 
 
@@ -79,14 +79,26 @@ def menu(title, options, *, checked=None, help_text=''):
     if multiple:
         widget = CheckboxList(values=options, default_values=checked)
     else:
-        options = [(value, f'{n}  {label}') for n, (value, label) in enumerate(options, 1)]
+        options = [(value, f'{0 if n == 10 else n}  {label}') for n, (value, label) in enumerate(options, 1)]
         widget = RadioList(values=options, select_on_focus=True, open_character='',
                            select_character='>', close_character='')
     keys = KeyBindings()
     hint = ('Space toggle' if multiple else 'Number select') + '  |  Up/Down  Enter  Esc back  ? help  Q quit'
     if compact():
         hint = ('Space mark' if multiple else 'Enter OK') + '  Esc back  ?  Q'
+    if title == 'Termux':
+        hint = '0 Jobs  8 Setup  ? Help  Q'
     footer = Label(hint, style='class:hint')
+
+    if multiple:
+        hint = 'Space mark  A all/none  Enter OK'
+        footer.text = hint
+
+        @keys.add('a', eager=True)
+        @keys.add('A', eager=True)
+        def toggle_all(event):
+            values = [key for key, _ in options]
+            widget.current_values[:] = [] if len(widget.current_values) == len(values) else values
 
     @keys.add('?', eager=True)
     def explain(event):
@@ -112,9 +124,9 @@ def menu(title, options, *, checked=None, help_text=''):
 
     if not multiple:
         def number(event):
-            event.app.exit(result=options[int(event.data) - 1][0])
-        for n in range(1, min(9, len(options)) + 1):
-            keys.add(str(n), eager=True)(number)
+            event.app.exit(result=options[(int(event.data) or 10) - 1][0])
+        for n in range(1, min(10, len(options)) + 1):
+            keys.add(str(n % 10), eager=True)(number)
 
     layout = HSplit([Label('ZIMS / ' + title, style='class:heading'), widget, footer])
     app = Application(layout=Layout(layout, focused_element=widget), style=STYLE,
@@ -177,26 +189,90 @@ def execute(argv):
     return status
 
 
-def choose_items(kind, source, limit, picks):
-    if kind == 'books':
-        choices = [(key, key) for key in jobs.documents(Path(source).expanduser())]
-    else:
-        print('Listing media...', flush=True)
-        with jobs.cancellable() as stop:
-            media = jobs.media_items(source, limit, stop)
-        choices = [(key, item['title']) for key, item in media.items()]
-    values = menu('Select items', choices, checked=picks or [k for k, _ in choices],
-                  help_text='Space includes or excludes an item. Enter returns to the review.')
-    # Keep the exact reviewed IDs if an online channel changes before download.
-    if kind == 'media' and jobs.online(source):
-        return values
-    return [] if len(values) == len(choices) else values
+def setup_menu():
+    while True:
+        free = shutil.disk_usage(Path.home()).free / 2**30
+        title = f'Setup · {free:.1f} GiB free\nDownloads: {mobile.storage_status()}'
+        missing = [name for name, path in [('FFmpeg', 'ffmpeg'), ('Reader', str(TERMUX_READER))]
+                   if not shutil.which(path)]
+        title += '\n' + ('Missing: ' + ', '.join(missing) if missing else 'FFmpeg + Reader ready')
+        action = menu(title, [('storage', 'Set up storage'), ('doctor', 'Check dependencies'),
+                              ('basic', 'Install / repair basic'), ('full', 'Install full + media'),
+                              ('refresh', 'Refresh'), ('back', 'Back')])
+        if action == 'back':
+            return
+        try:
+            if action == 'doctor':
+                execute(['doctor'])
+            elif action != 'refresh':
+                note = ('Allow Android storage?\nMay rebuild ~/storage links' if action == 'storage'
+                        else 'Install ' + action + ' packages?\nUses network and disk space')
+                if menu(note, [(False, 'Cancel'), (True, 'Continue')]):
+                    execute(['setup', action])
+        except Back:
+            continue
+
+
+def job_menu():
+    while True:
+        rows = history.history()
+        choices = [(path, record['status'] + '  ' + Path(record.get('output', path.name)).name)
+                   for path, record in rows]
+        path = menu('Jobs' if rows else 'Jobs · no builds yet', choices + [('refresh', 'Refresh'), ('back', 'Back')])
+        if path == 'back':
+            return
+        if path == 'refresh':
+            continue
+        try:
+            while True:
+                record = history.read(path)
+                width, height = shutil.get_terminal_size()
+                info = history.details(path, record, max(1, min(8, height - 11)))
+                title = 'Job ' + path.stem[6:] + '\n' + '\n'.join(fit(line, max(10, width - 2)) for line in info)
+                actions = [('refresh', 'Refresh'), ('log', 'Show full paths and log tail')]
+                if record['status'] == 'Completed' and Path(record['output']).is_file():
+                    actions.append(('verify', 'Verify ZIM'))
+                    if mobile.is_termux():
+                        actions.append(('open', 'Open in Kiwix'))
+                action = menu(title, actions + [('back', 'Back')])
+                if action == 'back':
+                    break
+                if action == 'log':
+                    history.show(path.stem[6:], 30)
+                if action in ('verify', 'open'):
+                    execute([action, record['output']])
+        except Back:
+            continue
+
+
+def fetch_settings(tab, page, limit, from_video):
+    while True:
+        action = menu('YouTube / media', [('tab', 'Tab  ' + tab), ('page', f'Page  {page}'),
+                      ('limit', f'Items per page  {limit}'),
+                      ('channel', 'Channel from video  ' + ('On' if from_video else 'Off')),
+                      ('done', 'Apply')])
+        if action == 'done':
+            return tab, page, limit, from_video
+        if action == 'tab':
+            tab = menu('Channel tab', [(t, t.title()) for t in TABS])
+        if action == 'channel':
+            from_video = not from_video
+        if action in ('page', 'limit'):
+            value = ask(action.title() + ' (1-100)')
+            if not value.isdecimal() or not 1 <= int(value) <= 100:
+                jobs.log('Enter a number from 1 to 100.')
+                continue
+            if action == 'page':
+                page = int(value)
+            else:
+                limit = int(value)
 
 
 def build_menu(kind, source):
     output = str(jobs.default_output(kind, source))
     title, theme, picks = '', THEMES[0], []
-    audio = False
+    quality, subs = 'auto', False
+    tab, page, from_video = 'auto', 1, False
     phone = mobile.is_termux()
     low_memory, background = phone, False
     limit = 10 if kind == 'media' and jobs.online(source) else None
@@ -211,29 +287,40 @@ def build_menu(kind, source):
         if kind == 'books':
             argv += ['--theme', theme]
             choices.append(('theme', 'Theme    ' + theme))
+        listing = ['list', kind, source]
         if kind == 'web':
-            argv += ['--max-pages', str(pages), '--depth', str(depth)]
+            listing += ['--max-pages', str(pages), '--depth', str(depth)]
             choices.append(('limits', f'Limits   {pages} pages, depth {depth}'))
         if kind == 'media':
-            if audio:
+            if quality == 'audio':
                 argv.append('--audio-only')
-            choices.append(('format', 'Format   ' + ('Audio only' if audio else 'Video + audio')))
+            elif quality != 'auto':
+                argv += ['--quality', quality]
+            choices.append(('format', 'Quality  ' + quality))
             if limit:
-                argv += ['--limit', str(limit)]
-                choices.append(('limit', f'Limit    {limit} items'))
-        if kind in ('books', 'media'):
+                listing += ['--limit', str(limit), '--page', str(page), '--tab', tab]
+                if from_video:
+                    listing.append('--from-video')
+                if subs:
+                    argv.append('--subs')
+                choices.append(('settings', f'Fetch settings  {tab} p{page} ×{limit}'))
+                choices.append(('subs', 'Subtitles EN/ID  ' + ('On' if subs else 'Off')))
+        argv.extend(listing[3:])
+        if kind in ('books', 'media', 'web'):
             argv.extend('--pick=' + key for key in picks)
-            choices.append(('pick', 'Items    ' + (str(len(picks)) + ' selected' if picks else 'All in range')))
+            label = {'books': 'Items', 'media': 'Fetch / select videos', 'web': 'Fetch / select pages'}[kind]
+            choices.insert(0 if kind != 'books' else len(choices),
+                           ('pick', label + (f' ({len(picks)})' if picks else '')))
         if phone:
             choices.append(('low', 'Low RAM  ' + ('On' if low_memory else 'Off')))
-            choices.append(('background', 'Background  ' + ('On' if background else 'Off')))
-            if not low_memory:
-                argv.append('--no-low-memory')
-            if background:
-                argv.append('--background')
+        choices.append(('background', 'Background  ' + ('On' if background else 'Off')))
+        if phone and not low_memory:
+            argv.append('--no-low-memory')
+        if background:
+            argv.append('--background')
         if exists:
             argv.append('--force')
-        preview = command_text(argv)
+        preview = history.clean(command_text(argv))
         limit_width = max(18, shutil.get_terminal_size().columns - 2) if compact() else 220
         if get_cwidth(preview) > limit_width:
             preview = fit(preview, limit_width)
@@ -254,7 +341,7 @@ def build_menu(kind, source):
             if action == 'background':
                 background = not background
             if action == 'show':
-                print(command_text(argv))
+                print(history.clean(command_text(argv)))
             if action == 'output':
                 output = path_prompt('Output .zim', output, output=True)
             if action == 'title':
@@ -264,13 +351,27 @@ def build_menu(kind, source):
             if action == 'limits':
                 pages, depth = menu('Crawl limit', [((1, 0), 'Starting page only'),
                                      ((20, 2), '20 pages, depth 2'), ((100, 3), '100 pages, depth 3')])
+                picks = []
             if action == 'format':
-                audio = not audio
-            if action == 'limit':
-                limit = menu('Maximum online items', [(n, str(n)) for n in (1, 5, 10, 25, 50, 100)])
+                quality = menu('Quality', [('auto', 'Auto / smart copy'), ('audio', 'Audio only')] +
+                               [(q, q) for q in QUALITY])
+            if action == 'subs':
+                subs = not subs
+            if action == 'settings':
+                tab, page, limit, from_video = fetch_settings(tab, page, limit, from_video)
                 picks = []
             if action == 'pick':
-                picks = choose_items(kind, source, limit, picks)
+                if kind == 'books':
+                    items = [(key, key) for key in jobs.documents(Path(source).expanduser())]
+                else:
+                    items = jobs.list_items(parser().parse_args(listing))
+                options = [(key, label + '  ' + key) for key, label in items] if kind == 'web' else items
+                selected = menu(f'{len(items)} items · Space toggles', options,
+                                checked=picks or [key for key, _ in items],
+                                help_text='Space marks items. Enter saves. Esc discards.')
+                if kind == 'web':
+                    source = items[0][0]
+                picks = selected if kind == 'web' or limit or len(selected) != len(items) else []
         except Back:
             continue
         except (OSError, ValueError, RuntimeError) as exc:
@@ -278,6 +379,10 @@ def build_menu(kind, source):
 
 
 def task(kind):
+    if kind == 'setup':
+        return setup_menu()
+    if kind == 'jobs':
+        return job_menu()
     if kind in ('doctor', 'gui'):
         execute([kind])
         return
@@ -299,7 +404,7 @@ def task(kind):
                                           (True, 'Trusted LAN / public to network, no password')])
                     if lan:
                         argv.append('--lan')
-                preview = command_text(argv)
+                preview = history.clean(command_text(argv))
                 if compact():
                     preview = fit(preview, max(18, shutil.get_terminal_size().columns - 2))
                 if menu('Review\n' + preview, [(True, 'Start'), (False, 'Change source')]):

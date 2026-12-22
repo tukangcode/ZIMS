@@ -102,6 +102,37 @@ class Terminal(unittest.TestCase):
             self.run_cli('verify', 'site.zim')
             self.assertEqual(capture.read_bytes(), original)
 
+    def test_web_preview_and_select(self):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html')
+                self.end_headers()
+                self.wfile.write(HTML.replace(b'</body>', b'<a href="/lesson">Lesson</a>'
+                                              b'<a href="/skip">Skip</a><img src="/image"></body>')
+                                 if self.path == '/' else HTML)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f'http://127.0.0.1:{server.server_port}/'
+                result = self.run_cli('list', 'web', url, '--max-pages', '3', '--depth', '1')
+                self.assertIn(url + 'lesson', result)
+                self.assertNotIn('/image', seen)
+                self.assertFalse(list(self.root.glob('*.zim')))
+                seen.clear()
+                self.run_cli('build', 'web', url, '--pick', url + 'lesson', '-o', 'selected.zim')
+                self.assertEqual(seen, ['/lesson'])
+                self.run_cli('verify', 'selected.zim')
+                self.run_cli('build', 'web', url, '--pick', 'https://example.org/', code=1)
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_local_website(self):
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -241,6 +272,8 @@ class Terminal(unittest.TestCase):
                 pipe.send_text(keys)
                 return tui.menu('Home', tui.HOME, **kwargs)
         self.assertEqual(press('3'), 'media')
+        self.assertEqual(press('0'), 'jobs')
+        self.assertEqual(press('a \r', checked=[key for key, _ in tui.HOME]), ['books'])
         self.assertEqual(press('\x1b[B\r'), 'web')
         self.assertEqual(press(' \r', checked=['books', 'web']), ['web'])
         self.assertEqual(press('?\r'), 'books')

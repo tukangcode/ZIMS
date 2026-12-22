@@ -27,6 +27,10 @@ zims
 - Installer memasang paket Termux, membuat `.venv-termux`, lalu membuat launcher `$PREFIX/bin/zims` bila nama itu masih tersedia. Kalau sudah ada perintah lain bernama `zims`, jalankan `bash zims` dari folder repo.
 - Jalankan `zims doctor`. Pastikan baris `libzim.writer` menunjukkan `OK`. Alat eksternal yang belum terpasang hanya memengaruhi fitur terkait.
 
+## Ruang penyimpanan
+
+Pada pengujian ARM64, APT memperkirakan 126 MB unduhan dan 734 MB ruang untuk paket dasar. Opsi `--full` menambah 31 MB unduhan dan 132 MB ruang. Lingkungan Python terpisah memakai sekitar 56 MiB. Hasil bergantung pada paket yang sudah ada. Sediakan ruang tambahan untuk kompilasi, file sementara, dan arsip. Tiga paket compiler (clang, libllvm, llvm) memakai sekitar 417 MiB karena binding libzim dikompilasi di perangkat. Paket Termux bisa dipakai bersama program lain. Installer tidak menghapus paket lama.
+
 ## Coba tanpa izin penyimpanan
 
 ```sh
@@ -43,7 +47,7 @@ Di pemilih aplikasi Android, pilih Kiwix. Jika aplikasi tidak muncul, instal Kiw
 
 Ketik `zims`, lalu pilih angka. Gunakan panah dan Enter untuk memilih, Space untuk menandai item, Tab untuk melengkapi path, Esc untuk kembali dan Q untuk keluar. Tekan **1** untuk buku, **3** untuk media atau **9** untuk membuka ZIM di aplikasi Android. Pilih **Show full command** bila perintah terlalu panjang di layar.
 
-Untuk memakai file di penyimpanan bersama, jalankan `termux-setup-storage` di Termux dan berikan izin yang diminta Android. Buka lagi `zims`. Pintasan **Downloads** dan **Shared storage** muncul jika folder Downloads dapat diakses. Pilih subfolder khusus agar file pribadi lain tidak ikut diarsipkan.
+Tekan **8 → 1 → Continue** atau jalankan `zims setup storage` untuk mengatur akses Downloads. Berikan izin saat Android meminta, lalu pilih **Refresh** jika perlu. Bila akses ditolak, cek izin Termux di pengaturan aplikasi Android. Jangan simpan file pribadi langsung di folder pintasan `~/storage`. Gunakan HOME atau subfolder Downloads. Menu **8** juga menyediakan pemeriksaan dependensi dan instalasi basic atau full dengan konfirmasi. Pintasan **Downloads** dan **Shared storage** muncul jika folder Downloads dapat diakses. Pilih subfolder khusus agar file pribadi lain tidak ikut diarsipkan.
 
 Misalnya, taruh buku di folder `Download/Buku`, lalu jalankan perintah berikut di Termux.
 
@@ -54,6 +58,19 @@ zims open "$HOME/storage/downloads/Buku.zim"
 
 File lama dipertahankan kecuali kamu mengonfirmasi penggantian atau memberi opsi `--force`. File sementara dibuat di volume tujuan. Untuk folder yang membatasi akses tulis, buat arsip di `$HOME` lalu salin hasilnya ke Downloads.
 
+## Pilih video atau halaman sebelum membuat ZIM
+
+- **3 → Video / audio** menerima folder lokal, URL video, playlist, atau @channel. Untuk sumber daring, buka **Fetch settings** dan pilih tab, halaman, jumlah per halaman atau channel dari tautan video. Tekan **Apply**. Atur kualitas dan subtitle bila perlu. Tab **both** memakai batas per tab.
+- **2 → Website** menerima URL awal. Atur **Limits** untuk membatasi jumlah halaman dan kedalaman. Pratinjau membaca HTML tanpa mengambil gambar atau membuat arsip.
+- Gunakan **Fetch / select**. Semua hasil ditandai sejak awal. Tekan A untuk mengosongkan atau memilih semua. Tekan Space untuk mengubah pilihan dan Enter untuk menyimpan. Pilih **Build and verify** untuk memulai. Perubahan batas atau pengaturan fetch menghapus pilihan sebelumnya. Saat build, media dicari ulang berdasarkan ID. Untuk web, hanya halaman pilihan dan asetnya yang diarsipkan. Jika URL berubah karena redirect, periksa kembali daftar.
+
+```sh
+zims list media @CHANNEL --tab videos --page 1 --limit 5
+zims build media @CHANNEL --tab videos --limit 5 --pick VIDEO_ID --quality 360p --subs
+zims list web https://example.org/ --depth 1 --max-pages 5
+zims build web https://example.org/ --pick https://example.org/
+```
+
 ## RAM dan tugas latar belakang
 
 **Low RAM** aktif secara default di Termux. ZIMS menggunakan satu worker untuk menulis arsip, membatasi thread encoding video ke satu, dan melewati thumbnail buku. Indeks teks tetap aktif. Gunakan `--no-low-memory` untuk kembali ke pengaturan desktop. Mode ini tidak menjamin batas penggunaan RAM. Mulai dengan sedikit file atau satu halaman.
@@ -63,7 +80,7 @@ zims build web https://example.org/ --max-pages 1 --depth 0 -o contoh-web.zim
 zims build media "$HOME/storage/downloads/Rekaman" --audio-only --background -o rekaman.zim
 ```
 
-Mode **Background** menampilkan PID dan lokasi log di `~/.local/state/zims/`. Periksa log sampai muncul `Built and verified`. Gunakan `tail -f` dengan path log untuk mengikuti progres. Pesan awal hanya menandakan proses sudah dimulai. Android dapat menghentikan proses saat aplikasi ditutup paksa atau baterai lemah. Tidak ada mekanisme lanjut otomatis. Log bisa memuat nama file dan URL, jadi periksa sebelum membagikannya.
+Tekan **0** untuk melihat pekerjaan ZIMS, lalu pilih satu pekerjaan dan gunakan **Refresh** untuk melihat status terbaru. CLI menyediakan `zims jobs` dan `zims jobs ID --tail 20`. Log lama tanpa status tampil sebagai **Log only**. **Unknown** berarti status proses tidak dapat dibaca. Mode **Background** menampilkan PID dan lokasi log di `~/.local/state/zims/`. Periksa log sampai muncul `Built and verified`. Gunakan `tail -f` dengan path log untuk mengikuti progres. Pesan awal hanya menandakan proses sudah dimulai. Android dapat menghentikan proses saat aplikasi ditutup paksa atau baterai lemah. Tidak ada mekanisme lanjut otomatis. Log bisa memuat nama file dan URL, jadi periksa sebelum membagikannya.
 
 Untuk melayani koleksi lokal dengan Terra, gunakan `zims serve FOLDER` lalu buka alamat yang tercetak. Terra menggunakan pustaka libkiwix di Termux dan hanya memuat arsip dalam folder yang dipilih. Tekan Ctrl+C dan jalankan kembali server setelah menambah atau menghapus arsip. Opsi `--lan` membuka akses tanpa kata sandi ke jaringan. Pakai hanya di jaringan tepercaya.
 

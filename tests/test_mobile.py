@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'luna')]
-from zims_terminal import cli, jobs, mobile, tui
+from zims_terminal import background, cli, jobs, mobile, tui
 
 
 class Mobile(unittest.TestCase):
@@ -71,6 +71,38 @@ class Mobile(unittest.TestCase):
             dispatch.assert_called_once_with(['termux-open', '--view', '--chooser', '--content-type',
                                               'application/octet-stream', str(archive)], check=True)
 
+    def test_setup_cancel_and_storage_denial(self):
+        with patch.object(mobile, 'is_termux', return_value=True), patch.object(Path, 'home', return_value=self.root), \
+                patch.object(tui, 'menu', side_effect=['full', False, 'back']), patch.object(tui, 'execute') as run:
+            tui.setup_menu()
+            run.assert_not_called()
+            with patch.object(mobile.shutil, 'which', return_value='termux-setup-storage'), \
+                    patch.object(mobile.subprocess, 'call', return_value=1) as call:
+                self.assertEqual(cli.main(['setup', 'storage']), 1)
+                call.assert_called_once_with(['termux-setup-storage'])
+                self.assertIsNone(mobile.downloads())
+
+    def test_job_interrupted_and_pid_reuse(self):
+        path = self.root / 'build-test.log'
+        path.write_text('Built and verified: fake')
+        self.assertEqual(background.read(path)['status'], 'Log only')
+        background.save(path, dict(pid=123, created=1))
+        for created, status in [(1, 'Running'), (2, 'Interrupted'), (0, 'Interrupted'), (None, 'Unknown')]:
+            with patch.object(background, 'identity', return_value=created):
+                self.assertEqual(background.read(path)['status'], status)
+
+    def test_fetch_menu(self):
+        from lilith import pipeline
+        data = {'videos': [dict(id='a', title='Lesson', duration=65), dict(id='b', title='Skip')]}
+        with patch.object(pipeline, 'list_videos', return_value=data) as listing, \
+                patch.object(jobs.shutil, 'which', return_value='yt-dlp'), \
+                patch.object(tui, 'menu', side_effect=['settings', 'tab', 'shorts', 'done', 'format', '360p',
+                                                     'pick', ['a'], 'run']), patch.object(tui, 'execute') as execute:
+            tui.build_menu('media', '@test')
+            self.assertEqual(listing.call_args.kwargs['mode'], 'shorts')
+            args = cli.parser().parse_args(execute.call_args.args[0])
+            self.assertEqual((args.tab, args.pick, args.quality), ('shorts', ['a'], '360p'))
+
     def test_background_real_build(self):
         folder = self.root / 'Books & Notes'
         folder.mkdir()
@@ -90,6 +122,14 @@ class Mobile(unittest.TestCase):
             time.sleep(0.1)
         self.assertIn('Built and verified:', result)
         self.assertIn(str(log), start.stdout)
+        for _ in range(50):
+            if background.read(log)['status'] == 'Completed':
+                break
+            time.sleep(0.1)
+        self.assertEqual(background.read(log)['status'], 'Completed')
+        check = subprocess.run([*cmd, 'jobs', log.stem[6:]], env=env, capture_output=True,
+                               encoding='utf8', check=True, timeout=20)
+        self.assertIn('Completed', check.stdout)
         subprocess.run([*cmd, 'verify', str(path)], check=True, timeout=30)
 
 
