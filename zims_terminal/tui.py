@@ -147,7 +147,7 @@ def path_prompt(label, default='', *, output=False):
                               ('downloads', 'Downloads'), ('shared', 'Shared storage')])
         if choice != 'type':
             base = folder if choice == 'downloads' else Path.home() / 'storage' / 'shared'
-            default = str(base) + '/' + (Path(default).name if output else '')
+            default = os.path.join(base, Path(default).name if output else '')
     hint = ' [Tab]' if compact() else ' [Tab completes, Esc back]'
     return ask(label + hint, default, path=True)
 

@@ -4,6 +4,8 @@ The experimental terminal frontend runs from a source checkout on Linux and Wind
 Run the launcher with no arguments to open a keyboard menu. Pass a command to run
 the same task directly in a script or SSH session. Existing Hub launchers still work.
 
+For **Android ARM64**, use the [Termux setup guide](TERMUX.md). Run `bash install-termux.sh --full` from a checkout under Termux HOME. The installer compiles Python bindings against Termux's native libzim and checks a real archive before installing the launcher. The Android menu offers storage shortcuts and opening a ZIM with Kiwix.
+
 ## First run
 
 Use Python 3.10 or newer. Run these commands from the folder containing `zims.py`.
@@ -75,7 +77,9 @@ zims gui
 - **Web** starts at depth zero. Only archive content you may access. Luna's HTTP crawler stops on access challenges. Use a permitted WARC or WACZ capture for browser-rendered content.
 - **Media** accepts a local folder, HTTP(S) media URL or channel handle. The default is all matching local files or up to 10 online items. Online listing uses yt-dlp and depends on the provider. Use **Items** in the menu to select IDs. If selected IDs disappear before download, the build stops.
 - **Serve** watches the specified folder and up to two subfolder levels. Open the printed address to read the library. The default is local HTTP on 127.0.0.1. `--lan` shares the catalog on all IPv4 interfaces without a password. Use only on a trusted network.
-- **Doctor** reports missing Python packages and optional external tools. The direct commands do not import the menu library. `zims gui` opens the original Hub.
+- **Low memory** is on by default in Termux. `--low-memory` uses one writer worker and one video encoding thread and skips book thumbnails. `--no-low-memory` restores desktop settings.
+- **Background** builds (`--background`) print a process ID and a log path. Check that log for completion. Android can reclaim processes. Logs may include URLs or local paths.
+- **Doctor** checks writer support and reports missing Python packages and optional external tools. The direct commands do not import the menu library. `zims gui` opens the original Hub.
 
 With redirected input or output, bare `zims` prints help. Explicit `zims tui` needs an interactive terminal.
 Exit codes are 0 for success, 1 for an engine or dependency error, 2 for invalid command syntax
@@ -91,4 +95,5 @@ requires Kiwix Tools and `ZIMS_TEST_KIWIX=1` on Linux.
 python tests/test_kit.py
 python tests/imports.py
 python tests/test_terminal.py
+python tests/test_mobile.py
 ```
