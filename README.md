@@ -1,5 +1,28 @@
 # ![ZIMS — ZIM Maker Studio](assets/zims-header.png)
 
+### Acknowledgments & special thanks
+
+Thank you to the maintainers and contributors who make it possible to turn websites, books and media into offline libraries.
+
+<table>
+  <tr>
+    <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Media downloads</sub></td>
+    <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Audio and video</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim">📘<br><b>libzim</b></a><br><sub>ZIM reading and writing</sub></td>
+    <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Offline reading</sub></td>
+    <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>ZIM format and tools</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>We also thank the teams behind</summary>
+
+[Python](https://www.python.org/) · [python-libzim](https://github.com/openzim/python-libzim) · [lxml](https://lxml.de/) · [Pillow](https://python-pillow.org/) · [pypdf](https://github.com/py-pdf/pypdf) · [PyMuPDF](https://github.com/pymupdf/PyMuPDF) · [psutil](https://github.com/giampaolo/psutil) · [cryptography](https://cryptography.io/) · [prompt_toolkit](https://github.com/prompt-toolkit/python-prompt-toolkit) · [Termux](https://termux.dev/) · [AppImage](https://appimage.org/).
+
+</details>
+
+---
+
 A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
@@ -221,13 +244,7 @@ The Hub's USB/SD *Sneakernet* builder is **experimental**. It has only been test
 
 ---
 
-## Acknowledgments
-
-- The original developers and contributors of the tools this project builds on.
-- **[Kiwix](https://kiwix.org/)** and **[openZIM / libzim](https://openzim.org/)** for making open offline knowledge practical.
-- **FFmpeg**, **yt-dlp**, **lxml**, **Pillow**, **PyMuPDF / pypdf**, and the wider open-source Python ecosystem.
-
-### Sponsors and thanks
+## Sponsors and thanks
 
 <table>
   <tr>
