@@ -16,10 +16,10 @@ case "${1:-}" in
 esac
 echo '[1/6] Checking Termux packages'
 apt-get update
-apt-get install -y python python-pip python-ensurepip-wheels libzim clang pkg-config termux-tools \
+apt-get install --no-install-recommends -y python python-pip python-ensurepip-wheels libzim clang pkg-config termux-tools \
     python-lxml python-pillow python-psutil python-cryptography
 if [ "${1:-}" = --full ]; then
-    apt-get install -y ffmpeg libkiwix
+    apt-get install --no-install-recommends -y ffmpeg libkiwix
 fi
 echo '[2/6] Preparing Python and optional Kiwix reader'
 python -m venv --system-site-packages .venv-termux
@@ -40,7 +40,7 @@ if ! "$py" -c 'from libzim.writer import Creator' 2>/dev/null; then
 fi
 "$py" -c 'from libzim.reader import Archive; from libzim.writer import Creator, FileProvider, Hint; print("ZIM reader and writer loaded")'
 echo '[4/6] Installing Python packages and checking dependencies'
-"$py" -m pip install -r requirements.txt
+"$py" -m pip install --no-cache-dir -r requirements.txt
 "$py" zims.py doctor
 # Exercise the whole native writer, not just the Python import.
 echo '[5/6] Writing and verifying a test archive'

@@ -1,7 +1,7 @@
 name: Terminal
 on:
   push:
-    branches: [feature/terminal, feature/termux, main]
+    branches: [feature/terminal, feature/termux, wip/termux-jobs-setup-preview, main]
   pull_request:
     branches: [main]
   workflow_dispatch:

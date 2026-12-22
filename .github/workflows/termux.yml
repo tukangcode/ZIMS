@@ -1,7 +1,7 @@
 name: Termux
 on:
   push:
-    branches: [feature/termux]
+    branches: [feature/termux, wip/termux-jobs-setup-preview]
   pull_request:
     branches: [main, feature/terminal]
   workflow_dispatch:
@@ -32,7 +32,10 @@ jobs:
             # Always build the exact checkout that triggered this workflow.
             cp -R /source "$HOME/ZIMS"
             cd "$HOME/ZIMS"
+            du -sk "$PREFIX"
             bash install-termux.sh --full
+            du -sk "$PREFIX" .venv-termux
+            dpkg-query -W -f="\${Installed-Size} \${Package}\n" | sort -rn | head -15
             zims doctor
             .venv-termux/bin/python -B tests/test_mobile.py
             ZIMS_TEST_KIWIX=1 .venv-termux/bin/python -B tests/test_terminal.py
