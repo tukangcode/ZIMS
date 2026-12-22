@@ -816,7 +816,8 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                         prefix_filter='', lock_to_start_path=True,
                         clean_content=False, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        delete_warc_cache=True, log=print, progress_cb=None, stop_event=None, challenge_handler=None):
+                        delete_warc_cache=True, log=print, progress_cb=None, stop_event=None, challenge_handler=None,
+                        preview_only=False, page_urls=None):
     """
     Method 2B:
       1. Politely crawl ONLY URLs matching the strict path prefix (e.g. example.com/recipe and /recipe/*),
@@ -833,24 +834,37 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     host = parsed_start.hostname
     path_prefix = _normalize_prefix_path(start_url, prefix_filter, lock_to_start_path=lock_to_start_path)
 
+    seed_url = canonical_url(start_url)
+    max_pages = max(1, min(100 if preview_only else 5000, int(max_pages or 40)))
+    max_depth = max(0, min(8, int(2 if max_depth is None else max_depth)))
+    seeds = [seed_url]
+    if page_urls is not None:
+        # A reviewed list replaces the crawl queue, even if it omits the start page.
+        seeds = list(dict.fromkeys(canonical_url(url) for url in page_urls))
+        if not seeds or len(seeds) > max_pages:
+            raise ValueError('Choose between 1 and max-pages pages.')
+        origin = urllib.parse.urlsplit(seed_url)[:2]
+        for url in seeds:
+            if urllib.parse.urlsplit(url)[:2] != origin or not _url_matches_prefix(url, host, path_prefix):
+                raise ValueError('Selected pages must share the starting origin and path prefix. Use the final URL after redirects.')
+        max_depth = 0
+
     client = CrawlClient(stop_event=stop_event, log=log, challenge_handler=challenge_handler)
     ccfg = client.cfg
     delay = client.delay
     timeout = client.timeout
     slug = slugify(slug or title or host)
     warc_cache_dir = os.path.join(WORKSPACES, '_warc_cache')
-    os.makedirs(warc_cache_dir, exist_ok=True)
     warc_gz_path = os.path.join(warc_cache_dir, f'{slug}.warc.gz')
-    if os.path.exists(warc_gz_path):
-        os.remove(warc_gz_path)
-    _write_warcinfo(warc_gz_path)
+    if not preview_only:
+        os.makedirs(warc_cache_dir, exist_ok=True)
+        if os.path.exists(warc_gz_path):
+            os.remove(warc_gz_path)
+        _write_warcinfo(warc_gz_path)
 
-    max_pages = max(1, min(5000, int(max_pages or 40)))
-    max_depth = max(0, min(8, int(2 if max_depth is None else max_depth)))
-
-    seed_url = canonical_url(start_url)
-    q = deque([(seed_url, 0)])
-    queued = {seed_url}
+    preview = []
+    q = deque((url, 0) for url in seeds)
+    queued = set(seeds)
     visited = set()
     assets_fetched = set()
     page_count = 0
@@ -858,11 +872,16 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
     skipped_out_of_prefix = 0
     first_page = True
 
-    log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | challenge={client.challenge_plugin.name} | proxies={len(client.proxies)}')
+    if preview_only:
+        log(f'Checking HTML only (up to {max_pages} pages, depth {max_depth})')
+    else:
+        log(f'Method 2B (Crawl → WARC → ZIM): {start_url} | strict prefix="{path_prefix}" | max_pages={max_pages}, max_depth={max_depth} | challenge={client.challenge_plugin.name} | proxies={len(client.proxies)}')
 
     stage = 'crawl'
     try:
         while q and page_count < max_pages:
+            if preview_only and len(visited) >= 2 * max_pages:
+                break
             if stop_event and stop_event.is_set():
                 raise JobCancelled('Cancelled')
             url, depth = q.popleft()
@@ -899,6 +918,10 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                 log(f'[WARN] Fetch failed {url}: {e}')
                 continue
 
+            if page_urls is not None and final_url != url:
+                raise ValueError(f'Selected page redirected. Review the page list again: {url}')
+            if preview_only and not first_page and not _url_matches_prefix(final_url, host, path_prefix):
+                continue
             visited.add(final_url)
             if 'html' not in ct.lower():
                 continue
@@ -914,8 +937,8 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                     path_prefix = _normalize_prefix_path(final_url, prefix_filter, lock_to_start_path=lock_to_start_path)
                     log(f'Redirected -> {final_url} (updated prefix="{path_prefix}")')
 
-                nx = extract_nextjs_info(body_text)
-                if nx.get('course_modules'):
+                nx = extract_nextjs_info(body_text) if page_urls is None else {}
+                if not preview_only and nx.get('course_modules'):
                     mods = nx['course_modules']
                     total_emb = sum(len(m['lessons']) for m in mods)
                     log(f'✨ Detected Next.js SPA with embedded curriculum ({len(mods)} chapters, {total_emb} lessons) — extracting full structured content!')
@@ -935,14 +958,19 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                             queued.add(nu)
                             q.append((nu, depth + 1))
 
-            _write_warc_response(warc_gz_path, final_url, 200, ct, body)
+            if preview_only:
+                preview.append((final_url, ''))
+            else:
+                _write_warc_response(warc_gz_path, final_url, 200, ct, body)
             page_count += 1
-            log(f'✓ WARC [{page_count}/{max_pages}] {final_url}')
+            log(f'{"HTML" if preview_only else "✓ WARC"} [{page_count}/{max_pages}] {final_url}')
             if progress_cb:
                 progress_cb('warc_crawl', round(55.0 * page_count / max_pages, 1), f'Crawling to WARC ({page_count}/{max_pages})')
 
             try:
                 doc = LH.fromstring(body_text)
+                if preview_only:
+                    preview[-1] = (final_url, ' '.join(doc.findtext('.//title', '').split())[:240])
 
                 def _fetch_asset(au, max_asset_bytes=8 * 1024 * 1024, follow_css=True, referer=''):
                     nonlocal asset_count
@@ -956,6 +984,8 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                         ar = client.fetch(au, timeout=12, max_bytes=max_asset_bytes, referer=referer, asset=True)
                         adata = ar.body
                         act = ar.content_type or 'application/octet-stream'
+                        if page_urls is not None and 'html' in act.lower():
+                            return None, ''
                         target = canonical_url(ar.final_url or au)
                         _write_warc_response(warc_gz_path, target, 200, act, adata)
                         assets_fetched.add(target)
@@ -972,7 +1002,7 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
                     except Exception:
                         return None, ''
 
-                for asset_el in doc.xpath('//link[(@rel="stylesheet" or contains(@rel,"icon")) and @href] | //img[@src or @data-src] | //source[@src or @srcset] | //script[@src]'):
+                for asset_el in ([] if preview_only else doc.xpath('//link[(@rel="stylesheet" or contains(@rel,"icon")) and @href] | //img[@src or @data-src] | //source[@src or @srcset] | //script[@src]')):
                     attr = 'href' if asset_el.tag == 'link' else ('data-src' if (asset_el.get('data-src') and not asset_el.get('src')) else 'src')
                     av = (asset_el.get(attr) or '').strip()
                     if not av or av.startswith(('data:', '#')):
@@ -1008,6 +1038,12 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
             if delay > 0 and q and page_count < max_pages:
                 client.sleep(delay)
 
+        if page_urls is not None and page_count != len(seeds):
+            raise RuntimeError('Some selected pages are unavailable. Check the page list and try again.')
+        if preview_only:
+            if not preview:
+                raise RuntimeError('No HTML pages found. Check the starting URL and site access.')
+            return preview
         if page_count == 0:
             raise RuntimeError('No pages could be crawled into WARC from this URL.')
 
@@ -1042,6 +1078,8 @@ def build_polite_mirror(start_url, slug, title, max_pages=40, max_depth=2,
         res['method'] = 'm2_crawl_warc_zim'
         return res
     except BaseException:
+        if preview_only:
+            raise
         # Half-written WARC during the crawl = useless. But once the crawl is
         # finished, keep the WARC so a cancel during packaging loses nothing.
         if os.path.exists(warc_gz_path):

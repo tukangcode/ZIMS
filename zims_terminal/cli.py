@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import jobs, mobile
+from . import background, jobs, mobile
 
 ROOT = Path(__file__).resolve().parents[1]
 TERMUX_READER = ROOT / '.venv-termux' / 'bin' / 'zims-reader'
@@ -22,6 +22,10 @@ BUILDERS = {
 THEMES = ('kindle', 'minimal', 'openlibrary', 'gutenberg')
 
 
+TABS = ('auto', 'videos', 'shorts', 'both')
+QUALITY = ('360p', '480p', '720p')
+
+
 def bounded(low, high):
     def parse(s):
         n = int(s)
@@ -31,18 +35,40 @@ def bounded(low, high):
     return parse
 
 
+def source_options(p, name, *, listing=False):
+    if name == 'media':
+        p.add_argument('--limit', type=bounded(1, 100), help='Items per page (default 10 online, all local)')
+        p.add_argument('--page', type=bounded(1, 100), default=1, help='Online page number')
+        p.add_argument('--tab', choices=TABS, default='auto', help='YouTube tab (both applies limit per tab)')
+        p.add_argument('--from-video', action='store_true', help='Find a channel using one public video link')
+    elif name == 'web':
+        p.add_argument('--max-pages', type=bounded(1, 100 if listing else 5000), default=20)
+        p.add_argument('--depth', type=bounded(0, 8), default=2, help='Link depth, 0 for seed only')
+
+
 def parser():
     root = argparse.ArgumentParser(prog='zims', description='ZIM Maker Studio | Linux, Windows and Termux',
                                    epilog='Run zims without arguments for the interactive menu.')
     commands = root.add_subparsers(dest='command', required=True)
     commands.add_parser('tui', help='Open the terminal menu')
     commands.add_parser('doctor', help='Check dependencies and optional tools')
+    history = commands.add_parser('jobs', help='Show background builds or inspect a job log')
+    history.add_argument('id', nargs='?', help='Job ID from zims jobs')
+    history.add_argument('--tail', type=bounded(1, 200), default=12, help='Recent log lines')
+    listing = commands.add_parser('list', help='Preview media or web pages without building an archive')
+    sources = listing.add_subparsers(dest='kind', required=True)
+    for kind in ('media', 'web'):
+        sub = sources.add_parser(kind, help=BUILDERS[kind])
+        sub.add_argument('source')
+        source_options(sub, kind, listing=True)
     gui = commands.add_parser('gui', help='Launch the existing browser Hub')
     gui.add_argument('--no-browser', action='store_true')
     gui.add_argument('--port', type=bounded(1, 65535))
     verify = commands.add_parser('verify', help='Check a ZIM and print SHA-256')
     verify.add_argument('archive', type=Path)
     if mobile.is_termux():
+        setup = commands.add_parser('setup', help='Configure storage or install Termux dependencies')
+        setup.add_argument('action', nargs='?', choices=['storage', 'basic', 'full'])
         opener = commands.add_parser('open', help='Open a ZIM with Kiwix via the Android chooser')
         opener.add_argument('archive', type=Path)
     serve = commands.add_parser('serve', help='Serve one library with Terra and Kiwix')
@@ -64,16 +90,16 @@ def parser():
         p.add_argument('--low-memory', action=argparse.BooleanOptionalAction, default=mobile.is_termux(),
                        help='One ZIM worker, one video encoding thread, no book covers (default on Termux)')
         p.add_argument('--background', action='count', default=0, help='Run separately and print a private log path')
+        source_options(p, name)
+        if name in ('books', 'media', 'web'):
+            p.add_argument('--pick', action='append', help='Include a document path, media ID or exact page URL (repeatable)')
         if name == 'books':
             p.add_argument('--theme', choices=THEMES, default=THEMES[0])
-            p.add_argument('--pick', action='append', help='Include a relative document path (repeatable)')
-        elif name == 'web':
-            p.add_argument('--max-pages', type=bounded(1, 5000), default=20, help='Page limit (default 20)')
-            p.add_argument('--depth', type=bounded(0, 8), default=2, help='Link depth, 0 for seed only (default 2)')
         elif name == 'media':
-            p.add_argument('--audio-only', action='store_true', help='Encode audio as AAC')
-            p.add_argument('--limit', type=bounded(1, 100), help='Maximum items (online default 10, local default all)')
-            p.add_argument('--pick', action='append', help='Include a media ID from the menu (repeatable)')
+            quality = p.add_mutually_exclusive_group()
+            quality.add_argument('--audio-only', action='store_true', help='Encode audio as AAC')
+            quality.add_argument('--quality', choices=QUALITY, help='Encode to this maximum height')
+            p.add_argument('--subs', action='store_true', help='Include available Indonesian and English subtitles')
     return root
 
 
@@ -92,11 +118,13 @@ def doctor():
         missing.append('libzim.writer')
         print(f'  {exc}')
     if mobile.is_termux():
-        print('Android downloads:', mobile.downloads() or 'Unavailable. Run termux-setup-storage for access.')
+        print('Android downloads:', mobile.downloads() or f'{mobile.storage_status()}. Run zims setup storage.')
+        print('Free space in HOME: %.1f GiB' % (shutil.disk_usage(Path.home()).free / 2**30))
     print('External tools (only needed for the indicated features)')
     tools = [('ffmpeg', 'media'), ('yt-dlp', 'online media')]
     if mobile.is_termux():
-        tools.append((str(TERMUX_READER), 'serve'))
+        tools.extend([(str(TERMUX_READER), 'serve'), ('termux-setup-storage', 'Android storage'),
+                      ('termux-open', 'open in Kiwix')])
     else:
         tools.extend([('kiwix-serve', 'serve'), ('kiwix-manage', 'library metadata')])
     for tool, feature in tools:
@@ -143,6 +171,25 @@ def main(argv=None):
             return tui.run()
         if args.command == 'doctor':
             return doctor()
+        if args.command == 'jobs':
+            background.show(args.id, args.tail)
+            return 0
+        if args.command == 'setup':
+            if args.action:
+                return mobile.setup(args.action)
+            if not interactive:
+                return doctor()
+            from . import tui
+            try:
+                tui.setup_menu()
+            except (tui.Back, EOFError):
+                pass
+            return 0
+        if args.command == 'list':
+            with tempfile.TemporaryDirectory(prefix='zims-list-') as tmp, jobs.engine_dirs(tmp):
+                for key, label in jobs.list_items(args):
+                    print(background.clean(key), background.clean(label), sep='\t')
+            return 0
         if args.command == 'gui':
             return subprocess.call([sys.executable, '-B', '-X', 'utf8', str(ROOT / 'zmk_main.py'),
                                     'hub', *argv[1:]])
@@ -158,7 +205,9 @@ def main(argv=None):
                 # Remove only the option, never a positional argument after --.
                 for _ in range(args.background):
                     argv.remove('--background')
-                mobile.background(argv)
+                background.start(argv, args)
+            elif os.environ.get('ZIMS_BUILD_LOG'):
+                background.run(os.environ['ZIMS_BUILD_LOG'], args)
             else:
                 jobs.build(args)
         return 0

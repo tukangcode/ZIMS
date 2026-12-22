@@ -3,8 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
-import tempfile
+import time
 
 
 def is_termux():
@@ -13,7 +12,57 @@ def is_termux():
 
 def downloads():
     directory = Path.home() / 'storage' / 'downloads'
-    return directory if directory.is_dir() and os.access(directory, os.W_OK) else None
+    return directory if accessible(directory, write=True) else None
+
+
+def accessible(directory, *, write=False):
+    mode = os.R_OK | os.X_OK | (os.W_OK if write else 0)
+    return directory.is_dir() and os.access(directory, mode)
+
+
+def storage_status():
+    directory = Path.home() / 'storage' / 'downloads'
+    if downloads():
+        return 'Ready'
+    if accessible(directory):
+        return 'Read only'
+    return 'Check permission' if directory.is_symlink() or directory.exists() else 'Not set up'
+
+
+def setup(action):
+    if not is_termux():
+        raise RuntimeError('Setup is only available inside Termux.')
+    if action == 'storage':
+        if downloads():
+            print('Downloads ready:', downloads())
+            return 0
+        tool = shutil.which('termux-setup-storage')
+        if not tool:
+            raise RuntimeError('Missing termux-setup-storage. Run pkg install termux-tools')
+        storage = Path.home() / 'storage'
+        if storage.is_symlink() or (storage.is_dir() and any(not p.is_symlink() for p in storage.iterdir())):
+            raise RuntimeError('Move personal files out of ~/storage before rebuilding its shortcuts. '
+                               'You can also check Termux permissions in Android Settings.')
+        print('Allow storage access in Android. Termux may ask to rebuild ~/storage shortcuts.', flush=True)
+        if subprocess.call([tool]) != 0:
+            raise RuntimeError('Storage setup was cancelled or failed. You can still work in ~.')
+        # The Android permission activity can finish after the shell tool returns.
+        for _ in range(20):
+            if downloads():
+                print('Downloads ready:', downloads())
+                return 0
+            time.sleep(0.4)
+        raise RuntimeError('Downloads still unavailable. Check Android Settings > Apps > Termux > '
+                           'Permissions, then refresh Setup. Files under ~ still work.')
+    if action not in ('basic', 'full'):
+        raise ValueError('Unknown install option')
+    root = Path(__file__).resolve().parents[1]
+    command = ['bash', str(root / 'install-termux.sh')]
+    if action == 'full':
+        command.append('--full')
+    # Use the system Python for venv creation even when called from the ZIMS venv.
+    env = dict(os.environ, PATH=os.path.join(os.environ['PREFIX'], 'bin') + os.pathsep + os.environ['PATH'])
+    return subprocess.call(command, cwd=root, env=env)
 
 
 def require_writer():
@@ -36,19 +85,3 @@ def open_archive(path):
     subprocess.run([opener, '--view', '--chooser', '--content-type', 'application/octet-stream',
                     str(path)], check=True)
     print('Choose Kiwix in Android to read the archive.')
-
-
-def background(argv):
-    """Keep shell quoting and caller paths intact. Never run a command string."""
-    state = Path.home() / '.local' / 'state' / 'zims'
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    launcher = Path(__file__).resolve().parents[1] / 'zims.py'
-    cmd = [sys.executable, '-B', '-u', '-X', 'utf8', str(launcher), *argv]
-    options = {'start_new_session': True}
-    if os.name == 'nt':
-        options = {'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-    with tempfile.NamedTemporaryFile(dir=state, prefix='build-', suffix='.log', delete=False) as log:
-        process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                   close_fds=True, **options)
-    print(f'Started background build (PID {process.pid}). Check the log for the final result.')
-    print(f'Log: {log.name}')

@@ -8,6 +8,7 @@ import signal
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import urlsplit
 
 
@@ -16,8 +17,15 @@ def log(message):
     print(''.join(c if c.isprintable() else ' ' for c in str(message)), file=sys.stderr, flush=True)
 
 
+_last_report = (None, 0)
+
+
 def progress(phase, percent, detail=''):
-    if sys.stderr.isatty():
+    global _last_report
+    now = time.monotonic()
+    if sys.stderr.isatty() or (os.environ.get('ZIMS_BUILD_LOG') and
+                               (_last_report[0] != phase or now - _last_report[1] >= 2)):
+        _last_report = (phase, now)
         log(f'{phase:>12} {percent:5.1f}%  {detail}')
 
 
@@ -101,25 +109,55 @@ def selected(items, picks):
     return [value for key, value in items.items() if not wanted or key in wanted]
 
 
-def media_items(source, limit, stop):
+def media_items(source, limit, stop, *, tab='auto', page=1, from_video=False):
     from lilith import pipeline
     if online(source):
         if not shutil.which(pipeline.YTDLP):
             raise RuntimeError('Install yt-dlp to import online media')
-        data = pipeline.list_videos(source, limit=limit or 10, stop_event=stop)
+        log(f'Fetching media list (tab {tab}, page {page})...')
+        data = pipeline.list_videos(source, limit=limit or 10, mode=tab, page=page,
+                                    from_video=from_video, stop_event=stop)
         for warning in data.get('warnings', []):
             log(warning)
-        limit = limit or 10
+        limit = None if tab == 'both' else limit or 10
     else:
+        if tab != 'auto' or page != 1 or from_video:
+            raise ValueError('Channel and page settings require a URL or @channel')
         data = pipeline.scan_local_media_folder(str(Path(source).expanduser()))
     return {item['id']: item for item in data['videos'][:limit]}
+
+
+def media_list(args, stop):
+    return media_items(args.source, args.limit, stop, tab=args.tab, page=args.page, from_video=args.from_video)
+
+
+def list_items(args):
+    with cancellable() as stop:
+        if args.kind == 'web':
+            from engines.m2_warc_mirror.warc_mirror import build_polite_mirror
+            return build_polite_mirror(args.source, 'preview', 'Preview', preview_only=True,
+                                       max_pages=args.max_pages, max_depth=args.depth, log=log, stop_event=stop)
+        results = []
+        for key, item in media_list(args, stop).items():
+            duration = item.get('duration')
+            length = '%d:%02d' % divmod(int(duration), 60) if duration else ''
+            label = ' · '.join(v for v in (length, item['title'], item.get('channel'), item.get('source_tab')) if v)
+            results.append((key, label))
+        if not results:
+            raise ValueError('No supported media found')
+        return results
 
 
 def build_media(args, name, title, stop):
     from lilith import pipeline
     if not shutil.which(pipeline.FFMPEG):
         raise RuntimeError('Install FFmpeg to build a media archive')
-    videos = selected(media_items(args.source, args.limit, stop), args.pick)
+    videos = selected(media_list(args, stop), args.pick)
+    settings = {}
+    if args.quality:
+        preset = pipeline.PRESETS[args.quality]
+        settings = {k: preset[k] for k in ('maxh', 'fps', 'crf', 'preset', 'audio')}
+        settings['speed_mode'] = 'encode'
     ws = pipeline.prepare_workspace(name)
     for i, item in enumerate(videos, 1):
         log(f'[{i}/{len(videos)}] {item["title"]}')
@@ -127,7 +165,7 @@ def build_media(args, name, title, stop):
                              local_path=item.get('local_path', ''), audio_only=args.audio_only,
                              duration_hint=item.get('duration'), progress_cb=progress,
                              threads=1 if args.low_memory else 0,
-                             log=log, stop_event=stop)
+                             subs_enabled=args.subs, log=log, stop_event=stop, **settings)
     pipeline.build_manifest(ws, title, channel=videos[0].get('channel', ''), videos_spec=videos)
     return pipeline.build_zim(str(Path(pipeline.OUT_DIR) / (name + '.zim')), ws, title, name,
                               progress_cb=lambda i, n: progress('zim', 100 * i / n),
@@ -140,7 +178,8 @@ def build_luna(args, name, title, stop):
         from engines.m2_warc_mirror.warc_mirror import build_polite_mirror
         if not args.source.startswith(('http://', 'https://')) or not urlsplit(args.source).hostname:
             raise ValueError('Enter a valid HTTP(S) website URL')
-        return build_polite_mirror(args.source, max_pages=args.max_pages, max_depth=args.depth, **common)
+        return build_polite_mirror(args.source, max_pages=args.max_pages, max_depth=args.depth,
+                                   page_urls=args.pick, **common)
     source = Path(args.source).expanduser().resolve(strict=True)
     if args.kind == 'warc':
         from engines.m2_warc_mirror.warc_mirror import build_from_warc

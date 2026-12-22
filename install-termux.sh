@@ -14,18 +14,21 @@ case "${1:-}" in
   ""|--full) ;;
   *) echo 'Usage: bash install-termux.sh [--full]' >&2; exit 2 ;;
 esac
+echo '[1/6] Checking Termux packages'
 apt-get update
-apt-get install -y python python-pip python-ensurepip-wheels libzim clang pkg-config \
+apt-get install -y python python-pip python-ensurepip-wheels libzim clang pkg-config termux-tools \
     python-lxml python-pillow python-psutil python-cryptography
 if [ "${1:-}" = --full ]; then
     apt-get install -y ffmpeg libkiwix
 fi
+echo '[2/6] Preparing Python and optional Kiwix reader'
 python -m venv --system-site-packages .venv-termux
 py=.venv-termux/bin/python
 if [ "${1:-}" = --full ]; then
     clang++ -std=c++17 -O1 -g0 -I"$PREFIX/include" -L"$PREFIX/lib" \
         packaging/termux/reader.cpp -lkiwix -lzim -o .venv-termux/bin/zims-reader
 fi
+echo '[3/6] Checking native libzim and building missing bindings'
 "$py" -c 'import ctypes.util, platform; print(platform.machine(), "system libzim:", ctypes.util.find_library("zim"))'
 # The Android wheels are reader-only. Link the Python bindings to Termux libzim.
 if ! "$py" -c 'from libzim.writer import Creator' 2>/dev/null; then
@@ -36,9 +39,11 @@ if ! "$py" -c 'from libzim.writer import Creator' 2>/dev/null; then
     "$py" -m pip install --no-cache-dir --force-reinstall --no-binary=libzim 'libzim==4.1.0'
 fi
 "$py" -c 'from libzim.reader import Archive; from libzim.writer import Creator, FileProvider, Hint; print("ZIM reader and writer loaded")'
+echo '[4/6] Installing Python packages and checking dependencies'
 "$py" -m pip install -r requirements.txt
 "$py" zims.py doctor
 # Exercise the whole native writer, not just the Python import.
+echo '[5/6] Writing and verifying a test archive'
 sample=$(mktemp -d)
 trap 'rm -rf -- "$sample"' EXIT
 mkdir "$sample/Books"
@@ -47,6 +52,7 @@ bash zims build books "$sample/Books" -o "$sample/hello.zim"
 bash zims verify "$sample/hello.zim"
 
 # Keep existing user commands untouched.
+echo '[6/6] Checking launcher'
 wrapper="$PREFIX/bin/zims"
 if [ ! -e "$wrapper" ] && [ ! -L "$wrapper" ]; then
     (set -C; printf '#!%s/bin/bash\nexec bash %q "$@"\n' "$PREFIX" "$PWD/zims" > "$wrapper")
@@ -55,3 +61,4 @@ if [ ! -e "$wrapper" ] && [ ! -L "$wrapper" ]; then
 else
     echo 'Existing zims command left in place. Use bash zims in this checkout.'
 fi
+echo 'Setup complete. Use zims setup storage for optional Android Downloads access.'
