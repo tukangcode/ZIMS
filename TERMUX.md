@@ -59,7 +59,7 @@ zims build media "$HOME/storage/downloads/Rekaman" --audio-only --background -o 
 
 Mode **Background** menampilkan PID dan lokasi log di `~/.local/state/zims/`. Periksa log sampai muncul `Built and verified`. Gunakan `tail -f` dengan path log untuk mengikuti progres. Pesan awal hanya menandakan proses sudah dimulai. Android dapat menghentikan proses saat aplikasi ditutup paksa atau baterai lemah. Tidak ada mekanisme lanjut otomatis. Log bisa memuat nama file dan URL, jadi periksa sebelum membagikannya.
 
-Untuk melayani koleksi lokal dengan Terra, gunakan `zims serve FOLDER` lalu buka alamat yang tercetak. Opsi `--lan` membuka akses tanpa kata sandi ke jaringan. Pakai hanya di jaringan tepercaya.
+Untuk melayani koleksi lokal dengan Terra, gunakan `zims serve FOLDER` lalu buka alamat yang tercetak. Terra memberikan daftar file langsung ke Kiwix di Termux agar kompatibel dengan paket Android. Tekan Ctrl+C dan jalankan kembali server setelah menambah atau menghapus arsip. Opsi `--lan` membuka akses tanpa kata sandi ke jaringan. Pakai hanya di jaringan tepercaya.
 
 ## Jika instalasi gagal
 

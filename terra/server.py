@@ -330,7 +330,7 @@ def _wait_tcp(host, port, proc, timeout=8.0):
     return False
 
 
-def main(argv=None, *, library_dir=None):
+def main(argv=None, *, library_dir=None, direct_files=False):
     cfg = C.load_config()
     ap = argparse.ArgumentParser(description='Official Kiwix-Serve Offline ZIM Server (Auto-Library Watcher)')
     ap.add_argument('--host', default=os.environ.get('TERRA_HOST', cfg['host']))
@@ -362,8 +362,16 @@ def main(argv=None, *, library_dir=None):
     use_https = bool(args.https) and (not args.http)
 
     zims = discover_zim_files(extra_dirs=extra_dirs, only_dir=library_dir)
+    # Termux kiwix-serve rejects legacy library.xml. Use its official
+    # positional file mode with the scoped list (never the entire directory).
+    if direct_files:
+        if not zims:
+            ap.error('No .zim or .zimaa files here. Add an archive before starting the reader.')
+        library_args = zims
+    else:
+        build_library_xml(LIBRARY_XML_PATH, zims)
+        library_args = ['--library', LIBRARY_XML_PATH, '--monitorLibrary']
     last_fp = compute_zim_fingerprint(zims)
-    build_library_xml(LIBRARY_XML_PATH, zims)
 
     port = args.port if os.environ.get('ZMK_MANAGED') else _find_free_port(args.host, args.port)
     lan_ips = C.get_lan_ips()
@@ -380,11 +388,10 @@ def main(argv=None, *, library_dir=None):
         ks_bin,
         f'--address={kiwix_addr}',
         f'--port={kiwix_port}',
-        '--library', LIBRARY_XML_PATH,
-        '--monitorLibrary',
         '--skipInvalid',
         f'--threads={max(1, min(16, int(args.threads or 4)))}',
         f'--attachToProcess={os.getpid()}',
+        *library_args,
     ]
 
     proc = subprocess.Popen(cmd, **_popen_flags())
@@ -432,7 +439,8 @@ def main(argv=None, *, library_dir=None):
                 if sys.stderr is not None:
                     print(f'[Kiwix] Watch error: {e}', file=sys.stderr, flush=True)
 
-    threading.Thread(target=_watch_loop, daemon=True).start()
+    if not direct_files:
+        threading.Thread(target=_watch_loop, daemon=True).start()
 
     proto = 'https' if use_https else 'http'
     local_url = f'{proto}://127.0.0.1:{port}/'
@@ -451,8 +459,11 @@ def main(argv=None, *, library_dir=None):
         if args.host not in ('localhost','127.0.0.1'):
             print(f'  LAN URL   : {lan_url}', flush=True)
             print(f'  OPDS Feed : {lan_url}catalog/v2/entries', flush=True)
-        print(f'  Drop ZIMs : {library_dir or C.PRIMARY_ZIM_DIR}', flush=True)
-        print(f'  Library   : {LIBRARY_XML_PATH}', flush=True)
+        if direct_files:
+            print('  Restart the server after changing the archive list.', flush=True)
+        else:
+            print(f'  Drop ZIMs : {library_dir or C.PRIMARY_ZIM_DIR}', flush=True)
+            print(f'  Library   : {LIBRARY_XML_PATH}', flush=True)
         print(f'================================================================', flush=True)
 
     has_gui = (

@@ -113,7 +113,8 @@ def serve(args):
         os.environ['TERRA_DATA_DIR'] = str(Path(tmp) / 'terra')
         from terra import server
         server.main(['--no-browser', '--http', '--port', str(args.port),
-                     '--host', '0.0.0.0' if args.lan else args.host], library_dir=str(folder))
+                     '--host', '0.0.0.0' if args.lan else args.host],
+                    library_dir=str(folder), direct_files=mobile.is_termux())
 
 
 def main(argv=None):

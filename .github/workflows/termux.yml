@@ -26,6 +26,6 @@ jobs:
             cd "$HOME/ZIMS"
             bash install-termux.sh --full
             zims doctor
-            ZIMS_TEST_KIWIX=1 .venv-termux/bin/python -B tests/test_terminal.py
             .venv-termux/bin/python -B tests/test_mobile.py
+            ZIMS_TEST_KIWIX=1 .venv-termux/bin/python -B tests/test_terminal.py
           '
