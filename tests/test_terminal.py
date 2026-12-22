@@ -221,6 +221,18 @@ class Terminal(unittest.TestCase):
                 tui.build_menu('books', str(self.source))
             run.assert_not_called()
 
+    def test_keyboard_build_end_to_end(self):
+        # Home -> Books -> path -> Theme -> Minimal -> Build -> Quit.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+            pipe.send_text('1Book shelf\r421q')
+            self.assertEqual(tui.home(), 0)
+        self.run_cli('verify', 'Book shelf.zim')
+        archive = Archive(str(self.root / 'Book shelf.zim'))
+        self.assertIn(b'minimal', bytes(archive.get_entry_by_path('data.js').get_item().content))
+        del archive
+
     def test_keyboard(self):
         def press(keys, **kwargs):
             with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):

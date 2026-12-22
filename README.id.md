@@ -10,6 +10,8 @@ Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM**
 
 > Status: **v2.3.3** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
 
+**[Panduan terminal Linux dan Windows](TERMINAL.md)** · Fitur eksperimental dari kode sumber. Jalankan `./zims` atau `.\zims.cmd` untuk membuka menu interaktif. Tambahkan perintah seperti `build books`, `verify`, atau `serve` untuk menjalankan tugas langsung.
+
 ## Panduan cepat
 
 **Versi kode sumber 2.3.3** · [Riwayat perubahan](CHANGELOG.md#id) · [Kode sebelumnya (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)

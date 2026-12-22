@@ -107,12 +107,14 @@ def ask(label, default='', path=False):
 
 
 def command_text(argv):
+    local = ROOT == Path.cwd()
     if os.name == 'nt':
         # Render PowerShell syntax. Execution below always uses an argument list.
         def quote(s):
             return "'" + s.replace("'", "''") + "'"
-        return '& ' + ' '.join(quote(s) for s in [str(ROOT / 'zims.cmd'), *argv])
-    return shlex.join([str(ROOT / 'zims'), *argv])
+        launcher = r'.\zims.cmd' if local else str(ROOT / 'zims.cmd')
+        return '& ' + ' '.join(quote(s) for s in [launcher, *argv])
+    return shlex.join(['./zims' if local else str(ROOT / 'zims'), *argv])
 
 
 def execute(argv):

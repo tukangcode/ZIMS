@@ -10,6 +10,8 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 
 > Status: **v2.3.3** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
 
+**[Terminal guide for Linux and Windows](TERMINAL.md)** · Experimental source feature. Start the interactive menu with `./zims` or `.\zims.cmd`, or pass a command such as `build books`, `verify` or `serve`.
+
 ## Quick start
 
 **Source version 2.3.3** · [Recent changes](CHANGELOG.md) · [Previous source (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
