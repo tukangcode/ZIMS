@@ -18,10 +18,14 @@ apt-get update
 apt-get install -y python python-pip python-ensurepip-wheels libzim clang pkg-config \
     python-lxml python-pillow python-psutil python-cryptography
 if [ "${1:-}" = --full ]; then
-    apt-get install -y ffmpeg kiwix-tools
+    apt-get install -y ffmpeg libkiwix
 fi
 python -m venv --system-site-packages .venv-termux
 py=.venv-termux/bin/python
+if [ "${1:-}" = --full ]; then
+    clang++ -std=c++17 -O1 -g0 -I"$PREFIX/include" -L"$PREFIX/lib" \
+        packaging/termux/reader.cpp -lkiwix -lzim -o .venv-termux/bin/zims-reader
+fi
 "$py" -c 'import ctypes.util, platform; print(platform.machine(), "system libzim:", ctypes.util.find_library("zim"))'
 # The Android wheels are reader-only. Link the Python bindings to Termux libzim.
 if ! "$py" -c 'from libzim.writer import Creator' 2>/dev/null; then

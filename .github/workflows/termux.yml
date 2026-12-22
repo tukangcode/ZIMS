@@ -29,39 +29,3 @@ jobs:
             .venv-termux/bin/python -B tests/test_mobile.py
             ZIMS_TEST_KIWIX=1 .venv-termux/bin/python -B tests/test_terminal.py
           '
-  reader-options:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Check Termux Kiwix port options against a local ZIM
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          . "$RUNNER_TEMP/venv/bin/activate"
-          pip install libzim lxml Pillow pypdf
-          mkdir -p "$RUNNER_TEMP/books" "$RUNNER_TEMP/catalog"
-          echo "Offline library test" > "$RUNNER_TEMP/books/test.txt"
-          python zims.py build books "$RUNNER_TEMP/books" -o "$RUNNER_TEMP/catalog/test.zim"
-          docker run --rm -v "$RUNNER_TEMP/catalog:/books:ro" termux/termux-docker:aarch64 bash -ec '
-            apt-get update -qq
-            apt-get install -y -qq kiwix-tools curl
-            kiwix-serve --version
-            kiwix-serve --help
-            test_server() {
-              echo "Checking $*"
-              kiwix-serve "$@" /books/test.zim &
-              pid=$!
-              sleep 1
-              for port in 18443 42001 80; do
-                curl -s --max-time 2 -o /dev/null -w "$port %{http_code}\\n" "http://127.0.0.1:$port/catalog/v2/entries" || true
-              done
-              kill "$pid" || true
-              wait "$pid" || true
-            }
-            test_server --address=127.0.0.1 --port=42001 --skipInvalid --threads=4 --attachToProcess=$$
-            test_server --address=127.0.0.1 --port=18443
-            test_server -i 127.0.0.1 -p 18443
-            test_server --port 18443 --address 127.0.0.1
-          '

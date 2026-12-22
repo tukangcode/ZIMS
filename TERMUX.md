@@ -16,7 +16,7 @@ bash install-termux.sh --full
 zims
 ```
 
-- Untuk buku, HTML, situs web dan WARC saja, jalankan `bash install-termux.sh` tanpa `--full`. Tambahkan `--full` untuk memasang FFmpeg dan Kiwix Tools. Installer bisa dijalankan lagi di folder yang sama.
+- Untuk buku, HTML, situs web dan WARC saja, jalankan `bash install-termux.sh` tanpa `--full`. Tambahkan `--full` untuk memasang FFmpeg dan server lokal berbasis libkiwix. Installer bisa dijalankan lagi di folder yang sama.
 - Instalasi pertama mengompilasi modul Python. Biarkan Termux tetap terbuka sampai muncul hasil verifikasi arsip contoh. Waktu dan ruang yang dibutuhkan bergantung pada HP dan paket yang sudah terpasang.
 - Installer memasang paket Termux, membuat `.venv-termux`, lalu membuat launcher `$PREFIX/bin/zims` bila nama itu masih tersedia. Kalau sudah ada perintah lain bernama `zims`, jalankan `bash zims` dari folder repo.
 - Jalankan `zims doctor`. Pastikan baris `libzim.writer` menunjukkan `OK`. Alat eksternal yang belum terpasang hanya memengaruhi fitur terkait.
@@ -59,7 +59,7 @@ zims build media "$HOME/storage/downloads/Rekaman" --audio-only --background -o 
 
 Mode **Background** menampilkan PID dan lokasi log di `~/.local/state/zims/`. Periksa log sampai muncul `Built and verified`. Gunakan `tail -f` dengan path log untuk mengikuti progres. Pesan awal hanya menandakan proses sudah dimulai. Android dapat menghentikan proses saat aplikasi ditutup paksa atau baterai lemah. Tidak ada mekanisme lanjut otomatis. Log bisa memuat nama file dan URL, jadi periksa sebelum membagikannya.
 
-Untuk melayani koleksi lokal dengan Terra, gunakan `zims serve FOLDER` lalu buka alamat yang tercetak. Terra memberikan daftar file langsung ke Kiwix di Termux agar kompatibel dengan paket Android. Tekan Ctrl+C dan jalankan kembali server setelah menambah atau menghapus arsip. Opsi `--lan` membuka akses tanpa kata sandi ke jaringan. Pakai hanya di jaringan tepercaya.
+Untuk melayani koleksi lokal dengan Terra, gunakan `zims serve FOLDER` lalu buka alamat yang tercetak. Terra menggunakan pustaka libkiwix di Termux dan hanya memuat arsip dalam folder yang dipilih. Tekan Ctrl+C dan jalankan kembali server setelah menambah atau menghapus arsip. Opsi `--lan` membuka akses tanpa kata sandi ke jaringan. Pakai hanya di jaringan tepercaya.
 
 ## Jika instalasi gagal
 

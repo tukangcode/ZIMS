@@ -11,6 +11,7 @@ import tempfile
 from . import jobs, mobile
 
 ROOT = Path(__file__).resolve().parents[1]
+TERMUX_READER = ROOT / '.venv-termux' / 'bin' / 'zims-reader'
 BUILDERS = {
     'books': 'Books and documents (PDF, EPUB, Markdown, TXT)',
     'web': 'Website from an HTTP(S) URL',
@@ -93,9 +94,13 @@ def doctor():
     if mobile.is_termux():
         print('Android downloads:', mobile.downloads() or 'Unavailable. Run termux-setup-storage for access.')
     print('External tools (only needed for the indicated features)')
-    for tool, feature in [('ffmpeg', 'media'), ('yt-dlp', 'online media'),
-                          ('kiwix-serve', 'serve'), ('kiwix-manage', 'library metadata')]:
-        print(f'  {tool:16} {shutil.which(tool) or "missing"} ({feature})')
+    tools = [('ffmpeg', 'media'), ('yt-dlp', 'online media')]
+    if mobile.is_termux():
+        tools.append((str(TERMUX_READER), 'serve'))
+    else:
+        tools.extend([('kiwix-serve', 'serve'), ('kiwix-manage', 'library metadata')])
+    for tool, feature in tools:
+        print(f'  {Path(tool).name:16} {shutil.which(tool) or "missing"} ({feature})')
     if missing:
         print('Run bash install-termux.sh' if mobile.is_termux() else
               'Install source dependencies with python -m pip install -r requirements.txt')
@@ -106,6 +111,11 @@ def serve(args):
     folder = args.folder.expanduser().resolve(strict=True)
     if not folder.is_dir():
         raise ValueError('Select a folder containing ZIM files')
+    reader = None
+    if mobile.is_termux():
+        reader = shutil.which(str(TERMUX_READER))
+        if not reader:
+            raise RuntimeError('Install the Termux reader with bash install-termux.sh --full')
     if args.lan:
         print('Sharing on all IPv4 interfaces without authentication. Use a trusted LAN only.', flush=True)
     # Keep the transient catalog separate from the Hub and its library watcher.
@@ -114,7 +124,7 @@ def serve(args):
         from terra import server
         server.main(['--no-browser', '--http', '--port', str(args.port),
                      '--host', '0.0.0.0' if args.lan else args.host],
-                    library_dir=str(folder), direct_files=mobile.is_termux())
+                    library_dir=str(folder), termux_reader=reader)
 
 
 def main(argv=None):
