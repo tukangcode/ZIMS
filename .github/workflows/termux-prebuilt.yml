@@ -26,6 +26,7 @@ jobs:
             export USE_SYSTEM_LIBZIM=1 DONT_DOWNLOAD_LIBZIM=1
             export CFLAGS="-I$PREFIX/include -O1 -g0" CXXFLAGS="-I$PREFIX/include -O1 -g0" LDFLAGS="-L$PREFIX/lib"
             python -m pip wheel --no-deps --no-cache-dir --no-binary=libzim -w /dist libzim==4.1.0
+            python -m pip wheel --no-cache-dir --no-binary=cffi -w /dist cffi==2.1.1 pycparser==3.12
             clang++ -std=c++17 -O1 -g0 -I"$PREFIX/include" -L"$PREFIX/lib" /src/reader.cpp -lkiwix -lzim -o /dist/zims-reader
             dpkg-query -W libzim libkiwix python
           '
