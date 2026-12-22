@@ -46,3 +46,11 @@ jobs:
         run: python tests/imports.py
       - name: CLI, launchers, keyboard navigation and offline builds
         run: python tests/test_terminal.py
+      - name: Check a running local Terra catalog on Linux
+        if: runner.os == 'Linux'
+        env:
+          ZIMS_TEST_KIWIX: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kiwix-tools
+          python tests/test_terminal.py Terminal.test_kiwix_reader

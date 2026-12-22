@@ -22,6 +22,21 @@ def progress(phase, percent, detail=''):
 
 
 @contextmanager
+def engine_dirs(root):
+    previous = {key: os.environ.get(key) for key in ('LUNA_DATA_DIR', 'LILITH_DATA_DIR')}
+    try:
+        for key in previous:
+            os.environ[key] = root
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+@contextmanager
 def cancellable():
     stop = threading.Event()
 
@@ -149,13 +164,25 @@ def publish(staged, target, force):
     if force:
         os.replace(staged, target)
         return
-    # Reserve the name exclusively even on FAT volumes without hard links.
-    with target.open('xb'):
+    # Link a complete file exclusively. On Windows rename already refuses
+    # an existing destination. FAT on Linux needs a name reservation instead.
+    if os.name == 'nt':
+        os.rename(staged, target)
+        return
+    try:
+        os.link(staged, target)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
         pass
+    with target.open('xb') as placeholder:
+        reserved = os.fstat(placeholder.fileno())
     try:
         os.replace(staged, target)
     except BaseException:
-        target.unlink(missing_ok=True)
+        if target.exists() and os.path.samestat(reserved, target.stat()):
+            target.unlink()
         raise
 
 
@@ -173,8 +200,7 @@ def build(args):
     # Engines resolve their data directories at import time. Each invocation gets
     # a fresh workspace on the output volume, never the GUI's existing cache.
     with tempfile.TemporaryDirectory(prefix='.zims-', dir=target.parent) as tmp:
-        os.environ['LUNA_DATA_DIR'] = os.environ['LILITH_DATA_DIR'] = tmp
-        with cancellable() as stop:
+        with engine_dirs(tmp), cancellable() as stop:
             builder = build_media if args.kind == 'media' else build_luna
             result = builder(args, name, title, stop)
             from hub.sneakernet import verify_zim

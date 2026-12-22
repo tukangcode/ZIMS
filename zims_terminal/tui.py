@@ -4,6 +4,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tempfile
 
 from prompt_toolkit import prompt
 from prompt_toolkit.application import Application
@@ -42,6 +43,7 @@ def menu(title, options, *, checked=None, help_text=''):
     multiple = checked is not None
     if not options:
         raise ValueError('No supported files found')
+    options = [(key, ''.join(c if c.isprintable() else ' ' for c in text)) for key, text in options]
     if multiple:
         widget = CheckboxList(values=options, default_values=checked)
     else:
@@ -134,6 +136,9 @@ def choose_items(kind, source, limit, picks):
         choices = [(key, item['title']) for key, item in media.items()]
     values = menu('Select items', choices, checked=picks or [k for k, _ in choices],
                   help_text='Space includes or excludes an item. Enter returns to the review.')
+    # Keep the exact reviewed IDs if an online channel changes before download.
+    if kind == 'media' and jobs.online(source):
+        return values
     return [] if len(values) == len(choices) else values
 
 
@@ -175,7 +180,8 @@ def build_menu(kind, source):
         action = menu('Review\n' + preview, choices, help_text=BUILDERS[kind] + '. Esc changes the source.')
         try:
             if action == 'run':
-                if exists and menu('Replace ' + output + '?', [(False, 'Keep existing file'), (True, 'Replace after verification')]) is not True:
+                confirm = [(False, 'Keep existing file'), (True, 'Replace after verification')]
+                if exists and not menu('Replace ' + output + '?', confirm):
                     continue
                 execute(argv)
                 return
@@ -199,6 +205,8 @@ def build_menu(kind, source):
                 picks = choose_items(kind, source, limit, picks)
         except Back:
             continue
+        except (OSError, ValueError, RuntimeError) as exc:
+            jobs.log(exc)
 
 
 def task(kind):
@@ -232,6 +240,16 @@ def task(kind):
 
 
 def run():
+    # Imports bind engine data paths. Only the listing modules use this scratch
+    # area, so a Hub started from the menu keeps the user's original data paths.
+    with tempfile.TemporaryDirectory(prefix='zims-menu-') as tmp:
+        with jobs.engine_dirs(tmp):
+            from lilith import pipeline  # noqa: F401
+            from engines.m5_documents import documents  # noqa: F401
+        return home()
+
+
+def home():
     try:
         while True:
             try:

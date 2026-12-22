@@ -3,12 +3,15 @@ import hashlib
 import math
 import os
 from pathlib import Path
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from urllib.request import urlopen
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
@@ -145,6 +148,65 @@ class Terminal(unittest.TestCase):
                     self.assertIn('--no-browser', argv)
                     self.assertEqual(argv[argv.index('--host') + 1], host)
                     self.assertEqual(start.call_args.kwargs['library_dir'], str(self.source.resolve()))
+
+    def test_cancel_and_preserve(self):
+        with self.assertRaises(KeyboardInterrupt):
+            with jobs.cancellable() as stop:
+                stop.set()
+        existing = self.root / 'existing.zim'
+        existing.write_bytes(b'original')
+        staged = self.root / 'staged.zim'
+        staged.write_bytes(b'replacement')
+        with self.assertRaises(FileExistsError):
+            jobs.publish(staged, existing, False)
+        self.assertEqual(existing.read_bytes(), b'original')
+
+    def test_menu_preserves_hub_paths(self):
+        with patch.dict(os.environ, LILITH_DATA_DIR='original-lilith', LUNA_DATA_DIR='original-luna'):
+            def launch(argv):
+                self.assertEqual(argv, ['gui'])
+                self.assertEqual(os.environ['LILITH_DATA_DIR'], 'original-lilith')
+                self.assertEqual(os.environ['LUNA_DATA_DIR'], 'original-luna')
+            with patch.object(tui, 'menu', side_effect=['gui', EOFError()]), \
+                    patch.object(tui, 'execute', side_effect=launch) as run:
+                self.assertEqual(tui.run(), 0)
+                run.assert_called_once()
+
+    def test_online_limit_and_selection(self):
+        from lilith import pipeline
+        data = {'videos': [{'id': str(n), 'title': str(n)} for n in range(6)]}
+        with patch.object(pipeline, 'list_videos', return_value=data), \
+                patch.object(jobs.shutil, 'which', return_value='yt-dlp'):
+            items = jobs.media_items('@test', 3, threading.Event())
+            self.assertEqual(list(items), ['0', '1', '2'])
+            self.assertEqual(jobs.selected(items, ['1']), [data['videos'][1]])
+            with self.assertRaises(ValueError):
+                jobs.selected(items, ['4'])
+
+    @unittest.skipUnless(os.environ.get('ZIMS_TEST_KIWIX'), 'Requires Kiwix Tools')
+    def test_kiwix_reader(self):
+        self.run_cli('build', 'books', 'Book shelf', '--title', 'Terminal Reader',
+                     '-o', 'books/reader.zim')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        service = subprocess.Popen([sys.executable, '-B', '-X', 'utf8', str(ROOT / 'zims.py'),
+                                    'serve', 'books', '--port', str(port)], cwd=self.root)
+        try:
+            for _ in range(60):
+                self.assertIsNone(service.poll(), 'Terra exited before the catalog was available')
+                try:
+                    with urlopen(f'http://127.0.0.1:{port}/catalog/v2/entries', timeout=2) as response:
+                        self.assertIn(b'Terminal Reader', response.read())
+                    break
+                except OSError:
+                    time.sleep(0.25)
+            else:
+                self.fail('Timed out waiting for the local Kiwix catalog')
+        finally:
+            if service.poll() is None:
+                service.terminate()
+                service.wait(timeout=12)
 
     def test_menu_to_command(self):
         with patch.object(tui, 'menu', side_effect=['theme', 'minimal', 'run']), \

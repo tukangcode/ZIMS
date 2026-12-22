@@ -113,10 +113,7 @@ def main(argv=None):
             if not interactive:
                 cli.error('the menu needs an interactive terminal. Use zims --help for scripted commands.')
             from . import tui
-            with tempfile.TemporaryDirectory(prefix='zims-menu-') as tmp:
-                os.environ['LILITH_DATA_DIR'] = tmp
-                os.environ['LUNA_DATA_DIR'] = tmp
-                return tui.run()
+            return tui.run()
         if args.command == 'doctor':
             return doctor()
         if args.command == 'gui':
