@@ -1,0 +1,32 @@
+name: Termux
+on:
+  push:
+    branches: [feature/termux]
+  pull_request:
+    branches: [main, feature/terminal]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  termux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build native Python bindings and write a ZIM on Termux ARM64
+        run: |
+          mkdir "$RUNNER_TEMP/src"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/src"
+          docker run --rm -v "$RUNNER_TEMP/src:/source:ro" termux/termux-docker:aarch64 bash -ec '
+            cp -R /source "$HOME/ZIMS"
+            cd "$HOME/ZIMS"
+            bash install-termux.sh
+            mkdir Books
+            echo "Buku offline di Termux" > Books/notes.txt
+            bash zims build books Books -o Test.zim
+            bash zims verify Test.zim
+          '
