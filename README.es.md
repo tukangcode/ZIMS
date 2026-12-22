@@ -1,5 +1,28 @@
 # ![ZIMS — ZIM Maker Studio](assets/zims-header.png)
 
+### Reconocimientos y agradecimientos especiales
+
+Gracias a quienes mantienen estos proyectos y nos ayudan a convertir sitios web, libros y archivos multimedia en bibliotecas sin conexión.
+
+<table>
+  <tr>
+    <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Descargas</sub></td>
+    <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Audio y vídeo</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim"><img src="assets/libzim-book.svg" width="40" alt="libzim"><br><b>libzim</b></a><br><sub>Lectura y escritura ZIM</sub></td>
+    <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Lectura sin conexión</sub></td>
+    <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>Formato y herramientas ZIM</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>También agradecemos a los equipos de</summary>
+
+[Python](https://www.python.org/) · [python-libzim](https://github.com/openzim/python-libzim) · [lxml](https://lxml.de/) · [Pillow](https://python-pillow.org/) · [pypdf](https://github.com/py-pdf/pypdf) · [PyMuPDF](https://github.com/pymupdf/PyMuPDF) · [psutil](https://github.com/giampaolo/psutil) · [cryptography](https://cryptography.io/) · [prompt_toolkit](https://github.com/prompt-toolkit/python-prompt-toolkit) · [Termux](https://termux.dev/) · [AppImage](https://appimage.org/).
+
+</details>
+
+---
+
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
 **[Versión preliminar · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Galería](SHOWCASE.md) · [Solución de problemas de Linux](packaging/linux/README.md)

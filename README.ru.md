@@ -1,5 +1,28 @@
 # ![ZIMS — ZIM Maker Studio](assets/zims-header.png)
 
+### Благодарности
+
+Спасибо разработчикам и участникам этих проектов за возможность создавать офлайн-библиотеки из сайтов, книг и медиафайлов.
+
+<table>
+  <tr>
+    <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Загрузка медиа</sub></td>
+    <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Аудио и видео</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim"><img src="assets/libzim-book.svg" width="40" alt="libzim"><br><b>libzim</b></a><br><sub>Чтение и запись ZIM</sub></td>
+    <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Чтение офлайн</sub></td>
+    <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>Формат и инструменты ZIM</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>Также благодарим команды проектов</summary>
+
+[Python](https://www.python.org/) · [python-libzim](https://github.com/openzim/python-libzim) · [lxml](https://lxml.de/) · [Pillow](https://python-pillow.org/) · [pypdf](https://github.com/py-pdf/pypdf) · [PyMuPDF](https://github.com/pymupdf/PyMuPDF) · [psutil](https://github.com/giampaolo/psutil) · [cryptography](https://cryptography.io/) · [prompt_toolkit](https://github.com/prompt-toolkit/python-prompt-toolkit) · [Termux](https://termux.dev/) · [AppImage](https://appimage.org/).
+
+</details>
+
+---
+
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
 **[Предварительная версия · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Галерея](SHOWCASE.md) · [Устранение неполадок Linux](packaging/linux/README.md)

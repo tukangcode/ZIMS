@@ -1,5 +1,28 @@
 # ![ZIMS — ZIM Maker Studio](assets/zims-header.png)
 
+### Apresiasi dan terima kasih khusus
+
+Terima kasih kepada para pengelola dan kontributor yang memungkinkan ZIMS mengubah situs web, buku, dan media menjadi perpustakaan luring.
+
+<table>
+  <tr>
+    <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Unduhan media</sub></td>
+    <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Audio dan video</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim"><img src="assets/libzim-book.svg" width="40" alt="libzim"><br><b>libzim</b></a><br><sub>Baca dan tulis ZIM</sub></td>
+    <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Pembaca luring</sub></td>
+    <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>Format dan alat ZIM</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>Terima kasih juga kepada tim di balik</summary>
+
+[Python](https://www.python.org/) · [python-libzim](https://github.com/openzim/python-libzim) · [lxml](https://lxml.de/) · [Pillow](https://python-pillow.org/) · [pypdf](https://github.com/py-pdf/pypdf) · [PyMuPDF](https://github.com/pymupdf/PyMuPDF) · [psutil](https://github.com/giampaolo/psutil) · [cryptography](https://cryptography.io/) · [prompt_toolkit](https://github.com/prompt-toolkit/python-prompt-toolkit) · [Termux](https://termux.dev/) · [AppImage](https://appimage.org/).
+
+</details>
+
+---
+
 Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
@@ -223,13 +246,7 @@ Pembangun USB/SD *Sneakernet* di Hub **masih eksperimental**. Baru diuji pada **
 
 ---
 
-## Ucapan terima kasih
-
-- Para pengembang asli dan kontributor alat-alat yang menjadi fondasi proyek ini.
-- **[Kiwix](https://kiwix.org/)** dan **[openZIM / libzim](https://openzim.org/)** yang membuat pengetahuan offline terbuka menjadi praktis.
-- **FFmpeg**, **yt-dlp**, **lxml**, **Pillow**, **PyMuPDF / pypdf**, dan ekosistem Python open source.
-
-### Sponsor dan apresiasi
+## Sponsor dan apresiasi
 
 <table>
   <tr>
