@@ -29,17 +29,19 @@ jobs:
           $zip = $zip[0]
           gh release download v2.3.3-beta.1 -p $zip.name -O baseline.zip
           if ("sha256:$((Get-FileHash baseline.zip).Hash)" -ne $zip.digest) { throw "Runtime digest mismatch" }
-          Expand-Archive baseline.zip baseline
+          7z x baseline.zip -obaseline -bso0
+          if ($LASTEXITCODE) { throw "Could not extract runtime" }
           $runtime = Get-ChildItem baseline -Recurse -Directory -Filter runtime | Where-Object { Test-Path "$_/python.exe" } | Select-Object -First 1
           if (!$runtime) { throw "Missing Python runtime" }
           git archive HEAD -o source.zip -- . ':!.github' ':!packaging'
-          Expand-Archive source.zip kit
+          7z x source.zip -okit -bso0
+          if ($LASTEXITCODE) { throw "Could not extract source" }
           Copy-Item $runtime.FullName kit/runtime -Recurse
           Copy-Item (Join-Path $runtime.Parent.FullName bin) kit/bin -Recurse
           $site = 'kit/runtime/Lib/site-packages'
           $pth = Get-ChildItem kit/runtime/python*._pth | Select-Object -First 1
           if ($pth) { Add-Content $pth.FullName "`nLib/site-packages`n..`n../luna" }
-          python -m pip install --target $site --only-binary=:all: prompt-toolkit pypdf
+          python -m pip install --target $site --only-binary=:all: prompt-toolkit pypdf yt-dlp
           if ($LASTEXITCODE) { throw "pip failed" }
           Set-Location kit
           .\build-exe.bat
@@ -47,7 +49,7 @@ jobs:
           git -C .. rev-parse HEAD | Set-Content BUILD.txt
           Set-Location ..
           mkdir dist
-          7z a -tzip dist/ZIMS-Before-Christmas-Windows-x64.zip ./kit/*
+          7z a -mx=3 -tzip dist/ZIMS-Before-Christmas-Windows-x64.zip ./kit/*
           if ($LASTEXITCODE) { throw "Archive failed" }
           Set-Location dist
           Get-ChildItem *.zip | ForEach-Object { "$((Get-FileHash $_).Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
@@ -63,6 +65,34 @@ jobs:
           call zims.cmd verify probe.zim || exit /b 1
           runtime\python.exe -B -X utf8 tests\routes.py || exit /b 1
           runtime\python.exe -B -X utf8 tests\services.py || exit /b 1
+      - name: Launch the Windows control panel and verify its Hub
+        working-directory: kit
+        shell: pwsh
+        run: |
+          $gui = Start-Process .\ZIM_Maker_Kit.exe -ArgumentList '--no-browser','--port','18978' -PassThru
+          try {
+            $ready = $false
+            for ($i=0; $i -lt 45; $i++) {
+              Start-Sleep 1
+              $gui.Refresh()
+              if ($gui.HasExited) { break }
+              try {
+                $hub = Invoke-RestMethod http://127.0.0.1:18978/api/hub/status -TimeoutSec 2
+                if ($hub.version -and $gui.MainWindowHandle -ne 0) {
+                  Write-Host "Control panel OK, Hub $($hub.version)"
+                  $ready = $true
+                  break
+                }
+              } catch { continue }
+            }
+            if (!$ready) {
+              Get-Content logs/hub_launch.log -Tail 30 -ErrorAction SilentlyContinue
+              throw 'Control panel or Hub failed to start'
+            }
+            Invoke-RestMethod http://127.0.0.1:18978/api/hub/shutdown -Method Post -ContentType application/json -Body '{}'
+          } finally {
+            if (!$gui.HasExited) { taskkill /PID $gui.Id /T /F }
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: Before-Christmas-Windows-x64
