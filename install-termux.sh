@@ -14,33 +14,40 @@ case "${1:-}" in
   ""|--full) ;;
   *) echo 'Usage: bash install-termux.sh [--full]' >&2; exit 2 ;;
 esac
-echo '[1/6] Checking Termux packages'
+echo '[1/6] Checking Termux 2.0 ARM64 binaries'
+if [ "$(dpkg --print-architecture)" != aarch64 ]; then
+    echo 'ZIMS Termux 2.0 requires aarch64 Termux. No packages changed.' >&2
+    exit 1
+fi
+bundle=packaging/termux/arm64
+(cd "$bundle" && sha256sum -c SHA256SUMS)
+set -- "${1:-}" "$bundle"/libzim-*.whl
+if [ "$#" != 2 ] || [ ! -f "$2" ]; then
+    echo 'Expected one bundled libzim wheel. Check your Git checkout.' >&2
+    exit 1
+fi
+echo '[2/6] Installing runtime packages only'
 apt-get update
-apt-get install --no-install-recommends -y python python-pip python-ensurepip-wheels libzim clang pkg-config termux-tools \
+apt-get install --no-install-recommends -y python python-pip python-ensurepip-wheels libzim termux-tools \
     python-lxml python-pillow python-psutil python-cryptography
-if [ "${1:-}" = --full ]; then
+if [ "$1" = --full ]; then
     apt-get install --no-install-recommends -y ffmpeg libkiwix
 fi
-echo '[2/6] Preparing Python and optional Kiwix reader'
-python -m venv --system-site-packages .venv-termux
+# The wheel uses abi3 but Termux links the extension to a specific libpython.
+if [ "$("$PREFIX/bin/python" -c 'import sys; print(sys.version_info[:2] == (3, 14))')" != True ]; then
+    echo 'This ARM64 build requires Termux Python 3.14. Check for a newer ZIMS bundle.' >&2
+    exit 1
+fi
+echo '[3/6] Installing prebuilt libzim writer'
+"$PREFIX/bin/python" -m venv --system-site-packages .venv-termux
 py=.venv-termux/bin/python
-if [ "${1:-}" = --full ]; then
-    clang++ -std=c++17 -O1 -g0 -I"$PREFIX/include" -L"$PREFIX/lib" \
-        packaging/termux/reader.cpp -lkiwix -lzim -o .venv-termux/bin/zims-reader
+if [ "$1" = --full ]; then
+    install -m 755 "$bundle/zims-reader" .venv-termux/bin/zims-reader
 fi
-echo '[3/6] Checking native libzim and building missing bindings'
-"$py" -c 'import ctypes.util, platform; print(platform.machine(), "system libzim:", ctypes.util.find_library("zim"))'
-# The Android wheels are reader-only. Link the Python bindings to Termux libzim.
-if ! "$py" -c 'from libzim.writer import Creator' 2>/dev/null; then
-    unset LIBZIM_WITHOUT_WRITER
-    export USE_SYSTEM_LIBZIM=1 DONT_DOWNLOAD_LIBZIM=1
-    export CFLAGS="-I$PREFIX/include -O1 -g0" CXXFLAGS="-I$PREFIX/include -O1 -g0"
-    export LDFLAGS="-L$PREFIX/lib"
-    "$py" -m pip install --no-cache-dir --force-reinstall --no-binary=libzim 'libzim==4.1.0'
-fi
+"$py" -m pip install --no-index --no-deps --force-reinstall "$2"
 "$py" -c 'from libzim.reader import Archive; from libzim.writer import Creator, FileProvider, Hint; print("ZIM reader and writer loaded")'
 echo '[4/6] Installing Python packages and checking dependencies'
-"$py" -m pip install --no-cache-dir -r requirements.txt
+"$py" -m pip install --only-binary=:all: --no-cache-dir -r requirements.txt
 "$py" zims.py doctor
 # Exercise the whole native writer, not just the Python import.
 echo '[5/6] Writing and verifying a test archive'
