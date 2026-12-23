@@ -24,7 +24,7 @@ STYLE = Style.from_dict({
     'radio-selected': 'reverse bold', 'checkbox-selected': 'reverse bold',
 })
 HOME = [
-    ('books', 'PDF & EPUB books      Luna'),
+    ('books', 'PDF, EPUB & CBZ books Luna'),
     ('web',   'Website               Luna'),
     ('media', 'Video & audio         Lilith'),
     ('html',  'HTML & Markdown       Luna'),
@@ -38,7 +38,7 @@ HOME = [
 
 
 PHONE_HOME = [
-    ('books', 'Books / PDF / EPUB'), ('web', 'Website'), ('media', 'Video / audio'),
+    ('books', 'Books / PDF / EPUB / CBZ'), ('web', 'Website'), ('media', 'Video / audio'),
     ('html', 'HTML / Markdown'), ('warc', 'WARC / WACZ'), ('verify', 'Verify ZIM'),
     ('serve', 'Serve library'), ('setup', 'Setup & install'), ('open', 'Open in Kiwix'), ('jobs', 'Background jobs'),
     ('inspect', 'Inspect / extract ZIM'),
@@ -186,6 +186,9 @@ def command_text(argv):
             return "'" + s.replace("'", "''") + "'"
         launcher = r'.\zims.cmd' if local else str(ROOT / 'zims.cmd')
         return '& ' + ' '.join(quote(s) for s in [launcher, *argv])
+    appimage = os.environ.get('APPIMAGE')
+    if appimage:
+        return shlex.join([appimage, '--terminal', *argv])
     return shlex.join(['./zims' if local else str(ROOT / 'zims'), *argv])
 
 
@@ -425,6 +428,8 @@ def archive_menu(source):
                     execute(['update', source, incoming, '--apply', '--expect', plan.report['token'], *flags])
             except Back:
                 pass
+            except (OSError, ValueError, RuntimeError) as exc:
+                jobs.log(exc)
             continue
         if action in ('virtual', 'recover'):
             execute(['recover', source] + (['--virtual'] if action == 'virtual' else []))
@@ -434,14 +439,17 @@ def archive_menu(source):
             continue
         try:
             archive = open_archive(source)
-            prefix = ''
-            while True:
-                rows = (row for row in inventory(archive, prefix) if row['redirect'] is None)
-                page = list(islice(rows, 301))
-                if 0 < len(page) <= 300:
-                    break
-                label = 'No matches' if not page else 'Over 300 files'
-                prefix = ask(label + ' / Enter a path prefix', prefix)
+            try:
+                prefix = ''
+                while True:
+                    rows = (row for row in inventory(archive, prefix) if row['redirect'] is None)
+                    page = list(islice(rows, 301))
+                    if 0 < len(page) <= 300:
+                        break
+                    label = 'No matches' if not page else 'Over 300 files'
+                    prefix = ask(label + ' / Enter a path prefix', prefix)
+            finally:
+                archive = None
             choices = [(r['path'], f"{r['path']}  ({r['size']:,} B)") for r in page]
             picked = menu('Files', choices, checked=[])
             dest = path_prompt('New output folder', Path(source).stem + '-files', output=True)
@@ -450,6 +458,9 @@ def archive_menu(source):
             if menu(f'{len(picked)} files · {size:,} bytes', [(True, 'Extract'), (False, 'Back')]):
                 execute(argv)
         except Back:
+            continue
+        except (OSError, ValueError, RuntimeError) as exc:
+            jobs.log(exc)
             continue
 
 

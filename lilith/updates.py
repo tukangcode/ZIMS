@@ -1,5 +1,6 @@
 """Compare an explicit source with a Lilith publication and build a separate revision."""
 from dataclasses import dataclass
+import gc
 import hashlib
 import json
 import os
@@ -76,46 +77,51 @@ def scan(archive_path, source, stop=None, *, limit=None, page=1, tab='auto', fro
     path = Path(archive_path).expanduser().resolve(strict=True)
     before = virtual.stamp(path)
     archive = open_archive(path)
-    catalog, _, project, inputs = recovery._project(archive)
-    if not archive.has_checksum or not archive.check():
-        raise ValueError('Missing or invalid archive checksum')
-    source = source.strip()
-    if not source:
-        raise ValueError('Enter a media folder, channel or URL')
-    online = source.startswith(('https://', 'http://', '@'))
-    if online:
-        listing = P.list_videos(source, limit=limit or 50, page=page, mode=tab,
-                                from_video=from_video, stop_event=stop)
-        candidates = listing['videos']
-    else:
-        if page != 1 or tab != 'auto' or from_video:
-            raise ValueError('Page and channel options require an online source')
-        listing = P.scan_local_media_folder(str(Path(source).expanduser()))
-        candidates = listing['videos'][:limit]
-    if not candidates:
-        raise ValueError('No media found in this source')
-    old = {v['id']: v for v in catalog['videos']}
-    packaged = {r['id']: r['sha256'] for r in (project or {}).get('items', [])}
-    if not project and not online:
-        # Legacy archives have no stored digests. Only hash plausible byte matches.
-        sizes = {Path(v['local_path']).stat().st_size for v in candidates}
-        matches = {v['id']: dict(files=[v['src']], size=v['size'])
-                   for v in old.values() if v['size'] in sizes}
-        if matches:
-            hashes = {}
-            virtual.link(path, archive, matches, hashes, lambda: _check(stop), None)
-            packaged = {k: hashes[v['files'][0]] for k, v in matches.items()}
-    checks = zim_project.FileChecks()
-    rows = _compare(old, packaged, inputs, candidates, checks, stop)
-    counts = {status: sum(row['status'] == status for row in rows) for status in STATUSES}
-    snapshot = [archive.checksum, str(archive.uuid), source, rows]
-    token = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
-    checks.check_unchanged()
-    if virtual.stamp(path) != before:
-        raise ValueError('Archive changed while scanning')
-    report = dict(existing=len(old), counts=counts, items=rows, online=online, token=token,
-                  revision=project['revision'] if project else None, warnings=listing.get('warnings', []))
-    return Plan(path, before, candidates, report, checks)
+    try:
+        catalog, _, project, inputs = recovery._project(archive)
+        if not archive.has_checksum or not archive.check():
+            raise ValueError('Missing or invalid archive checksum')
+        source = source.strip()
+        if not source:
+            raise ValueError('Enter a media folder, channel or URL')
+        online = source.startswith(('https://', 'http://', '@'))
+        if online:
+            listing = P.list_videos(source, limit=limit or 50, page=page, mode=tab,
+                                    from_video=from_video, stop_event=stop)
+            candidates = listing['videos']
+        else:
+            if page != 1 or tab != 'auto' or from_video:
+                raise ValueError('Page and channel options require an online source')
+            listing = P.scan_local_media_folder(str(Path(source).expanduser()))
+            candidates = listing['videos'][:limit]
+        if not candidates:
+            raise ValueError('No media found in this source')
+        old = {v['id']: v for v in catalog['videos']}
+        packaged = {r['id']: r['sha256'] for r in (project or {}).get('items', [])}
+        if not project and not online:
+            # Legacy archives have no stored digests. Only hash plausible byte matches.
+            sizes = {Path(v['local_path']).stat().st_size for v in candidates}
+            matches = {v['id']: dict(files=[v['src']], size=v['size'])
+                       for v in old.values() if v['size'] in sizes}
+            if matches:
+                hashes = {}
+                virtual.link(path, archive, matches, hashes, lambda: _check(stop), None)
+                packaged = {k: hashes[v['files'][0]] for k, v in matches.items()}
+        checks = zim_project.FileChecks()
+        rows = _compare(old, packaged, inputs, candidates, checks, stop)
+        counts = {status: sum(row['status'] == status for row in rows) for status in STATUSES}
+        snapshot = [archive.checksum, str(archive.uuid), source, rows]
+        token = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+        checks.check_unchanged()
+        if virtual.stamp(path) != before:
+            raise ValueError('Archive changed while scanning')
+        report = dict(existing=len(old), counts=counts, items=rows, online=online, token=token,
+                      revision=project['revision'] if project else None, warnings=listing.get('warnings', []))
+        return Plan(path, before, candidates, report, checks)
+    finally:
+        # Release the libzim file handle immediately so Windows does not keep the .zim locked.
+        archive = None
+        gc.collect()
 
 
 def _encoding(settings, audio_only):

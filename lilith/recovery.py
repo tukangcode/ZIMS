@@ -26,6 +26,7 @@ def library_path(filename):
 
 def _project(archive):
     report, manifest = inspect_archive(archive, include_project=True)
+    archive = None  # Never retain the open libzim handle in an exception traceback on Windows.
     if report['layout'] != 'lilith' or not manifest:
         raise ValueError('Expected a Lilith ZIM with an unambiguous player catalog')
     # A missing catalog copy is recoverable. Never ignore other structural problems.

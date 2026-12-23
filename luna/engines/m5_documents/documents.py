@@ -675,7 +675,7 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
         try:
             ai_res = ai_stitch_and_organize(
                 [{'slug': p['slug'], 'title': p['title'], 'excerpt': p['excerpt'],
-                  'headings': [h['text'] for h in p['headings'][:6]]} for p in pages],
+                  'headings': [h['text'] if isinstance(h, dict) else str(h) for h in (p.get('headings') or [])[:6]]} for p in pages],
                 ai_cfg=ai_cfg, mode='wiki', log=log,
             )
             for c in (ai_res.get('categories') or []):
@@ -721,7 +721,7 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                 'download_href': p.get('download_href', ''),
                 'summary': p['summary'], 'excerpt': p['excerpt'],
                 'categories': p['categories'],
-                'headings': [h['text'] for h in p['headings'][:10]],
+                'headings': [h['text'] if isinstance(h, dict) else str(h) for h in (p.get('headings') or [])[:10]],
                 'backlinks_count': len(p['backlinks']),
             }
             for p in pages

@@ -287,6 +287,15 @@ class Terminal(unittest.TestCase):
         with self.assertRaises(EOFError):
             press('q')
 
+    def test_archive_menu_handles_non_lilith_update_error(self):
+        self.run_cli('build', 'books', 'Book shelf', '-o', 'luna.zim')
+        with patch.object(tui, 'execute', return_value=0), \
+                patch.object(tui, 'menu', side_effect=['update', 'back']), \
+                patch.object(tui, 'path_prompt', return_value=str(self.source)), \
+                patch.object(jobs, 'log') as logged:
+            tui.archive_menu(str(self.root / 'luna.zim'))
+            logged.assert_called_once()
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

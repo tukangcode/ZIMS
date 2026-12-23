@@ -1,7 +1,7 @@
 name: Terminal
 on:
   push:
-    branches: [ZIMSparkt, experiment/zim-roundtrip, before-christmas, feature/terminal, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0, main]
+    branches: [ZIMSparkt, Spark-before-christmas, experiment/zim-roundtrip, before-christmas, feature/terminal, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0, main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -66,6 +66,8 @@ jobs:
         run: python tests/test_terminal.py
       - name: Mobile feature regressions
         run: python tests/test_mobile.py
+      - name: SOCKS5 proxies, themes and comic archive builds
+        run: python tests/test_proxy_captcha_comic.py
       - name: Check a running local Terra catalog on Linux
         if: runner.os == 'Linux'
         env:

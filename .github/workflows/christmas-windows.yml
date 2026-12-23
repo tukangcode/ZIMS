@@ -1,7 +1,7 @@
 name: ZIMSparkt Windows
 on:
   push:
-    branches: [ZIMSparkt, before-christmas]
+    branches: [ZIMSparkt, Spark-before-christmas, before-christmas]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
           $zip = @($assets | Where-Object { $_.name -match '(win|portable).*\.zip$' -and $_.name -notmatch 'linux' })
           if ($zip.Count -ne 1) { throw "Expected one Windows runtime bundle" }
           $zip = $zip[0]
-          gh release download v2.3.3-beta.1 -p $zip.name -O baseline.zip
+          gh release download v2.3.3-beta.1 -R tukangcode/ZIMS -p $zip.name -O baseline.zip
           if ("sha256:$((Get-FileHash baseline.zip).Hash)" -ne $zip.digest) { throw "Runtime digest mismatch" }
           7z x baseline.zip -obaseline -bso0
           if ($LASTEXITCODE) { throw "Could not extract runtime" }
@@ -41,7 +41,7 @@ jobs:
           $site = 'kit/runtime/Lib/site-packages'
           $pth = Get-ChildItem kit/runtime/python*._pth | Select-Object -First 1
           if ($pth) { Add-Content $pth.FullName "`nLib/site-packages`n..`n../luna" }
-          python -m pip install --target $site --only-binary=:all: prompt-toolkit pypdf yt-dlp
+          python -m pip install --target $site --only-binary=:all: prompt-toolkit pypdf PySocks yt-dlp
           if ($LASTEXITCODE) { throw "pip failed" }
           Set-Location kit
           .\build-exe.bat

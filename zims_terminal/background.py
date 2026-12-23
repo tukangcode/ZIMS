@@ -33,7 +33,12 @@ def start(argv, args):
     state = directory()
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     launcher = Path(__file__).resolve().parents[1] / 'zims.py'
-    cmd = [sys.executable, '-B', '-u', '-X', 'utf8', str(launcher), *argv]
+    appimage = os.environ.get('APPIMAGE') if os.name != 'nt' else None
+    if appimage and os.path.isfile(appimage):
+        # Re-enter the AppImage so APPIMAGE_EXTRACT_AND_RUN=1 keeps its own mount alive.
+        cmd = [appimage, '--terminal', *argv]
+    else:
+        cmd = [sys.executable, '-B', '-u', '-X', 'utf8', str(launcher), *argv]
     options = {'start_new_session': True}
     if os.name == 'nt':
         options = {'creationflags': subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}

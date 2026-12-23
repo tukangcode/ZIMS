@@ -1,7 +1,7 @@
 name: ZIMSparkt Linux preview
 on:
   push:
-    branches: [ZIMSparkt, build/linux-appimage, before-christmas]
+    branches: [ZIMSparkt, Spark-before-christmas, build/linux-appimage, before-christmas]
   workflow_dispatch:
 permissions:
   contents: read

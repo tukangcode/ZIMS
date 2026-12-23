@@ -7,7 +7,7 @@ for tool in python3 ffmpeg kiwix-serve kiwix-manage; do
         exit 1
     fi
 done
-if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, yt_dlp' 2>/dev/null; then
+if [ ! -x .venv/bin/python ] || ! .venv/bin/python -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, socks, prompt_toolkit, yt_dlp' 2>/dev/null; then
     sh setup-linux.sh
 fi
 exec sh start-linux.sh "$@"

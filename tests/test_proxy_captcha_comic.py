@@ -595,6 +595,25 @@ class ComicArchiveSupport(unittest.TestCase):
             article = (ws / 'zip_comic' / 'articles' / 'album.html').read_text(encoding='utf-8')
             self.assertIn('cr-page', article)
 
+    def test_cbz_and_markdown_with_headings_together(self):
+        from engines.m5_documents.documents import build_documents_library
+        with tempfile.TemporaryDirectory() as d:
+            ws, out, src = Path(d) / 'ws', Path(d) / 'out', Path(d) / 'books'
+            src.mkdir()
+            (src / 'guide.md').write_text('# Main Heading\n\n## Sub Section\n\nBody text.', encoding='utf-8')
+            (src / 'vol1.cbz').write_bytes(_make_cbz(io.BytesIO(), [('001.png', 'PNG')]))
+            with patch.multiple(self.documents, WORKSPACES=str(ws), OUT_DIR=str(out)):
+                res = build_documents_library(
+                    'mixed-shelf', 'Mixed Shelf', folder_path=str(src),
+                    use_ai=False, enable_ftindex=False, ui_theme='hanime',
+                    log=lambda *_: None)
+            self.assertEqual(res['pages'], 2)
+            archive = Archive(res['path'])
+            data = bytes(archive.get_entry_by_path('data.js').get_item().content).decode('utf-8')
+            self.assertIn('Main Heading', data)
+            self.assertIn('vol1', data)
+            del archive
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -13,7 +13,7 @@ from . import archives, background, jobs, mobile
 ROOT = Path(__file__).resolve().parents[1]
 TERMUX_READER = ROOT / '.venv-termux' / 'bin' / 'zims-reader'
 BUILDERS = {
-    'books': 'Books and documents (PDF, EPUB, Markdown, TXT)',
+    'books': 'Books, comics and documents (PDF, EPUB, CBZ, Markdown, TXT)',
     'web': 'Website from an HTTP(S) URL',
     'html': 'Saved HTML and Markdown',
     'warc': 'WARC, WARC.GZ or WACZ capture',
