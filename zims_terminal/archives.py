@@ -29,9 +29,51 @@ def add_commands(commands):
     extract.add_argument('-o', '--output', required=True, type=Path, help='New destination folder')
 
 
+def show_update(report):
+    print(f"Existing items {report['existing']} | " +
+          ' | '.join(f'{key} {count}' for key, count in report['counts'].items()))
+    for item in report['items']:
+        note = f" (same as {item['match']})" if 'match' in item else ''
+        print(item['status'], clean(item['id']), clean(item['title'] + note), sep='\t')
+    for warning in report['warnings']:
+        print(clean(warning), file=sys.stderr)
+    if report['online']:
+        print('Existing streams matched by ID. Only listing metadata was compared.')
+
+
+def update(args):
+    from lilith import updates
+    from . import jobs, mobile
+
+    if not args.apply and (args.output or args.replace_changed or args.replace_unverified or args.refresh_titles):
+        raise ValueError('Use --apply to write an edition or request replacements.')
+    with jobs.cancellable() as stop:
+        plan = updates.scan(args.archive, args.source, stop, limit=args.limit, page=args.page,
+                            tab=args.tab, from_video=args.from_video)
+        if args.expect and args.expect != plan.report['token']:
+            raise ValueError('Update preview changed. Scan again.')
+        if args.json:
+            print(json.dumps(plan.report, indent=2))
+            return
+        show_update(plan.report)
+        if not args.apply:
+            print('Preview only. Use --apply to add new items to a separate ZIM.')
+            return
+        mobile.require_writer()
+        result = updates.apply(plan, output=args.output, replace_changed=args.replace_changed,
+                               replace_unverified=args.replace_unverified, refresh_titles=args.refresh_titles,
+                               stop=stop, log=jobs.log)
+        if result:
+            print(f"Built revision {result['revision']} at {clean(result['path'])}")
+        else:
+            print('No selected changes. No new ZIM written.')
+
+
 def run(args):
     from hub.zim_reader import extract, inspect_archive, inventory, open_archive
 
+    if args.command == 'update':
+        return update(args)
     if args.command == 'repack':
         from lilith import pipeline, server
         from . import mobile

@@ -258,6 +258,23 @@ def append_trial(out, *, virtual=False):
             assert [call.args[0] for call in fetch.call_args_list] == ['clip0000010', 'clip0000011']
         assert server.JOB['state'] == 'done', server.JOB
         assert server.JOB['skipped'] == 10
+        if virtual:
+            from lilith import updates
+            (incoming / 'videos' / 'renamed.mp4').write_bytes(old[manifest['videos'][0]['src']])
+            preview = updates.scan(original, str(incoming / 'videos'))
+            assert preview.report['counts']['new'] == 2 and preview.report['counts']['duplicate'] == 1
+            with patch.object(p, 'fetch_video', wraps=p.fetch_video) as fetch:
+                published = updates.apply(preview)
+                assert fetch.call_count == 2
+            edition, assets = read_fixture(Path(published['path']))
+            assert edition['count'] == 12 and edition['videos'][:10] == manifest['videos']
+            assert all(assets[k] == content for k, content in old.items() if k not in ('data.js', 'manifest.json'))
+            assert digest(original.read_bytes()) == original_hash
+            assert len({digest(assets[v['src']]) for v in edition['videos']}) == 12
+            for v in edition['videos']:
+                subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', 'pipe:0', '-f', 'null', '-'],
+                               input=assets[v['src']], check=True)
+            print('Incremental update kept 10, imported 2, skipped 1 duplicate and decoded all 12.')
     if virtual:
         assert sorted(f.stem for f in (new_ws / 'videos').iterdir()) == ['clip0000010', 'clip0000011']
     updated = out / (result['slug'] + '.zim')

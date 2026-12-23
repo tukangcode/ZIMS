@@ -3,6 +3,7 @@ from http.server import ThreadingHTTPServer
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 from threading import Thread
@@ -84,6 +85,27 @@ def run(root, browser):
             assert after['title'] == 'Linked Offline' and before['videos'] == after['videos']
             assert all(new[v['src']] == raw[v['src']] for v in before['videos'])
             print('Linked browser repack verified without extracting media.')
+
+            subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                            'testsrc2=size=196x120:rate=10', '-t', '1', '-c:v', 'libx264',
+                            str(src / 'added.mp4')], check=True)
+            page.locator('[data-tab=library]').click()
+            page.locator('[data-update="classic.zim"]').click()
+            page.fill('#updateSource', str(src))
+            page.click('#previewUpdate')
+            page.locator('#updatePreview').wait_for()
+            counts = page.locator('#updateCounts').text_content()
+            assert '1 new' in counts and '1 duplicate' in counts, counts
+            assert not page.locator('#replaceChanged').is_visible()
+            assert not (out / 'classic_updated.zim').exists()
+            page.click('#applyUpdate')
+            page.wait_for_function("document.querySelector('#resultBox').innerText.includes('classic_updated.zim')")
+            assert fetch.call_count == 2 and old.read_bytes() == original
+            before, raw = read_fixture(old)
+            after, new = read_fixture(out / 'classic_updated.zim')
+            assert before['videos'] == after['videos'][:2] and after['count'] == 3
+            assert all(new[k] == raw[k] for k in raw if k.startswith(('videos/', 'thumbs/', 'comments/', 'subs/')))
+            print('Library update imported one new clip and skipped the duplicate.')
         except Exception:
             print('Last job', server.JOB)
             raise

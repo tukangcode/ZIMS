@@ -35,9 +35,9 @@ def bounded(low, high):
     return parse
 
 
-def source_options(p, name, *, listing=False):
+def source_options(p, name, *, listing=False, online_default=10):
     if name == 'media':
-        p.add_argument('--limit', type=bounded(1, 100), help='Items per page (default 10 online, all local)')
+        p.add_argument('--limit', type=bounded(1, 100), help=f'Items per page (default {online_default} online, all local)')
         p.add_argument('--page', type=bounded(1, 100), default=1, help='Online page number')
         p.add_argument('--tab', choices=TABS, default='auto', help='YouTube tab (both applies limit per tab)')
         p.add_argument('--from-video', action='store_true', help='Find a channel using one public video link')
@@ -67,6 +67,18 @@ def parser():
     verify = commands.add_parser('verify', help='Check a ZIM and print SHA-256')
     verify.add_argument('archive', type=Path)
     archives.add_commands(commands)
+    update = commands.add_parser('update', help='Preview or apply incremental Lilith media changes')
+    update.add_argument('archive', type=Path)
+    update.add_argument('source', help='Media folder, URL or @channel')
+    source_options(update, 'media', listing=True, online_default=50)
+    mode = update.add_mutually_exclusive_group()
+    mode.add_argument('--json', action='store_true', help='Print the preview as JSON')
+    mode.add_argument('--apply', action='store_true', help='Publish a new edition with new items')
+    update.add_argument('-o', '--output', type=Path, help='New ZIM path for --apply')
+    update.add_argument('--replace-changed', action='store_true', help='Replace changed local files with matching IDs')
+    update.add_argument('--replace-unverified', action='store_true', help='Replace unverified local matches without input hashes')
+    update.add_argument('--refresh-titles', action='store_true', help='Accept online title changes for existing IDs')
+    update.add_argument('--expect', help='Abort if the preview token has changed')
     if mobile.is_termux():
         setup = commands.add_parser('setup', help='Configure storage or install Termux dependencies')
         setup.add_argument('action', nargs='?', choices=['storage', 'basic', 'full'])
@@ -196,7 +208,7 @@ def main(argv=None):
                                     'hub', *argv[1:]])
         if args.command == 'serve':
             serve(args)
-        elif args.command in ('inspect', 'extract', 'recover', 'repack'):
+        elif args.command in ('inspect', 'extract', 'recover', 'repack', 'update'):
             archives.run(args)
         elif args.command == 'verify':
             jobs.verify(args.archive.expanduser())

@@ -38,7 +38,7 @@ def _project(archive):
         raise ValueError('Unsupported Lilith template or channel')
     metadata = {k.lower(): v for k, v in report['metadata'].items()
                 if k in ('Language', 'Creator', 'Publisher', 'Description', 'Tags')}
-    return manifest, metadata, report.get('project')
+    return manifest, metadata, report.get('project'), report.get('input_hashes', {})
 
 
 def _record(row):
@@ -90,7 +90,7 @@ def _publish(workspace, source):
     raise FileExistsError('No free workspace name')
 
 
-def restore(source, stop_event=None, progress=None, *, virtual=False):
+def restore(source, stop_event=None, progress=None, *, virtual=False, destination=None):
     source = Path(source).expanduser().resolve(strict=True)
     before = linked.stamp(source)
     archive = open_archive(source)
@@ -100,7 +100,7 @@ def restore(source, stop_event=None, progress=None, *, virtual=False):
             raise P.BuildCancelled('Recovery cancelled')
 
     check()
-    manifest, metadata, project = _project(archive)
+    manifest, metadata, project, inputs = _project(archive)
     if not archive.has_checksum or not archive.check():
         raise ValueError('Missing or invalid archive checksum')
     picks, specs, records = [], [], {}
@@ -119,7 +119,8 @@ def restore(source, stop_event=None, progress=None, *, virtual=False):
         selection(archive, picks)
         base, linked_bytes = linked.link(source, archive, records, hashes, check, progress)
         picks = [key for key in picks if not key.startswith('videos/')]
-    Path(P.WORKSPACES).mkdir(parents=True, exist_ok=True)
+    parent = Path(P.WORKSPACES) if destination is None else destination.parent
+    parent.mkdir(parents=True, exist_ok=True)
 
     def copied(path, data, done, total):
         check()
@@ -131,7 +132,7 @@ def restore(source, stop_event=None, progress=None, *, virtual=False):
         if progress and not virtual:
             progress(done, total)
 
-    with tempfile.TemporaryDirectory(prefix='.recover-', dir=P.WORKSPACES) as tmp:
+    with tempfile.TemporaryDirectory(prefix='.recover-', dir=parent) as tmp:
         ws = Path(tmp) / 'project'
         if picks:
             _, size = extract(archive, picks, ws, on_copy=copied, check_cancel=check)
@@ -149,6 +150,8 @@ def restore(source, stop_event=None, progress=None, *, virtual=False):
             check()
             vid = row['id']
             info = dict(upload_date=row.get('date', ''), view_count=row.get('views', 0))
+            if vid in inputs:
+                info['input_sha256'] = inputs[vid]
             rel = f'meta/{vid}.json'
             content = json.dumps(info).encode()
             (ws / rel).write_bytes(content)
@@ -176,7 +179,13 @@ def restore(source, stop_event=None, progress=None, *, virtual=False):
             state['virtual'] = base
         (ws / '_recovery.json').write_text(json.dumps(state), encoding='utf8')
         check()
-        slug = _publish(ws, source)
+        if destination is None:
+            slug = _publish(ws, source)
+        else:
+            if os.path.lexists(destination):
+                raise FileExistsError('Staging workspace already exists')
+            ws.rename(destination)
+            slug = destination.name
     return dict(slug=slug, videos=len(specs), size=size, source=source.name,
                 virtual=virtual, linked_bytes=linked_bytes,
                 revision=project['revision'] if project else None)

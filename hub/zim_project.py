@@ -8,6 +8,7 @@ import tempfile
 import uuid
 
 KEY = 'ZIMSProject'
+SOURCES = 'ZIMSSources'
 SCHEMA = 1
 LAYOUT_VERSION = 1
 MAX_BYTES = 8 * 1024 * 1024
@@ -122,6 +123,43 @@ def read(archive, manifest):
     if not isinstance(manifest, dict) or not isinstance(manifest.get('videos'), list):
         raise ValueError('No matching Lilith catalog')
     return _decode(bytes(item.content), manifest)
+
+
+def source_hashes(ws, project):
+    """Local inputs can differ from the packaged bytes even after a lossless remux."""
+    hashes = {}
+    for row in project['items']:
+        if row['source'] != 'local':
+            continue
+        path = Path(ws) / 'meta' / (row['id'] + '.json')
+        if path.is_file():
+            info = json.loads(path.read_bytes())
+            if _hex(info.get('input_sha256'), 64):
+                hashes[row['id']] = info['input_sha256']
+    return hashes
+
+
+def encode_sources(project, hashes):
+    # Keep the strict v1 ZIMSProject record readable by pre-update clients.
+    return encode(dict(schema=1, revision_id=project['revision_id'], sha256=hashes))
+
+
+def read_sources(archive, project):
+    if SOURCES not in archive.metadata_keys:
+        return {}
+    item = archive.get_metadata_item(SOURCES)
+    if (not project or item.size > MAX_BYTES
+            or item.mimetype.partition(';')[0] != 'application/json'):
+        raise ValueError('Expected bounded JSON and an embedded project')
+    obj = json.loads(bytes(item.content).decode('utf-8'), object_pairs_hook=_unique)
+    if (not isinstance(obj, dict) or set(obj) != {'schema', 'revision_id', 'sha256'}
+            or type(obj['schema']) is not int or obj['schema'] != 1
+            or obj['revision_id'] != project['revision_id'] or not isinstance(obj['sha256'], dict)):
+        raise ValueError('Invalid source revision or schema')
+    local = {row['id'] for row in project['items'] if row['source'] == 'local'}
+    if any(k not in local or not _hex(v, 64) for k, v in obj['sha256'].items()):
+        raise ValueError('Invalid local source fingerprint')
+    return obj['sha256']
 
 
 def load_state(ws):

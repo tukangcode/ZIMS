@@ -1691,7 +1691,8 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 crf=DEF_CRF, preset=DEF_PRESET, maxh=DEF_MAXH, fps=DEF_FPS, audio=DEF_AUDIO,
                 speed_mode='smart_copy', threads=0, proxy_pool=None,
                 duration_hint=None, source_url='', local_path='', audio_only=False,
-                log=print, progress_cb=None, stop_event=None, comments=False, metadata=False):
+                log=print, progress_cb=None, stop_event=None, comments=False, metadata=False,
+                source_checks=None):
     """
     Download (or import local media) + remux/encode one video/audio into ws/videos/<id>.mp4|.m4a (+meta+subs).
     Supports cookies, generic yt-dlp URLs, audio-only mode, local folders, and rotating proxy failover.
@@ -1734,6 +1735,14 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
 
     # Local media file ingestion (zero network!)
     if local_path and os.path.isfile(local_path):
+        from hub.zim_project import FileChecks
+
+        def check_input():
+            if stop_event and stop_event.is_set():
+                raise BuildCancelled('Cancelled while checking local media')
+
+        source_checks = source_checks or FileChecks()
+        input_digest = source_checks.digest(local_path, check_input)
         src = local_path
         info_dict = {'id': vid, 'title': title or os.path.splitext(os.path.basename(local_path))[0]}
         dur_sec = duration_hint or 0
@@ -1940,6 +1949,9 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
             progress_cb('extras',95.0,'Fetching optional tracks and comments')
         _archive_extras(vid,ws,media_url,active_proxy,subs_enabled,subs_langs,comments,stop_event,log)
 
+    if local_path:
+        # Re-check the source identity after FFmpeg exits.
+        source_checks.digest(local_path, check_input)
     meta_dst = os.path.join(ws, 'meta', vid + '.json')
     if info_dict is not None:
         try:
@@ -1950,6 +1962,8 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
             )}
             if not metadata:
                 slim={k:slim.get(k) for k in ('id','title','duration','uploader')}
+            if local_path:
+                slim['input_sha256'] = input_digest
             if title and not slim.get('title'):
                 slim['title'] = title
             with open(meta_dst,'w',encoding='utf8') as fh:
@@ -2386,6 +2400,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                                      project_settings, check_cancel, engine_version=APP_VERSION,
                                      checks=checks, linked=linked)
         project_data = zim_project.encode(project)
+        fingerprints = zim_project.source_hashes(ws, project)
+        source_data = zim_project.encode_sources(project, fingerprints) if fingerprints else None
         check_cancel()
 
     import tempfile
@@ -2428,6 +2444,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                         creator.add_illustration(48, illu_bytes)   # libzim 3.x fallback
                 if project:
                     creator.add_metadata(zim_project.KEY, project_data, 'application/json')
+                    if source_data:
+                        creator.add_metadata(zim_project.SOURCES, source_data, 'application/json')
                 creator.add_metadata('Title', title or name)
                 creator.add_metadata('Name', slugify(name))
                 creator.add_metadata('Language', lang3)
@@ -2471,7 +2489,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                 raise RuntimeError('Archive validation failed')
             if project:
                 packed = json.loads(bytes(archive.get_entry_by_path('manifest.json').get_item().content))
-                if zim_project.read(archive, packed) != project:
+                if (zim_project.read(archive, packed) != project
+                        or zim_project.read_sources(archive, project) != fingerprints):
                     raise RuntimeError('Staged project metadata does not match the workspace')
         except (KeyError, ValueError, RuntimeError, RecursionError) as exc:
             # A reader traceback can hold a libzim mapping open through Windows cleanup.

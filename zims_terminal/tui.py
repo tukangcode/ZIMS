@@ -69,7 +69,7 @@ class Back(Exception):
     pass
 
 
-def menu(title, options, *, checked=None, help_text=''):
+def menu(title, options, *, checked=None, help_text='', allow_empty=False):
     """Use real terminal widgets for scrolling, Windows keys and Unicode input."""
     multiple = checked is not None
     if not options:
@@ -129,7 +129,7 @@ def menu(title, options, *, checked=None, help_text=''):
 
     @keys.add('enter', eager=True)
     def accept(event):
-        if multiple and not widget.current_values:
+        if multiple and not allow_empty and not widget.current_values:
             footer.text = 'Select at least one item with Space or press Esc.'
             return
         event.app.exit(result=list(widget.current_values) if multiple else widget.current_value)
@@ -398,11 +398,34 @@ def archive_menu(source):
         return
     while True:
         action = menu('Archive', [('extract', 'Select files to extract'),
+                                  ('update', 'Check Lilith updates'),
                                   ('virtual', 'Link Lilith media to this ZIM'),
                                   ('recover', 'Copy Lilith media to a workspace'),
                                   ('links', 'Check HTML / CSS links'), ('back', 'Done')])
         if action == 'back':
             return
+        if action == 'update':
+            try:
+                from lilith import updates
+                from .archives import show_update
+                incoming = path_prompt('Media folder, URL or @channel')
+                plan = updates.scan(source, incoming)
+                show_update(plan.report)
+                counts = plan.report['counts']
+                options = [(flag, text) for key, flag, text in [
+                    ('changed', '--replace-changed', 'Replace changed local media'),
+                    ('unverified', '--replace-unverified', 'Replace unverified local matches'),
+                    ('title', '--refresh-titles', 'Use updated online titles'),
+                ] if counts[key]]
+                if counts['changed'] or counts['unverified']:
+                    print('Replacing media drops its old captions and comments.')
+                flags = menu('Optional changes', options, checked=[], allow_empty=True) if options else []
+                if (counts['new'] or flags) and menu('Publish a new edition?',
+                                                     [(False, 'Back'), (True, 'Apply updates')]):
+                    execute(['update', source, incoming, '--apply', '--expect', plan.report['token'], *flags])
+            except Back:
+                pass
+            continue
         if action in ('virtual', 'recover'):
             execute(['recover', source] + (['--virtual'] if action == 'virtual' else []))
             continue

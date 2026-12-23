@@ -141,6 +141,54 @@ original file paths, cookies, proxies, AI configuration and cleanup preferences.
 Review public titles, descriptions, comments, subtitles and media separately.
 The local `_project.json` tracks the last saved revision in the workspace.
 
+## Check for Lilith updates
+
+In **Lilith → ZIM Library → Check updates**, enter a local folder, URL or
+`@channel` and choose **Scan**. Review the matches before choosing **Build
+updated ZIM**. The keyboard menu offers **Inspect / extract ZIM → Check Lilith
+updates**. Leave optional changes unchecked to add new items only.
+
+The CLI previews by default. These are independent examples.
+
+```sh
+zims update channel.zim ./media
+zims update channel.zim ./media --apply
+zims update channel.zim ./media --apply --replace-changed -o revised.zim
+zims update channel.zim @channel --tab videos --page 1 --limit 50 --json
+```
+
+| Preview | Meaning | Action with `--apply` |
+| --- | --- | --- |
+| `new` | A new ID with no known byte match | Import it |
+| `changed` | Same local ID with a different input checksum | Keep the old media unless you specify `--replace-changed` |
+| `unverified` | Same local ID, no saved input checksum and different packaged bytes | Review before using `--replace-unverified` |
+| `title` | Existing online ID with a different title | Keep the old title unless you specify `--refresh-titles` |
+| `duplicate` | Repeated ID or identical local bytes under another ID | Skip it |
+| `unchanged` | Matching local bytes or matching online ID and title | Reuse it |
+
+Local IDs depend on the absolute path. Moving a file and changing its bytes
+at the same time can make it appear new. FFmpeg can change bytes even when
+remuxing. To compare original files reliably, new local imports store SHA-256
+checksums by media ID in the optional `ZIMSSources` metadata field. Its schema
+version and revision ID bind it to the corresponding `ZIMSProject` record.
+It contains no paths. Anyone with the archive can use these hashes to identify
+matching files. Older editions may have only the packaged media for comparison.
+
+Online scans read listing IDs and titles, up to 50 items per tab by default.
+Use `--tab`, `--page` and `--limit` for a different range. A listing cannot
+detect a stream replaced under the same ID. Only new online items are downloaded.
+Missing items stay in the archive. Replacing local media drops its old captions,
+comments and poster. The updated video gets a new thumbnail when available.
+
+Use `--json` to get the preview token and pass it to the same command with
+`--apply --expect TOKEN` to reject a changed preview. The GUI and keyboard menu
+do this automatically. If nothing is selected, no file is written. Otherwise
+the operation writes a complete new edition beside the original, such as
+`channel_updated.zim` or `channel_updated_2.zim`. Existing paths are never
+overwritten. For subsequent checks, use the newest edition as input.
+Updates use a temporary linked workspace and require the single-file layout
+and free space described under **Storage and integrity in linked mode**.
+
 ## Reopen a Lilith media project
 
 In **Lilith → ZIM Library**, choose how to open an archive. Both modes check the
@@ -253,5 +301,7 @@ requires Kiwix Tools and `ZIMS_TEST_KIWIX=1` on Linux.
 python tests/test_kit.py
 python tests/imports.py
 python tests/test_terminal.py
+python tests/test_lilith_updates.py
+python tests/zim_roundtrip_probe.py
 python tests/test_mobile.py
 ```

@@ -28,7 +28,7 @@ from zims_ui import render_ui
 
 
 from hub import zim_project
-from lilith import pipeline as P, recovery
+from lilith import pipeline as P, recovery, updates
 
 if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
     _meipass = getattr(sys, '_MEIPASS', None)
@@ -262,7 +262,7 @@ LIST_LOCK = threading.Lock()
 LIST_JOB = {}
 
 
-def _list_page(body, estimate=False):
+def _list_page(body, estimate=False, update_path=None):
     token = str(body.get('request_id') or '')[:80]
     stop = threading.Event()
     with LIST_LOCK:
@@ -273,6 +273,8 @@ def _list_page(body, estimate=False):
         with LIST_LOCK:
             LIST_JOB.update(tab=tab, count=count, total=total, preview=preview)
     try:
+        if update_path is not None:
+            return updates.scan(update_path, body['source'], stop).report
         if estimate:
             return P.estimate_youtube_library(body.get("url",""),mode=body.get("mode","auto"),cap=body.get("cap",100),quality=body.get("quality","720p"),stop_event=stop,progress=progress)
         return P.list_videos(body.get('url',''), mode=body.get('mode','auto'),
@@ -428,6 +430,42 @@ def _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts):
     except Exception as e:
         _log(f'AI Auto-Categorize skipped due to error: {e}', level='warn')
         return videos, chip_order
+
+
+def _update_job(archive, body):
+    def progress(done, total):
+        writing = done == total
+        with JOB_LOCK:
+            JOB.update(total=total, done=done, ok=done, phase='zim' if writing else 'downloading',
+                       overall_pct=90 if writing else 10 + 75 * done / total,
+                       current=dict(id='', title='Writing new edition' if writing else 'Applying updates',
+                                    stage='update', pct=100 * done / total, detail=f'{done}/{total}'))
+
+    try:
+        _log('Rechecking media against the update preview…')
+        plan = updates.scan(archive, body['source'], STOP_EVENT)
+        if plan.report['token'] != body['token']:
+            raise ValueError('The archive or input list changed. Preview updates again.')
+        with JOB_LOCK:
+            JOB['skipped'] = plan.report['counts']['duplicate'] + plan.report['counts']['unchanged']
+        result = updates.apply(plan, replace_changed=body.get('replace_changed') is True,
+                               replace_unverified=body.get('replace_unverified') is True,
+                               refresh_titles=body.get('refresh_titles') is True,
+                               stop=STOP_EVENT, log=_log, progress=progress)
+        if not result:
+            raise ValueError('No updates selected. The original is unchanged.')
+        LAST_ZIM.update(filename=result['filename'], path=result['path'])
+        _log(f"Saved {result['filename']}. The original ZIM is unchanged.", 'ok')
+        with JOB_LOCK:
+            JOB.update(state='done', phase='done', overall_pct=100, result=result,
+                       current={}, eta_sec=0, elapsed=time.time() - JOB['started_at'])
+    except P.BuildCancelled:
+        with JOB_LOCK:
+            JOB.update(state='cancelled', phase='', error='Update cancelled')
+    except Exception as exc:
+        _log(f'Update failed: {exc}', 'err')
+        with JOB_LOCK:
+            JOB.update(state='error', phase='', error=str(exc))
 
 
 def _recover_job(source, virtual=False):
@@ -1303,6 +1341,34 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json({'error': str(e)}, 400)
 
+        elif path in ('/api/update-preview', '/api/update'):
+            try:
+                archive = recovery.library_path(body.get('filename'))
+                if not isinstance(body.get('source'), str) or not body['source'].strip():
+                    raise ValueError('Enter a media folder, URL or @channel')
+                if path == '/api/update-preview':
+                    self._json(_list_page(body, update_path=archive))
+                    return
+                if not isinstance(body.get('token'), str) or len(body['token']) != 64:
+                    raise ValueError('Preview this update before applying it.')
+            except P.BuildCancelled:
+                self._json({'cancelled': True})
+                return
+            except Exception as exc:
+                self._json({'error': str(exc)}, 400)
+                return
+            with JOB_LOCK:
+                if JOB['state'] == 'running':
+                    self._json({'error': 'A job is already running'}, 409)
+                    return
+                STOP_EVENT.clear()
+                JOB.clear()
+                JOB.update(_fresh_job())
+                JOB.update(state='running', phase='preparing', started_at=time.time(),
+                           update_source=archive.name)
+            threading.Thread(target=_update_job, args=(archive, body), daemon=True).start()
+            self._json({'started': True})
+
         elif path == '/api/recover':
             try:
                 source = recovery.library_path(body.get('filename'))
@@ -1411,7 +1477,8 @@ class H(BaseHTTPRequestHandler):
                 return
             try:
                 with JOB_LOCK:
-                    if JOB['state'] == 'running' and (JOB['phase'] == 'recover' or P.linked_users(fp)):
+                    if JOB['state'] == 'running' and (JOB['phase'] == 'recover' or
+                                                      JOB.get('update_source') == fname or P.linked_users(fp)):
                         self._json({'error': 'Cannot delete a linked source during a job.'}, 409)
                         return
                     _close_archive(fp)

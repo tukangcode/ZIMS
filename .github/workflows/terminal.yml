@@ -52,7 +52,9 @@ jobs:
         run: python tests/test_zim_project.py
       - name: Linked Lilith workspaces and streaming repack
         run: python tests/test_lilith_virtual.py
-      - name: Edit a recovered ZIM in Chrome
+      - name: Incremental Lilith updates
+        run: python tests/test_lilith_updates.py
+      - name: Edit and update a recovered ZIM in Chrome
         if: runner.os == 'Linux'
         run: |
           python -m pip install playwright

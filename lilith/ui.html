@@ -351,6 +351,14 @@
     background: var(--panel); border: 1px solid var(--line2); border-radius: 14px;
     padding: 18px 20px; box-shadow: var(--shadow);
   }
+  #updateDialog { width: min(640px, 95vw); color: var(--txt); margin: auto; }
+  #updateDialog::backdrop { background: rgba(0,0,0,.65); }
+  #updateDialog [hidden] { display: none !important; }
+  #updateDialog .table-wrap { max-height: 32vh; margin: 12px 0; }
+  #updateDialog td:last-child { overflow-wrap: anywhere; }
+  #updateDialog .sub { overflow-wrap: anywhere; }
+  #updateDialog label { margin: 10px 0 6px; }
+  #updateCounts { display: flex; flex-wrap: wrap; gap: 6px; }
   .empty-state { text-align: center; padding: 36px 16px; color: var(--mut); }
   .hidden { display: none !important; }
 </style>
@@ -961,7 +969,7 @@
           <button class="btn-ghost btn-sm" id="btnLibOpenOut">Open Output Folder</button>
         </div>
       </div>
-      <p class="sub">Edit a Lilith ZIM in a separate workspace. Recovery copies the archived media to disk and keeps the original ZIM.</p>
+      <p class="sub">Check updates against a folder or channel. For manual edits, link to the original media or copy it with Edit ZIM.</p>
       <div id="zimListWrap"></div>
     </div>
 
@@ -977,6 +985,33 @@
 </div>
 
 <div class="toasts" id="toasts"></div>
+
+<dialog id="updateDialog" class="modal" aria-labelledby="updateHeading">
+  <div class="panel-h">
+    <h2 id="updateHeading">Check for updates</h2>
+    <button id="closeUpdate" type="button" class="btn-ghost btn-xs" aria-label="Close">✕</button>
+  </div>
+  <p id="updateName" class="sub"></p>
+  <label for="updateSource">Media folder, URL or @channel</label>
+  <div style="display:flex;gap:8px">
+    <input type="text" id="updateSource" autocomplete="off" placeholder="Folder on this computer or a channel URL">
+    <button type="button" class="btn-sec" id="previewUpdate">Scan</button>
+  </div>
+  <p class="sub" id="updateStatus" role="status">Online checks compare IDs and titles for up to 50 items per tab.</p>
+  <div id="updatePreview" hidden>
+    <div id="updateCounts"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Status</th><th>Media</th></tr></thead>
+      <tbody id="updateRows"></tbody>
+    </table></div>
+    <label hidden><input type="checkbox" id="replaceChanged"> Replace changed local files</label>
+    <label hidden><input type="checkbox" id="replaceUnverified"> Replace unverified local matches without an original input checksum</label>
+    <label hidden><input type="checkbox" id="refreshTitles"> Use new online titles for matching IDs</label>
+    <p class="sub" id="updateCaution" hidden>Replacing media regenerates its poster and drops its previous captions and comments.</p>
+    <p class="sub">New items are added automatically. Items absent from the scan stay in the archive. The original ZIM stays in place.</p>
+    <button type="button" class="btn-pri" id="applyUpdate" disabled>Build updated ZIM</button>
+  </div>
+</dialog>
 
 <!-- ==================== AI CONFIGURATION MODAL ==================== -->
 <div class="modal-bg hidden" id="aiModalBg">
@@ -2847,6 +2882,7 @@ async function initInfo() {
               <td>${fmtBytes(z.size)}</td>
               <td style="color:var(--mut)">${new Date(z.mtime * 1000).toLocaleString()}</td>
               <td style="text-align:right;white-space:nowrap">
+                <button class="btn-acc2 btn-xs" type="button" data-update="${esc(z.filename)}">Check updates</button>
                 <button class="btn-acc2 btn-xs" type="button" data-virtual="${esc(z.filename)}" title="Keep original media in this ZIM and edit in a smaller workspace">Edit linked</button>
                 <button class="btn-sec btn-xs" type="button" data-recover="${esc(z.filename)}" title="Copy media into an independent workspace">Edit ZIM</button>
                 <a href="/preview/${encodeURIComponent(z.filename)}/" target="_blank" style="text-decoration:none"><button class="btn-ok btn-xs" type="button">▶ Preview</button></a>
@@ -2880,7 +2916,102 @@ async function initInfo() {
     } catch (e) {}
   }
 
+  const updateDialog = $('#updateDialog');
+  const updateInput = $('#updateSource');
+  const updateOptions = {changed:'replaceChanged', unverified:'replaceUnverified', title:'refreshTitles'};
+  let updatePlan = null, pendingScan = null;
+  function resetUpdate() {
+    updatePlan = null;
+    $('#updatePreview').hidden = true;
+    $('#applyUpdate').disabled = true;
+    $('#updateStatus').textContent = 'Online checks compare IDs and titles for up to 50 items per tab.';
+    for (const id of Object.values(updateOptions)) $('#' + id).checked = false;
+  }
+  function updateSelection() {
+    if (!updatePlan) return;
+    const counts = updatePlan.counts;
+    let selected = counts.new;
+    for (const [key, id] of Object.entries(updateOptions)) {
+      const box = $('#' + id);
+      box.parentElement.hidden = !counts[key];
+      if (box.checked) selected += counts[key];
+    }
+    $('#updateCaution').hidden = !($('#replaceChanged').checked || $('#replaceUnverified').checked);
+    $('#applyUpdate').disabled = !selected;
+    $('#applyUpdate').textContent = selected ? `Build updated ZIM · ${selected} change${selected === 1 ? '' : 's'}` : 'No changes selected';
+  }
+  for (const id of Object.values(updateOptions)) $('#' + id).onchange = updateSelection;
+  updateInput.oninput = resetUpdate;
+  $('#closeUpdate').onclick = () => updateDialog.close();
+  updateDialog.onclose = () => {
+    if (pendingScan) listingPost('list-progress', { request_id:pendingScan, cancel:true }).catch(() => {});
+    pendingScan = null;
+    updateInput.disabled = $('#previewUpdate').disabled = false;
+    resetUpdate();
+  };
+  $('#previewUpdate').onclick = async () => {
+    resetUpdate();
+    const source = updateInput.value.trim();
+    if (!source) return updateInput.focus();
+    const request = 'update-' + Date.now() + '-' + Math.random();
+    pendingScan = request;
+    updateInput.disabled = $('#previewUpdate').disabled = true;
+    $('#updateStatus').textContent = 'Checking the archive and comparing sources…';
+    try {
+      const data = await listingPost('update-preview', { filename:updateDialog.dataset.file, source, request_id:request });
+      if (pendingScan !== request || data.cancelled) return;
+      updatePlan = data;
+      $('#updateStatus').textContent = [
+        data.online ? 'Compared listing IDs and titles. Existing streams were not downloaded.' : 'Compared local file checksums and IDs.',
+        ...data.warnings
+      ].join(' ');
+      $('#updateCounts').innerHTML = Object.entries(data.counts).filter(([,n]) => n)
+        .map(([key,n]) => `<span class="pill">${n} ${key === 'title' ? 'retitled' : esc(key)}</span>`).join('');
+      $('#updateRows').innerHTML = data.items.map(row => {
+        const detail = row.match ? 'Same as ' + row.match : row.previous ? 'Previously ' + row.previous : row.id;
+        return `<tr><td>${esc(row.status)}</td><td>${esc(row.title)}<div class="v-sub">${esc(detail)}</div></td></tr>`;
+      }).join('');
+      $('#updatePreview').hidden = false;
+      updateSelection();
+    } catch (err) {
+      if (pendingScan === request) $('#updateStatus').textContent = err.message;
+    } finally {
+      if (pendingScan === request) {
+        pendingScan = null;
+        updateInput.disabled = $('#previewUpdate').disabled = false;
+      }
+    }
+  };
+  $('#applyUpdate').onclick = async () => {
+    if (!updatePlan) return;
+    $('#applyUpdate').disabled = true;
+    try {
+      await listingPost('update', {
+        filename:updateDialog.dataset.file, source:updateInput.value.trim(), token:updatePlan.token,
+        replace_changed:$('#replaceChanged').checked, replace_unverified:$('#replaceUnverified').checked,
+        refresh_titles:$('#refreshTitles').checked
+      });
+      updateDialog.close();
+      $('#resultBox').classList.add('hidden');
+      switchTab('build');
+      startPoll();
+    } catch (err) {
+      $('#updateStatus').textContent = err.message;
+      updateSelection();
+    }
+  };
+
   $('#zimListWrap').addEventListener('click', async e => {
+    const update = e.target.closest('[data-update]');
+    if (update) {
+      resetUpdate();
+      updateInput.value = '';
+      updateDialog.dataset.file = update.dataset.update;
+      $('#updateName').textContent = update.dataset.update;
+      updateDialog.showModal();
+      updateInput.focus();
+      return;
+    }
     const edit = e.target.closest('[data-recover], [data-virtual]');
     if (edit) {
       const virtual = edit.hasAttribute('data-virtual');

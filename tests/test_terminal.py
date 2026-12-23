@@ -281,6 +281,7 @@ class Terminal(unittest.TestCase):
         self.assertEqual(press('\x1b[B\r'), 'web')
         self.assertEqual(press(' \r', checked=['books', 'web']), ['web'])
         self.assertEqual(press('?\r'), 'books')
+        self.assertEqual(press('\r', checked=[], allow_empty=True), [])
         with self.assertRaises(tui.Back):
             press('\x1b')
         with self.assertRaises(EOFError):

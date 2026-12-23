@@ -97,6 +97,16 @@ def inspect_archive(archive, check_links=False, *, include_project=False):
     elif report['layout'] == 'lilith':
         report['project_status'] = 'legacy'
 
+    if zim_project.SOURCES in report['metadata_keys']:
+        try:
+            hashes = zim_project.read_sources(archive, project if report.get('project_status') == 'embedded' else None)
+        except (ValueError, KeyError, RuntimeError, RecursionError) as exc:
+            issue(f'Invalid ZIMSSources: {exc}')
+        else:
+            report['local_fingerprints'] = len(hashes)
+            if include_project:
+                report['input_hashes'] = hashes
+
     if check_links:
         from .zim_assets import check_assets
         report['links_checked'] = True
