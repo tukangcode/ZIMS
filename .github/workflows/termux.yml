@@ -51,7 +51,7 @@ jobs:
       - name: Package tested Termux checkout
         run: |
           mkdir dist
-          git archive --prefix=ZIMS-Termux/ -o dist/ZIMS-ZIMSparkt-Termux-arm64.tar.gz HEAD -- . ':!.github' ':!packaging/linux'
+          git archive --prefix=ZIMS-Termux/ -o dist/ZIMSparkt-Termux-arm64.tar.gz HEAD -- . ':!.github' ':!packaging/linux'
           cd dist
           stat -c '%n %s bytes' *.tar.gz
           sha256sum *.tar.gz > SHA256SUMS.txt

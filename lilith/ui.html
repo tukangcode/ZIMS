@@ -1503,8 +1503,8 @@ async function initInfo() {
         $('#hDisk').textContent = `Disk: ${gb.toFixed(1)} GB free`;
         $('#hDisk').className = 'hpill ' + (gb < 3 ? 'bad' : 'ok');
       }
-      selectQuality('720p');
-      selectTemplate('youtube');
+      // A workspace may already have restored its own encoder fields.
+      if (!STATE.recovery && STATE.quality !== 'custom') selectQuality(STATE.quality);
     } catch (e) {}
     loadAiConfig();
     refreshLibrary();
@@ -3200,6 +3200,8 @@ async function initInfo() {
   // Init
   renderCategories();
   renderTable();
+  selectQuality(STATE.quality);
+  selectTemplate(STATE.template);
   initInfo();
 })();
 </script>

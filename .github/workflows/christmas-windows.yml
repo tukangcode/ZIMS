@@ -50,7 +50,7 @@ jobs:
           Write-Host "Unpacked bytes: $((Get-ChildItem -Recurse -File | Measure-Object Length -Sum).Sum)"
           Set-Location ..
           mkdir dist
-          7z a -mx=3 -tzip dist/ZIMS-ZIMSparkt-Windows-x64.zip ./kit/*
+          7z a -mx=3 -tzip dist/ZIMSparkt-Windows-x64.zip ./kit/*
           if ($LASTEXITCODE) { throw "Archive failed" }
           Set-Location dist
           Write-Host "ZIP bytes: $((Get-Item *.zip).Length)"

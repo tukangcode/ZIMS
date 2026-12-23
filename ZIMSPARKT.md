@@ -42,3 +42,18 @@ Allow free space for another complete edition plus new imports, indexes and
 temporary files. Linked mode reads the original in place. Full recovery also
 needs a copy of the existing media. See [TERMINAL.md](TERMINAL.md) for
 replacement options, metadata privacy and the checks performed before publication.
+
+## Measured footprint
+
+The initial trial at `843d2f2` produced a 179 MiB Windows ZIP (408 MiB
+unpacked), a 202 MiB AppImage, a 4.5 MiB Linux source ZIP and a 5.2 MiB
+Termux installer archive. In the ARM64 container the Termux prefix growth
+plus the virtual environment was approximately 282 MiB for basic setup or
+572 MiB for full setup. This excludes the checkout, the existing Termux
+installation and user media. Installed packages and caches affect these values.
+
+A Linux CLI trial with a synthetic 1 GiB uncompressed payload and one short
+WAV addition used about 27 MiB peak process RSS for preview and 105 MiB for
+apply. These figures exclude child processes and disk cache. Video encoding
+can use considerably more memory. This is a streaming test, not a minimum
+RAM specification or an Android device benchmark.

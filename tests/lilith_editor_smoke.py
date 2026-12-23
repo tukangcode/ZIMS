@@ -37,6 +37,16 @@ def run(root, browser):
         page.on('pageerror', lambda exc: print('Browser error', exc))
         page.on('dialog', lambda dialog: dialog.accept())
         page.set_default_timeout(20000)
+        # Hold the initial tool check until after a project has restored its settings.
+        page.add_init_script('''(() => {
+            const fetch = window.fetch.bind(window);
+            const ready = new Promise(resolve => { window.finishInfo = resolve; });
+            window.fetch = async (...args) => {
+                const response = await fetch(...args);
+                if (args[0] === '/api/info') await ready;
+                return response;
+            };
+        })()''')
         try:
             page.goto(f'http://127.0.0.1:{http.server_port}/')
             page.locator('[data-tab=library]').click()
@@ -45,6 +55,9 @@ def run(root, browser):
             assert page.locator('#mSlug').input_value() == 'classic_edit'
             assert page.locator('#vidRows .v-title').count() == 2
             assert 'Revision 1' in page.locator('#projectVersion').text_content()
+            page.evaluate('window.finishInfo()')
+            page.locator('#hLibzim.ok').wait_for(state='attached')
+            assert page.locator('#templateCards [data-tpl="classic"]').evaluate("el => el.classList.contains('active')")
             assert page.locator('#encCrf').input_value() == '31'
             assert page.locator('#encMaxh').input_value() == '480'
             assert page.locator('#encAudio').input_value() == '96k'
