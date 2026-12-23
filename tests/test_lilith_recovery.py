@@ -46,7 +46,8 @@ class Recovery(unittest.TestCase):
         if change:
             change(ws)
         p.build_zim(str(self.path), ws, 'Demo', 'demo', language='ind',
-                    publisher='Studio', creator_name='Creator', description='Hello')
+                    publisher='Studio', creator_name='Creator', description='Hello',
+                    embed_project=change is None)
         shutil.rmtree(ws)
 
     def test_reopen_repackage_and_protect_existing_projects(self):
@@ -161,6 +162,9 @@ class Recovery(unittest.TestCase):
                 project = call('workspaces/' + job['result']['slug'])
                 self.assertTrue(project['recovered'] and project['videos'][0]['recovered'])
                 self.assertFalse(project['videos'][0]['url'])
+                self.assertEqual(project['project']['revision'], 1)
+                self.assertNotIn('items', project['project'])
+                self.assertEqual(project['videos'][0]['source_kind'], 'unknown')
             finally:
                 http.shutdown()
                 worker.join(5)

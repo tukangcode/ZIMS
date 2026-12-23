@@ -717,6 +717,8 @@
           <div class="field">
             <label>ZIM Filename Slug *</label>
             <input type="text" id="mSlug" placeholder="my_video_archive">
+            <small id="projectVersion" hidden></small>
+            <small>Each ZIM includes a project ID, revision, encoder settings, source types and media checksums. Anyone with the archive can read them.</small>
             <small id="recoveryHint" hidden>Recovered project. Keep this slug to reuse cached files. Quality and extras settings apply to new media.</small>
           </div>
           <div class="field">
@@ -1490,6 +1492,7 @@ async function initInfo() {
   function mergeVideos(incoming, opts = {}) {
     const replace = STATE.importMode === 'replace' || opts.forceReplace;
     if (replace) {
+      if (!opts.forceReplace) $('#projectVersion').hidden = true;
       if (STATE.recovery && !opts.forceReplace) leaveRecovery();
       STATE.videos = [];
       rowPage = 0;
@@ -1515,6 +1518,7 @@ async function initInfo() {
         const item = {
           id,
           recovered: !!(opts.recovered && raw.recovered),
+          source_kind: raw.source_kind || 'unknown',
           url: (opts.recovered && raw.recovered) ? '' : raw.url || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : ''),
           source_tab:raw.source_tab||'',upload_date:raw.upload_date||'',
           local_path: raw.local_path || '',
@@ -1876,6 +1880,8 @@ async function initInfo() {
       const tr = document.createElement('tr');
       if (STATE.failedIds.has(v.id)) tr.className = 'row-fail';
 
+      const kind = v.source_kind === 'youtube' ? 'YouTube' : v.source_kind;
+      const sourceLabel = kind && kind !== 'unknown' ? ' · ' + esc(kind) : '';
       const tagsHtml = v.tags.map(t =>
         `<span class="tag">${esc(t)}<button type="button" data-rmtag="${esc(t)}" data-vid="${esc(v.id)}" title="Remove">×</button></span>`
       ).join('') + `<button type="button" class="tag-add" data-addtag="${esc(v.id)}">+ tag</button>`;
@@ -1885,7 +1891,7 @@ async function initInfo() {
         <td style="color:var(--mut);font-size:12px">${idx + 1}</td>
         <td>
           <div class="v-title">${esc(v.title || '(untitled — click Fetch Missing Info)')}
-            ${v.recovered ? '<span class="pill">Recovered</span>' : `<a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>`}
+            ${v.recovered ? `<span class="pill">Recovered${sourceLabel}</span>` : `<a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>`}
           </div>
           ${['videos','shorts'].includes(v.source_tab)?`<span class="pill">${v.source_tab==='shorts'?'Shorts':'Videos'}${/^\d{8}$/.test(v.upload_date)?' · '+v.upload_date.replace(/(\d{4})(\d{2})(\d{2})/,'$1-$2-$3'):''}</span>`:''}
           ${v.channel ? `<div class="v-sub">${esc(v.channel)}</div>` : ''}
@@ -1984,6 +1990,7 @@ async function initInfo() {
   $('#btnClearList').onclick = () => {
     if (!STATE.videos.length) return;
     if (!confirm(`Clear all ${STATE.videos.length} videos from the current list?`)) return;
+    $('#projectVersion').hidden = true;
     if (STATE.recovery) leaveRecovery();
     STATE.videos = [];
     STATE.failedIds.clear();
@@ -2784,7 +2791,7 @@ async function initInfo() {
           <div>
             <b style="color:var(--ok);font-size:14.5px">✓ ZIM Ready: ${esc(j.result.filename)}</b>
             <div style="font-size:12.5px;color:var(--mut);margin-top:3px">
-              ${fmtBytes(j.result.size)} · ${j.result.videos} videos · ${j.result.categories || 0} categories · ${j.result.items} ZIM items
+              ${fmtBytes(j.result.size)} · ${j.result.videos} videos · ${j.result.categories || 0} categories · ${j.result.items} ZIM items${j.result.revision ? ' · Revision ' + j.result.revision : ''}
             </div>
           </div>
           <div class="row">
@@ -2903,6 +2910,7 @@ async function initInfo() {
     $('#mSlug').readOnly = false;
     $('#mSlug').value = '';
     $('#recoveryHint').hidden = true;
+    $('#projectVersion').hidden = true;
   }
 
   async function openWorkspace(slug) {
@@ -2914,6 +2922,18 @@ async function initInfo() {
     STATE.recovery = d.recovered ? { slug, channel, creator:meta.creator || channel } : null;
     $('#mSlug').readOnly = !!d.recovered;
     $('#recoveryHint').hidden = !d.recovered;
+    $('#projectVersion').hidden = !d.project;
+    if (d.project) {
+      $('#projectVersion').textContent = `Loaded ZIMSProject v${d.project.schema} · Revision ${d.project.revision}`;
+      const settings = d.project.settings;
+      if (settings.preset) selectQuality(settings.preset);
+      const fields = {speed_mode:'encSpeedMode', crf:'encCrf', maxh:'encMaxh', fps:'encFps',
+                      audio:'encAudio', ff_preset:'encSpeed'};
+      for (const [key, field] of Object.entries(fields)) {
+        if (settings[key] != null) $('#' + field).value = settings[key];
+      }
+      updateEstimate();
+    }
     $('#mSlug').value = d.slug;
     $('#mTitle').value = d.title || d.slug;
     $('#mCreator').value = channel;

@@ -1,5 +1,6 @@
 """Offline integration tests for both terminal launchers, the TUI and libzim."""
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -160,6 +161,9 @@ class Terminal(unittest.TestCase):
         before = path.read_bytes()
         self.run_cli('build', 'media', 'Book shelf', '--audio-only', '-o', 'music.zim')
         self.run_cli('verify', 'music.zim')
+        obj = json.loads(self.run_cli('inspect', 'music.zim', '--project'))
+        self.assertEqual(obj['settings']['preset'], 'audio')
+        self.assertEqual([row['source'] for row in obj['items']], ['local'])
         archive = Archive(str(self.root / 'music.zim'))
         self.assertIn(b'.m4a', bytes(archive.get_entry_by_path('manifest.json').get_item().content))
         del archive

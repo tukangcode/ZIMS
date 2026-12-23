@@ -48,6 +48,8 @@ jobs:
         run: python tests/zim_roundtrip_probe.py
       - name: Lilith project recovery
         run: python tests/test_lilith_recovery.py
+      - name: Embedded Lilith project metadata
+        run: python tests/test_zim_project.py
       - name: Edit a recovered ZIM in Chrome
         if: runner.os == 'Linux'
         run: |

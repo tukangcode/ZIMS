@@ -103,6 +103,44 @@ which includes the first 50 findings. With `--entries --json` each line is one e
 Only redirect output to a fresh report filename, since shell redirection can truncate
 an existing file before ZIMS opens the archive.
 
+## Embedded Lilith projects
+
+New Lilith media builds store a JSON record in the ZIM metadata field
+`ZIMSProject`. It travels with the archive and adds no player page. To view the
+summary or export the complete record, run the following commands.
+
+```sh
+zims inspect channel.zim --json
+zims inspect channel.zim --project > project.json
+```
+
+The summary omits the per-item list. The full record uses schema 1 and includes
+the Lilith version, player layout version, template, project ID and build revision.
+Each successful rebuild from the same workspace advances the revision. Recovery
+keeps that history even if the original workspace is gone. Two edits of the same
+archive can have the same revision number. Use `revision_id` and `parent_revision`
+to distinguish them. A fresh CLI media build starts a separate project.
+
+| JSON `project_status` | Meaning |
+| --- | --- |
+| `embedded` | The record matches the player catalog. Recovery checks the individual media hashes. |
+| `legacy` | The Lilith ZIM has no project record. Recover from the catalog and rebuild to start revision 1. |
+| `invalid` or `unsupported` | Inspect the reported issues. Recovery stops to avoid discarding unknown or inconsistent data. |
+
+`--project` returns a nonzero exit code if there is no supported record. The
+reader limits the record to 8 MiB. It checks the SHA-256 of the player catalog
+(compact UTF-8 JSON with sorted keys) and the order of the media IDs. Each
+`items` entry contains the ID, source type (`youtube`, `external`, `local` or
+`unknown`) and SHA-256 of the packaged MP4 or M4A. Checksums detect mismatches.
+They do not authenticate the publisher. Packaging reads media in 1 MiB blocks
+to calculate hashes and reuses hashes already verified during the same job.
+
+Anyone with the archive can read this metadata and link related revisions.
+It contains selected encoder defaults for new imports. It excludes source URLs,
+original file paths, cookies, proxies, AI configuration and cleanup preferences.
+Review public titles, descriptions, comments, subtitles and media separately.
+The local `_project.json` tracks the last saved revision in the workspace.
+
 ## Reopen a Lilith media project
 
 In **Lilith → ZIM Library**, click **Edit ZIM** beside a Lilith archive. Confirm to
@@ -130,8 +168,9 @@ directly by the browser recovery endpoint.
 
 Recovery uses installed templates. It keeps the published thumbnail, caption files,
 comments and extra metadata for restored media. The encoder and extras options apply
-to new items. Rebuilding verifies selected recovered assets with SHA-256 before using
-them. No download URLs or local source paths are inferred. Custom player scripts,
+to new items. For embedded projects, the editor shows the loaded revision and
+restores saved quality and encoder controls. Rebuilding verifies selected recovered
+assets with SHA-256 before using them. No download URLs or local source paths are inferred. Custom player scripts,
 unlisted files, remote credentials and original download settings are not restored.
 
 Allow disk space for the extracted media and a new ZIM alongside the original. This

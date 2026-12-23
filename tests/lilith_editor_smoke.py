@@ -43,6 +43,11 @@ def run(root, browser):
             page.locator('#view-curate.active').wait_for()
             assert page.locator('#mSlug').input_value() == 'classic_edit'
             assert page.locator('#vidRows .v-title').count() == 2
+            assert 'Revision 1' in page.locator('#projectVersion').text_content()
+            assert page.locator('#encCrf').input_value() == '31'
+            assert page.locator('#encMaxh').input_value() == '480'
+            assert page.locator('#encAudio').input_value() == '96k'
+            assert 'Recovered · local' in page.locator('#vidRows').text_content()
             page.locator('[data-tab=sources]').click()
             page.fill('#localFolderInput', str(src))
             page.click('#btnScanLocalFolder')
@@ -52,6 +57,7 @@ def run(root, browser):
             page.fill('#mTitle', 'Recovered Offline')
             page.click('#btnBuild')
             page.wait_for_function("document.querySelector('#resultBox').innerText.includes('classic_edit.zim')")
+            assert 'Revision 2' in page.locator('#resultBox').inner_text()
             assert fetch.call_count == 1
             assert old.read_bytes() == original
             before, raw = read_fixture(old)

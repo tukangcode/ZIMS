@@ -167,7 +167,11 @@ def build_media(args, name, title, stop):
                              threads=1 if args.low_memory else 0,
                              subs_enabled=args.subs, log=log, stop_event=stop, **settings)
     pipeline.build_manifest(ws, title, channel=videos[0].get('channel', ''), videos_spec=videos)
+    project_settings = dict(preset='audio' if args.audio_only else args.quality or '720p',
+                            speed_mode='fast_encode' if args.quality else 'smart_copy',
+                            audio=settings.get('audio', pipeline.DEF_AUDIO))
     return pipeline.build_zim(str(Path(pipeline.OUT_DIR) / (name + '.zim')), ws, title, name,
+                              project_videos=videos, project_settings=project_settings,
                               progress_cb=lambda i, n: progress('zim', 100 * i / n),
                               stop_event=stop)
 

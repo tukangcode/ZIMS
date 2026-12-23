@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
+from hub import zim_project
 from hub.zim_reader import extract, inspect_archive, open_archive
 from lilith import pipeline as P
 
@@ -23,7 +24,7 @@ def library_path(filename):
 
 
 def _project(archive):
-    report, manifest = inspect_archive(archive)
+    report, manifest = inspect_archive(archive, include_project=True)
     if report['layout'] != 'lilith' or not manifest:
         raise ValueError('Expected a Lilith ZIM with an unambiguous player catalog')
     # A missing catalog copy is recoverable. Never ignore other structural problems.
@@ -36,7 +37,7 @@ def _project(archive):
         raise ValueError('Unsupported Lilith template or channel')
     metadata = {k.lower(): v for k, v in report['metadata'].items()
                 if k in ('Language', 'Creator', 'Publisher', 'Description', 'Tags')}
-    return manifest, metadata
+    return manifest, metadata, report.get('project')
 
 
 def _record(row):
@@ -97,7 +98,7 @@ def restore(source, stop_event=None, progress=None):
             raise P.BuildCancelled('Recovery cancelled')
 
     check()
-    manifest, metadata = _project(archive)
+    manifest, metadata, project = _project(archive)
     if not archive.has_checksum or not archive.check():
         raise ValueError('Missing or invalid archive checksum')
     picks, specs, records = [], [], {}
@@ -126,6 +127,11 @@ def restore(source, stop_event=None, progress=None):
     with tempfile.TemporaryDirectory(prefix='.recover-', dir=P.WORKSPACES) as tmp:
         ws = Path(tmp) / 'project'
         _, size = extract(archive, picks, ws, on_copy=copied, check_cancel=check)
+        if project:
+            for row, record in zip(manifest['videos'], project['items']):
+                if hashes[row['src']] != record['sha256']:
+                    raise ValueError(f"Media checksum mismatch for {row['id']}")
+            zim_project.save_state(ws, zim_project.encode(project))
         for folder in ('videos', 'meta', 'subs', 'thumbs', 'src'):
             (ws / folder).mkdir(exist_ok=True)
         for row in manifest['videos']:
@@ -156,10 +162,11 @@ def restore(source, stop_event=None, progress=None):
         (ws / '_recovery.json').write_text(json.dumps(state), encoding='utf8')
         check()
         slug = _publish(ws, source)
-    return dict(slug=slug, videos=len(specs), size=size, source=source.name)
+    return dict(slug=slug, videos=len(specs), size=size, source=source.name,
+                revision=project['revision'] if project else None)
 
 
-def validate_selection(ws, videos, payload, stop_event):
+def validate_selection(ws, videos, payload, stop_event, *, checks=None):
     """Use the workspace record as authority, never a client-supplied cache path."""
     state = P.load_recovery(ws)
     expected = payload.get('recovered_slug')
@@ -167,6 +174,12 @@ def validate_selection(ws, videos, payload, stop_event):
         raise ValueError('Reload the recovered workspace before building')
     if not state:
         return {}
+
+    def check_cancel():
+        if stop_event.is_set():
+            raise P.BuildCancelled('Build cancelled')
+
+    checks = checks or zim_project.FileChecks()
     records = state['records']
     if payload.get('template') and payload['template'] not in P.TEMPLATES:
         raise ValueError('Unsupported Lilith template')
@@ -187,12 +200,6 @@ def validate_selection(ws, videos, payload, stop_event):
             file = Path(ws) / rel
             if not file.is_file() or not file.resolve().is_relative_to(Path(ws).resolve()):
                 raise ValueError(f'Missing recovered asset {rel}. Restore from the original ZIM again.')
-            digest = hashlib.sha256()
-            with file.open('rb') as stream:
-                while block := stream.read(1024 * 1024):
-                    if stop_event.is_set():
-                        raise P.BuildCancelled('Build cancelled')
-                    digest.update(block)
-            if digest.hexdigest() != state['hashes'][rel]:
+            if checks.digest(file, check_cancel) != state['hashes'][rel]:
                 raise ValueError(f'Recovered asset changed: {rel}')
     return records

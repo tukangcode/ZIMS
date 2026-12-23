@@ -12,6 +12,7 @@ def add_commands(commands):
     inspect.add_argument('--json', action='store_true', help='JSON summary or one JSON record per entry')
     mode = inspect.add_mutually_exclusive_group()
     mode.add_argument('--entries', action='store_true', help='List user paths, types, sizes and redirects')
+    mode.add_argument('--project', action='store_true', help='Print validated embedded project JSON')
     mode.add_argument('--manifest', action='store_true', help='Print the recovered player catalog as JSON')
     mode.add_argument('--check-links', action='store_true', help='Also scan local HTML and CSS references')
     recover = commands.add_parser('recover', help='Restore a Lilith ZIM to a new editor workspace')
@@ -52,8 +53,12 @@ def run(args):
                 print(clean(row['path']), clean(row['mime']), row['size'], sep='\t')
         return
 
-    report, manifest = inspect_archive(archive, args.check_links)
-    if args.manifest:
+    report, manifest = inspect_archive(archive, args.check_links, include_project=args.project)
+    if args.project:
+        if 'project' not in report:
+            raise ValueError('No supported embedded project. Use inspect or --manifest to check the catalog.')
+        print(json.dumps(report['project'], indent=2))
+    elif args.manifest:
         if manifest is None:
             raise ValueError('No unambiguous player catalog. Run inspect for details.')
         if report['issue_count']:
@@ -67,6 +72,11 @@ def run(args):
         print('Main:', clean(report['main'] or '(none)'))
         print('Entries:', report['entries'], '| Articles:', report['articles'],
               '| Full text:', 'yes' if report['fulltext_index'] else 'no')
+        if 'project' in report:
+            project = report['project']
+            print(f"ZIMSProject v{project['schema']} | Revision {project['revision']} | {project['project_id']}")
+        elif 'project_status' in report:
+            print('Project metadata:', report['project_status'])
         print(report['reusable'])
         if report.get('producers'):
             print('Possible producers:', ', '.join(report['producers']))

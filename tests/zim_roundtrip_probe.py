@@ -60,7 +60,8 @@ def build_lilith(src, out):
             name = template if extras else 'basic'
             opts = dict(subs_enabled=extras, comments_enabled=extras, metadata_enabled=extras)
             p.build_manifest(ws, 'Demo', template_id=template, options=opts)
-            p.build_zim(str(out / (name + '.zim')), ws, 'Demo', name)
+            p.build_zim(str(out / (name + '.zim')), ws, 'Demo', name,
+                        project_settings=dict(preset='custom', crf=31, maxh=480, audio='96k'))
 
 
 def build_luna(src):
@@ -259,6 +260,14 @@ def append_trial(out):
 
     result, new = read_fixture(updated)
     assert digest(original.read_bytes()) == original_hash
+    from hub import zim_project
+    parent = zim_project.read(Archive(str(original)), manifest)
+    child = zim_project.read(Archive(str(updated)), result)
+    assert child['project_id'] == parent['project_id'] and child['revision'] == 2
+    assert child['parent_revision'] == parent['revision_id']
+    assert child['items'][:10] == parent['items']
+    assert [item['source'] for item in child['items'][10:]] == ['local', 'local']
+    assert [item['sha256'] for item in child['items']] == [digest(new[v['src']]) for v in result['videos']]
     assert result['count'] == len(result['videos']) == 12
     assert result['videos'][:10] == manifest['videos']
     assert [v['id'] for v in result['videos']] == [f'clip{i:07d}' for i in range(12)]

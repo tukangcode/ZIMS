@@ -47,8 +47,9 @@ def lookup(archive, path):
     return entry if entry.path == path else None
 
 
-def inspect_archive(archive, check_links=False):
+def inspect_archive(archive, check_links=False, *, include_project=False):
     """Return a JSON-compatible summary and a separate optional recovered catalog."""
+    from . import zim_project
     from .zim_catalog import read_catalog
 
     report = dict(entries=archive.entry_count, articles=archive.article_count,
@@ -79,6 +80,23 @@ def inspect_archive(archive, check_links=False):
         report['illustrations'].append(dict(width=image.width, height=image.height, scale=image.scale))
 
     manifest = read_catalog(archive, report, issue)
+    if zim_project.KEY in report['metadata_keys']:
+        try:
+            if report['layout'] != 'lilith':
+                raise ValueError('No matching Lilith catalog')
+            project = zim_project.read(archive, manifest)
+        except zim_project.UnsupportedSchema as exc:
+            report['project_status'] = 'unsupported'
+            issue(str(exc))
+        except (ValueError, KeyError, RuntimeError, RecursionError) as exc:
+            report['project_status'] = 'invalid'
+            issue(f'Invalid ZIMSProject: {exc}')
+        else:
+            report['project_status'] = 'embedded'
+            report['project'] = project if include_project else zim_project.summary(project)
+    elif report['layout'] == 'lilith':
+        report['project_status'] = 'legacy'
+
     if check_links:
         from .zim_assets import check_assets
         report['links_checked'] = True

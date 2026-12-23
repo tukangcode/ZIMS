@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from zims_ui import render_ui
 
 
+from hub import zim_project
 from lilith import pipeline as P, recovery
 
 if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
@@ -35,7 +36,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
         os.add_dll_directory(_meipass)
 
 APP_NAME = 'Lilith'
-APP_VERSION = '2.3.3'
+APP_VERSION = P.APP_VERSION
 DEFAULT_HOST = os.environ.get('LILITH_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LILITH_PORT', '8788'))
 OUT_DIR = P.OUT_DIR
@@ -498,7 +499,8 @@ def _build_job(payload):
         clean_ws = bool(enc.get('clean_workspace', False))
 
         ws = os.path.join(P.WORKSPACES, slug)
-        recovered = recovery.validate_selection(ws, videos, payload, STOP_EVENT)
+        checks = zim_project.FileChecks()
+        recovered = recovery.validate_selection(ws, videos, payload, STOP_EVENT, checks=checks)
         ws = P.prepare_workspace(slug, template_id=template_id)
         if not recovered:
             P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
@@ -577,7 +579,11 @@ def _build_job(payload):
             P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
                                   chip_order=chip_order, metadata=meta, template_id=template_id)
 
-        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, clean_ws=clean_ws, options=dict(enc,subs_enabled=subs_enabled))
+        settings = dict(preset='audio' if audio_only else preset_key, speed_mode=speed_mode,
+                        crf=crf, maxh=maxh, fps=fps, audio=audio, ff_preset=ff_preset)
+        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id,
+                                 clean_ws=clean_ws, options=dict(enc, subs_enabled=subs_enabled),
+                                 project_settings=settings, checks=checks)
 
     except P.BuildCancelled:
         _log('Build cancelled. Already downloaded videos remain cached in workspace.', level='warn')
@@ -608,7 +614,8 @@ def _repackage_job(payload):
         videos = payload.get('videos') if payload.get('videos') is not None else plan.get('videos')
         chip_order = payload.get('chipOrder') if payload.get('chipOrder') is not None else plan.get('chipOrder', [])
         meta = payload.get('metadata') or plan.get('metadata') or {}
-        recovered = recovery.validate_selection(ws, videos or [], payload, STOP_EVENT)
+        checks = zim_project.FileChecks()
+        recovered = recovery.validate_selection(ws, videos or [], payload, STOP_EVENT, checks=checks)
         if recovered and not videos:
             raise ValueError('No items selected for this recovered project')
         ai_opts = payload.get('ai') or {}
@@ -624,7 +631,8 @@ def _repackage_job(payload):
                                       chip_order=chip_order, metadata=meta, template_id=template_id)
 
         _log(f'Repackaging workspace "{slug}" with template "{template_id}" (no downloads)…')
-        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, options=payload.get('encoding'))
+        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id,
+                                 options=payload.get('encoding'), checks=checks)
     except P.BuildCancelled:
         _log('Repackage cancelled.', level='warn')
         with JOB_LOCK:
@@ -635,7 +643,8 @@ def _repackage_job(payload):
             JOB.update(state='error', error=str(e))
 
 
-def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube', clean_ws=False, options=None):
+def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube',
+                             clean_ws=False, options=None, project_settings=None, checks=None):
     with JOB_LOCK:
         JOB['phase'] = 'manifest'
         JOB['current'] = {'id': '', 'title': 'Building thumbnails & manifest…', 'stage': 'manifest', 'pct': 0.0, 'detail': ''}
@@ -689,6 +698,7 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
         language=language, description=description,
         creator_name=creator_name, publisher=publisher,
         **({'tags': meta['tags']} if recovered and 'tags' in meta else {}),
+        project_videos=videos, project_settings=project_settings, checks=checks,
         progress_cb=_zim_prog, stop_event=STOP_EVENT,
     )
     if recovered:
@@ -698,7 +708,7 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
 
     result = {
         'filename': zim_filename, 'path': zim_path, 'size': res['size'],
-        'videos': man['count'], 'items': res['items'],
+        'videos': man['count'], 'items': res['items'], 'revision': res.get('revision'),
         'categories': len(man['chipOrder']), 'template': template_id,
     }
     mode = (options or {}).get('cleanup_mode') or ('now' if clean_ws or (options or {}).get('clean_workspace') else 'keep')
@@ -1015,6 +1025,8 @@ class H(BaseHTTPRequestHandler):
             plan = P.load_workspace_plan(ws) or {}
             try:
                 state = P.load_recovery(ws)
+                project = zim_project.load_state(ws)
+                sources = {item['id']: item['source'] for item in project['items']} if project else {}
             except (OSError, ValueError) as exc:
                 self._json({'error': str(exc)}, 400)
                 return
@@ -1034,7 +1046,8 @@ class H(BaseHTTPRequestHandler):
             else:
                 for v in vids:
                     if v['id'] in state.get('records', {}):
-                        v.update(recovered=True, url='', local_path='')
+                        v.update(recovered=True, url='', local_path='',
+                                 source_kind=sources.get(v['id'], 'unknown'))
                         continue
                     v.setdefault('url', f'https://www.youtube.com/watch?v={v["id"]}' if P._YT_ID_RE.fullmatch(v['id']) else '')
                     mp = os.path.join(ws, 'meta', v['id'] + '.json')
@@ -1054,6 +1067,7 @@ class H(BaseHTTPRequestHandler):
                 'channel': plan.get('channel') or '', 'template': plan.get('template') or 'youtube',
                 'chipOrder': plan.get('chipOrder') or [], 'metadata': plan.get('metadata') or {},
                 'videos': vids, 'recovered': bool(state),
+                'project': zim_project.summary(project) if project else None,
             })
 
         elif path.startswith('/api/download/'):

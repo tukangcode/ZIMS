@@ -88,6 +88,8 @@ def _ytdlp_ffmpeg_args():
     return []
 
 
+APP_VERSION = '2.3.3'
+
 # Ready-click quality presets (default: fast veryfast preset + clean bitrate balance)
 PRESETS = {
     'audio': {
@@ -2293,9 +2295,24 @@ def _make_illustration(ws):
     return None
 
 
+def _source_kinds(records):
+    kinds = {}
+    for row in records or ():
+        key = row['id']
+        url = row.get('url') or ''
+        if row.get('local_path'):
+            kinds[key] = 'local'
+        elif url.startswith(('http://', 'https://')):
+            kinds[key] = ('youtube' if _YT_ID_RE.fullmatch(key) and extract_video_id(url) == key
+                          else 'external')
+    return kinds
+
+
 def build_zim(zim_path, ws, title, name, language='eng', description='',
               creator_name='', publisher='', tags='_videos:yes;_pictures:yes;_ftindex:yes',
-              progress_cb=None, stop_event=None):
+              progress_cb=None, stop_event=None, *, project_videos=None, project_settings=None,
+              embed_project=True, checks=None):
+    from hub import zim_project
     from libzim.writer import Creator, FileProvider, Hint
 
     if stop_event and stop_event.is_set():
@@ -2304,6 +2321,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
     # Read manifest titles so each v/<id>.html page is indexed under its real video title!
     title_map = {'index.html': title or name}
     allowed = set()
+    man = None
     man_path = os.path.join(ws, 'manifest.json')
     if os.path.isfile(man_path):
         try:
@@ -2335,6 +2353,20 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
 
     if not any(rel == 'index.html' for rel, _ in files):
         raise ValueError('Missing main page in workspace')
+    project = None
+    if embed_project and man and man.get('videos'):
+        def check_cancel():
+            if stop_event and stop_event.is_set():
+                raise BuildCancelled('Build cancelled during project hashing')
+
+        if project_videos is None:
+            project_videos = (load_workspace_plan(ws) or {}).get('videos', [])
+        checks = checks or zim_project.FileChecks()
+        project = zim_project.create(ws, man, files, _source_kinds(project_videos),
+                                     project_settings, check_cancel, engine_version=APP_VERSION, checks=checks)
+        project_data = zim_project.encode(project)
+        check_cancel()
+
     parent = os.path.dirname(os.path.abspath(zim_path))
     os.makedirs(parent, exist_ok=True)
     import tempfile
@@ -2370,6 +2402,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                     creator.add_illustration(illu_bytes, 48)   # libzim 4.x
                 except TypeError:
                     creator.add_illustration(48, illu_bytes)   # libzim 3.x fallback
+            if project:
+                creator.add_metadata(zim_project.KEY, project_data, 'application/json')
             creator.add_metadata('Title', title or name)
             creator.add_metadata('Name', slugify(name))
             creator.add_metadata('Language', lang3)
@@ -2400,13 +2434,28 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         try:
             if not archive.has_main_entry or not archive.check():
                 raise RuntimeError('Archive validation failed')
+            if project:
+                packed = json.loads(bytes(archive.get_entry_by_path('manifest.json').get_item().content))
+                if zim_project.read(archive, packed) != project:
+                    raise RuntimeError('Staged project metadata does not match the workspace')
         finally:
             del archive
         if stop_event and stop_event.is_set():
             raise BuildCancelled('Build cancelled')
+        if project:
+            checks.check_unchanged()
         os.replace(pending, zim_path)
 
-    return {'path': zim_path, 'items': n, 'size': os.path.getsize(zim_path)}
+    result = {'path': zim_path, 'items': n, 'size': os.path.getsize(zim_path)}
+    if project:
+        result['revision'] = project['revision']
+        try:
+            zim_project.save_state(ws, project_data)
+        except OSError as exc:
+            # The archive was already published. Keep its successful result visible.
+            import warnings
+            warnings.warn(f'ZIM verified, but local project revision could not be saved: {exc}')
+    return result
 
 
 def list_zims(out_dir=None):
