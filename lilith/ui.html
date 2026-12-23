@@ -717,6 +717,7 @@
           <div class="field">
             <label>ZIM Filename Slug *</label>
             <input type="text" id="mSlug" placeholder="my_video_archive">
+            <small id="recoveryHint" hidden>Recovered project. Keep this slug to reuse cached files. Quality and extras settings apply to new media.</small>
           </div>
           <div class="field">
             <label>Display Title *</label>
@@ -958,6 +959,7 @@
           <button class="btn-ghost btn-sm" id="btnLibOpenOut">Open Output Folder</button>
         </div>
       </div>
+      <p class="sub">Edit a Lilith ZIM in a separate workspace. Recovery copies the archived media to disk and keeps the original ZIM.</p>
       <div id="zimListWrap"></div>
     </div>
 
@@ -1269,6 +1271,8 @@
   /* ================= App State ================= */
   const STATE = {
     importMode: 'append',
+    recovery: null,
+    recovering: null,
     quality: '720p',
     template: 'youtube',
     videos: [],       // {id, url, title, duration, channel, desc, yt_tags, tags:[], selected:true}
@@ -1485,7 +1489,11 @@ async function initInfo() {
 
   function mergeVideos(incoming, opts = {}) {
     const replace = STATE.importMode === 'replace' || opts.forceReplace;
-    if (replace) { STATE.videos = []; rowPage=0; }
+    if (replace) {
+      if (STATE.recovery && !opts.forceReplace) leaveRecovery();
+      STATE.videos = [];
+      rowPage = 0;
+    }
     const byId = new Map(STATE.videos.map(v => [v.id, v]));
     let added = 0, dupes = 0;
 
@@ -1506,7 +1514,8 @@ async function initInfo() {
       } else {
         const item = {
           id,
-          url: raw.url || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : ''),
+          recovered: !!(opts.recovered && raw.recovered),
+          url: (opts.recovered && raw.recovered) ? '' : raw.url || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : ''),
           source_tab:raw.source_tab||'',upload_date:raw.upload_date||'',
           local_path: raw.local_path || '',
           title: (raw.title || '').trim(),
@@ -1876,7 +1885,7 @@ async function initInfo() {
         <td style="color:var(--mut);font-size:12px">${idx + 1}</td>
         <td>
           <div class="v-title">${esc(v.title || '(untitled — click Fetch Missing Info)')}
-            <a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>
+            ${v.recovered ? '<span class="pill">Recovered</span>' : `<a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>`}
           </div>
           ${['videos','shorts'].includes(v.source_tab)?`<span class="pill">${v.source_tab==='shorts'?'Shorts':'Videos'}${/^\d{8}$/.test(v.upload_date)?' · '+v.upload_date.replace(/(\d{4})(\d{2})(\d{2})/,'$1-$2-$3'):''}</span>`:''}
           ${v.channel ? `<div class="v-sub">${esc(v.channel)}</div>` : ''}
@@ -1975,6 +1984,7 @@ async function initInfo() {
   $('#btnClearList').onclick = () => {
     if (!STATE.videos.length) return;
     if (!confirm(`Clear all ${STATE.videos.length} videos from the current list?`)) return;
+    if (STATE.recovery) leaveRecovery();
     STATE.videos = [];
     STATE.failedIds.clear();
     renderTable(); renderCategories();
@@ -1986,7 +1996,7 @@ async function initInfo() {
 
   // Fetch missing metadata for imported URLs
   $('#btnFetchMeta').onclick = async () => {
-    const missing = STATE.videos.filter(v => !v.local_path && (!v.title || v.duration == null)).map(metadataKey).slice(0,200);
+    const missing = STATE.videos.filter(v => !v.recovered && !v.local_path && (!v.title || v.duration == null)).map(metadataKey).slice(0,200);
     if (!missing.length) return toast('All videos already have titles & durations!', 'ok');
     $('#btnFetchMeta').disabled = true;
     $('#btnFetchMeta').textContent = `Fetching (${missing.length})…`;
@@ -2582,6 +2592,7 @@ async function initInfo() {
     const isAudio = STATE.quality === 'audio';
     return {
       name: slug,
+      recovered_slug: STATE.recovery?.slug,
       title,
       channel: $('#mCreator').value.trim(),
       template: STATE.template,
@@ -2612,7 +2623,8 @@ async function initInfo() {
       },
       metadata: {
         language: $('#mLang').value.trim() || 'eng',
-        creator: $('#mCreator').value.trim(),
+        creator: STATE.recovery && $('#mCreator').value.trim() === STATE.recovery.channel
+          ? STATE.recovery.creator : $('#mCreator').value.trim(),
         publisher: $('#mPub').value.trim() || 'Lilith',
         description: $('#mDesc').value.trim(),
       },
@@ -2635,6 +2647,7 @@ async function initInfo() {
 
   $('#btnBuild').onclick = () => startBuild(STATE.videos.filter(v => v.selected));
   $('#btnRetryFailed').onclick = () => {
+    if (STATE.recovery) return startBuild(STATE.videos.filter(v => v.selected));
     const list = STATE.videos.filter(v => STATE.failedIds.has(v.id));
     if (!list.length) return toast('No failed videos to retry', 'info');
     startBuild(list);
@@ -2650,6 +2663,7 @@ async function initInfo() {
     const sel = STATE.videos.filter(v => v.selected);
     const payload = collectBuildPayload(sel);
     payload.slug = slug;
+    if (!sel.length && STATE.recovery) return toast('Select at least one item', 'warn');
     if (!sel.length) payload.videos = null; // use workspace's existing plan/videos
     $('#resultBox').classList.add('hidden');
     const r = await fetch('/api/repackage', {
@@ -2686,6 +2700,14 @@ async function initInfo() {
         clearInterval(STATE.pollTimer);
         STATE.pollTimer = null;
         if (j.state === 'done') refreshLibrary();
+        if (STATE.recovering) {
+          const expected = STATE.recovering;
+          STATE.recovering = null;
+          if (j.result?.recovered && j.result.source === expected) {
+            try { await openWorkspace(j.result.slug); }
+            catch (e) { toast(e.message, 'err'); }
+          }
+        }
       }
     } catch (e) {}
   }
@@ -2752,7 +2774,10 @@ async function initInfo() {
 
     // Result banner
     const rb = $('#resultBox');
-    if ((j.state === 'done' || j.phase === 'cleanup') && j.result) {
+    if (j.result?.recovered) {
+      rb.className = 'result-box';
+      rb.textContent = `Recovered ${j.result.videos} items into ${j.result.slug}. Open it from Saved Workspaces.`;
+    } else if ((j.state === 'done' || j.phase === 'cleanup') && j.result) {
       rb.className = 'result-box';
       rb.innerHTML = `
         <div class="row-between">
@@ -2813,6 +2838,7 @@ async function initInfo() {
               <td>${fmtBytes(z.size)}</td>
               <td style="color:var(--mut)">${new Date(z.mtime * 1000).toLocaleString()}</td>
               <td style="text-align:right;white-space:nowrap">
+                <button class="btn-acc2 btn-xs" type="button" data-recover="${esc(z.filename)}">Edit ZIM</button>
                 <a href="/preview/${encodeURIComponent(z.filename)}/" target="_blank" style="text-decoration:none"><button class="btn-ok btn-xs" type="button">▶ Preview</button></a>
                 <a href="/api/download/${encodeURIComponent(z.filename)}" style="text-decoration:none"><button class="btn-sec btn-xs" type="button">⬇ Download</button></a>
                 <button class="btn-ghost btn-xs" type="button" data-copypath="${esc(z.path)}">Copy Path</button>
@@ -2845,6 +2871,20 @@ async function initInfo() {
   }
 
   $('#zimListWrap').addEventListener('click', async e => {
+    const edit = e.target.closest('[data-recover]');
+    if (edit) {
+      const filename = edit.dataset.recover;
+      if (!confirm(`Copy media from ${filename} into a new workspace and replace the current editor list? The original ZIM stays unchanged.`)) return;
+      edit.disabled = true;
+      try {
+        await listingPost('recover', { filename });
+        STATE.recovering = filename;
+        switchTab('build');
+        startPoll();
+      } catch (err) { toast(err.message, 'err'); }
+      finally { edit.disabled = false; }
+      return;
+    }
     const cp = e.target.closest('[data-copypath]');
     if (cp) { navigator.clipboard.writeText(cp.dataset.copypath); toast('Path copied', 'ok'); return; }
     const del = e.target.closest('[data-delzim]');
@@ -2858,23 +2898,49 @@ async function initInfo() {
     }
   });
 
+  function leaveRecovery() {
+    STATE.recovery = null;
+    $('#mSlug').readOnly = false;
+    $('#mSlug').value = '';
+    $('#recoveryHint').hidden = true;
+  }
+
+  async function openWorkspace(slug) {
+    const r = await fetch('/api/workspaces/' + encodeURIComponent(slug));
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || r.statusText);
+    const meta = d.metadata || {};
+    const channel = d.channel || meta.creator || '';
+    STATE.recovery = d.recovered ? { slug, channel, creator:meta.creator || channel } : null;
+    $('#mSlug').readOnly = !!d.recovered;
+    $('#recoveryHint').hidden = !d.recovered;
+    $('#mSlug').value = d.slug;
+    $('#mTitle').value = d.title || d.slug;
+    $('#mCreator').value = channel;
+    $('#mLang').value = meta.language || 'eng';
+    $('#mPub').value = meta.publisher || 'Lilith';
+    $('#mDesc').value = meta.description || '';
+    if (d.recovered) {
+      $('#importMode [data-mode="append"]').click();
+      $('#encCleanupMode').value = 'keep';
+      $('#buildAiAuto').checked = false;
+      $('#encSubsOn').checked = $('#encComments').checked = $('#encMetadata').checked = false;
+      syncCaptions();
+    }
+    selectTemplate(d.template);
+    STATE.categories = (d.chipOrder || []).map(name => ({ name, keywords: [] }));
+    STATE.failedIds.clear();
+    $('#btnResetFilters').click();
+    mergeVideos(d.videos, { forceReplace: true, chipOrder: d.chipOrder, recovered: d.recovered });
+    toast(`Loaded workspace "${d.slug}" (${d.videos.length} videos)`, 'ok');
+    switchTab('curate');
+  }
+
   $('#wsListWrap').addEventListener('click', async e => {
     const lw = e.target.closest('[data-loadws]');
     if (lw) {
-      const r = await fetch('/api/workspaces/' + encodeURIComponent(lw.dataset.loadws));
-      const d = await r.json();
-      if (d.error) return toast(d.error, 'err');
-      $('#mSlug').value = d.slug;
-      $('#mTitle').value = d.title || d.slug;
-      $('#mCreator').value = d.channel || d.metadata?.creator || '';
-      if (d.metadata?.language) $('#mLang').value = d.metadata.language;
-      if (d.metadata?.publisher) $('#mPub').value = d.metadata.publisher;
-      if (d.metadata?.description) $('#mDesc').value = d.metadata.description;
-      if (d.template) selectTemplate(d.template);
-      STATE.categories = (d.chipOrder || []).map(name => ({ name, keywords: [] }));
-      mergeVideos(d.videos, { forceReplace: true, chipOrder: d.chipOrder });
-      toast(`Loaded workspace "${d.slug}" (${d.videos.length} videos)`, 'ok');
-      switchTab('curate');
+      try { await openWorkspace(lw.dataset.loadws); }
+      catch (err) { toast(err.message, 'err'); }
       return;
     }
     const rp = e.target.closest('[data-repackws]');

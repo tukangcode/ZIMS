@@ -1,0 +1,78 @@
+"""Use the real Library, editor, local media import and build buttons offline."""
+from http.server import ThreadingHTTPServer
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from threading import Thread
+from unittest.mock import patch
+
+from playwright.sync_api import sync_playwright
+from zim_roundtrip_probe import build_lilith, make_media, read_fixture
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def run(root, browser):
+    os.environ['LILITH_DATA_DIR'] = str(root)
+    from lilith import pipeline as p, server
+    src = root / 'incoming'
+    src.mkdir()
+    out = Path(p.OUT_DIR)
+    make_media(src)
+    build_lilith(src, out)
+    old = out / 'classic.zim'
+    original = old.read_bytes()
+    shutil.rmtree(p.WORKSPACES)
+    Path(p.WORKSPACES).mkdir()
+    (src / 'loc_0123456789.m4a').unlink()
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), server.H) as http, \
+            patch.object(p, 'fetch_video', wraps=p.fetch_video) as fetch:
+        worker = Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        page = browser.new_page(viewport={'width': 1350, 'height': 900})
+        page.on('pageerror', lambda exc: print('Browser error', exc))
+        page.on('dialog', lambda dialog: dialog.accept())
+        page.set_default_timeout(20000)
+        try:
+            page.goto(f'http://127.0.0.1:{http.server_port}/')
+            page.locator('[data-tab=library]').click()
+            page.locator('[data-recover="classic.zim"]').click()
+            page.locator('#view-curate.active').wait_for()
+            assert page.locator('#mSlug').input_value() == 'classic_edit'
+            assert page.locator('#vidRows .v-title').count() == 2
+            page.locator('[data-tab=sources]').click()
+            page.fill('#localFolderInput', str(src))
+            page.click('#btnScanLocalFolder')
+            page.locator('#view-curate.active').wait_for()
+            assert page.locator('#vidRows .v-title').count() == 3
+            page.click('#btnGoBuild')
+            page.fill('#mTitle', 'Recovered Offline')
+            page.click('#btnBuild')
+            page.wait_for_function("document.querySelector('#resultBox').innerText.includes('classic_edit.zim')")
+            assert fetch.call_count == 1
+            assert old.read_bytes() == original
+            before, raw = read_fixture(old)
+            after, new = read_fixture(out / 'classic_edit.zim')
+            assert before['videos'] == after['videos'][:2] and after['count'] == 3
+            assert all(new[k] == raw[k] for k in raw if k.startswith(('videos/', 'thumbs/', 'comments/', 'subs/')))
+            assert after['title'] == 'Recovered Offline'
+            print('Lilith browser verified. Two recovered items, one local import.')
+        except Exception:
+            print('Last job', server.JOB)
+            raise
+        finally:
+            page.close()
+            http.shutdown()
+            worker.join(5)
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+        chrome = pw.chromium.launch(headless=True, executable_path=shutil.which('google-chrome'))
+        try:
+            run(Path(folder), chrome)
+        finally:
+            chrome.close()

@@ -27,10 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from zims_ui import render_ui
 
 
-try:
-    from . import pipeline as P
-except ImportError:
-    import pipeline as P
+from lilith import pipeline as P, recovery
 
 if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
     _meipass = getattr(sys, '_MEIPASS', None)
@@ -432,6 +429,30 @@ def _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts):
         return videos, chip_order
 
 
+def _recover_job(source):
+    def progress(done, total):
+        with JOB_LOCK:
+            pct = 100.0 * done / max(total, 1)
+            JOB.update(overall_pct=round(pct, 1),
+                       current=dict(id='', title='Restoring media', stage='recover', pct=pct,
+                                    detail=f'{done / 1048576:.1f} / {total / 1048576:.1f} MiB'))
+
+    try:
+        _log('Checking Lilith catalog and archive checksum…')
+        result = recovery.restore(source, STOP_EVENT, progress)
+        _log(f"Restored {result['videos']} items into {result['slug']}. Original ZIM unchanged.", 'ok')
+        with JOB_LOCK:
+            JOB.update(state='done', phase='done', overall_pct=100, total=result['videos'],
+                       done=result['videos'], result=dict(result, recovered=True))
+    except P.BuildCancelled:
+        with JOB_LOCK:
+            JOB.update(state='cancelled', phase='', error='Recovery cancelled')
+    except Exception as exc:
+        _log(f'Recovery failed: {exc}', 'err')
+        with JOB_LOCK:
+            JOB.update(state='error', phase='', error=str(exc))
+
+
 def _build_job(payload):
     STOP_EVENT.clear()
     try:
@@ -476,9 +497,12 @@ def _build_job(payload):
         subs_langs = str(enc.get('subs_langs') or 'en.*,id.*')
         clean_ws = bool(enc.get('clean_workspace', False))
 
+        ws = os.path.join(P.WORKSPACES, slug)
+        recovered = recovery.validate_selection(ws, videos, payload, STOP_EVENT)
         ws = P.prepare_workspace(slug, template_id=template_id)
-        P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
-                              chip_order=chip_order, metadata=meta, template_id=template_id)
+        if not recovered:
+            P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
+                                  chip_order=chip_order, metadata=meta, template_id=template_id)
 
         px_info = f' · proxy={proxy_pool.mode}({len(proxy_pool.pool)})' if proxy_pool.active() else ''
         _log(f'Project: {title} ({slug}) · {len(videos)} videos · {maxh}p · mode={speed_mode} · template={template_id}{px_info}')
@@ -503,24 +527,27 @@ def _build_job(payload):
                     _recalc_overall()
 
             try:
-                res = P.fetch_video(
-                    vid, ws,
-                    title=vtitle,
-                    subs_enabled=subs_enabled,
-                    comments=bool(enc.get('comments_enabled')),
-                    metadata=bool(enc.get('metadata_enabled') or ai_opts.get('enabled')),
-                    subs_langs=subs_langs,
-                    crf=crf, preset=ff_preset, maxh=maxh, fps=fps, audio=audio,
-                    speed_mode=speed_mode, threads=threads,
-                    proxy_pool=proxy_pool,
-                    duration_hint=vdur,
-                    source_url=v.get('url', ''),
-                    local_path=v.get('local_path', ''),
-                    audio_only=audio_only,
-                    log=lambda m: _log(m),
-                    progress_cb=_prog,
-                    stop_event=STOP_EVENT,
-                )
+                if vid in recovered:
+                    res = dict(skipped=True, size=os.path.getsize(os.path.join(ws, recovered[vid]['files'][0])))
+                else:
+                    res = P.fetch_video(
+                        vid, ws,
+                        title=vtitle,
+                        subs_enabled=subs_enabled,
+                        comments=bool(enc.get('comments_enabled')),
+                        metadata=bool(enc.get('metadata_enabled') or ai_opts.get('enabled')),
+                        subs_langs=subs_langs,
+                        crf=crf, preset=ff_preset, maxh=maxh, fps=fps, audio=audio,
+                        speed_mode=speed_mode, threads=threads,
+                        proxy_pool=proxy_pool,
+                        duration_hint=vdur,
+                        source_url=v.get('url', ''),
+                        local_path=v.get('local_path', ''),
+                        audio_only=audio_only,
+                        log=lambda m: _log(m),
+                        progress_cb=_prog,
+                        stop_event=STOP_EVENT,
+                    )
                 with JOB_LOCK:
                     if res.get('skipped'):
                         JOB['skipped'] += 1
@@ -543,9 +570,12 @@ def _build_job(payload):
                 JOB['current'] = {'id': vid, 'title': vtitle, 'stage': 'done', 'pct': 100.0, 'detail': ''}
                 _recalc_overall()
 
+        if recovered and JOB['failed']:
+            raise ValueError('New media failed. Retry the full selection to keep the recovered library intact.')
         videos, chip_order = _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts)
-        P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
-                              chip_order=chip_order, metadata=meta, template_id=template_id)
+        if not recovered:
+            P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
+                                  chip_order=chip_order, metadata=meta, template_id=template_id)
 
         _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, clean_ws=clean_ws, options=dict(enc,subs_enabled=subs_enabled))
 
@@ -578,6 +608,9 @@ def _repackage_job(payload):
         videos = payload.get('videos') if payload.get('videos') is not None else plan.get('videos')
         chip_order = payload.get('chipOrder') if payload.get('chipOrder') is not None else plan.get('chipOrder', [])
         meta = payload.get('metadata') or plan.get('metadata') or {}
+        recovered = recovery.validate_selection(ws, videos or [], payload, STOP_EVENT)
+        if recovered and not videos:
+            raise ValueError('No items selected for this recovered project')
         ai_opts = payload.get('ai') or {}
 
         with JOB_LOCK:
@@ -586,8 +619,9 @@ def _repackage_job(payload):
 
         if videos:
             videos, chip_order = _run_ai_on_workspace_if_enabled(ws, [dict(v) for v in videos], list(chip_order or []), ai_opts)
-            P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
-                                  chip_order=chip_order, metadata=meta, template_id=template_id)
+            if not recovered:
+                P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
+                                      chip_order=chip_order, metadata=meta, template_id=template_id)
 
         _log(f'Repackaging workspace "{slug}" with template "{template_id}" (no downloads)…')
         _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, options=payload.get('encoding'))
@@ -614,8 +648,16 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
             JOB['current'] = {'id': '', 'title': f'Manifest ({i}/{n})', 'stage': 'manifest', 'pct': pct, 'detail': f'{i}/{n} videos'}
             _recalc_overall()
 
+    recovered = P.load_recovery(ws).get('records', {})
+    if recovered:
+        if template_id not in P.TEMPLATES:
+            raise ValueError('Unsupported Lilith template')
+        saved = (P.load_workspace_plan(ws) or {}).get('metadata') or {}
+        meta = {**saved, **meta}
     man = P.build_manifest(ws, title=title, channel=channel, videos_spec=videos,
                            chip_order=chip_order, template_id=template_id, progress_cb=_man_prog, options=options)
+    if recovered and man['count'] != len(videos):
+        raise ValueError('Some selected files are missing. Use Start Build ZIM to import new media.')
     if man['count'] == 0:
         raise RuntimeError('0 videos available on disk to package into ZIM.')
     _log(f'Manifest ready: {man["count"]} videos · {len(man["chipOrder"])} categories · template={template_id}')
@@ -646,8 +688,11 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
         title=title, name=slug,
         language=language, description=description,
         creator_name=creator_name, publisher=publisher,
+        **({'tags': meta['tags']} if recovered and 'tags' in meta else {}),
         progress_cb=_zim_prog, stop_event=STOP_EVENT,
     )
+    if recovered:
+        P.save_workspace_plan(ws, title, channel, videos, chip_order, meta, template_id)
     LAST_ZIM['filename'] = zim_filename
     LAST_ZIM['path'] = zim_path
 
@@ -660,7 +705,7 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
     if mode not in ('keep','countdown','now'):
         mode = 'keep'
     online_ids = [v['id'] for v in man['videos']
-                  if P._YT_ID_RE.fullmatch(v['id']) or v['id'].startswith('g_')]
+                  if v['id'] not in recovered and (P._YT_ID_RE.fullmatch(v['id']) or v['id'].startswith('g_'))]
     if mode != 'keep' and online_ids:
         _log('ZIM verified. Cleanup removes packaged online media cache and metadata; rebuilding requires downloading again.', level='warn')
         deadline = time.monotonic() + (30 if mode == 'countdown' else 0)
@@ -968,6 +1013,11 @@ class H(BaseHTTPRequestHandler):
                 self._json({'error': 'Workspace not found'}, 404)
                 return
             plan = P.load_workspace_plan(ws) or {}
+            try:
+                state = P.load_recovery(ws)
+            except (OSError, ValueError) as exc:
+                self._json({'error': str(exc)}, 400)
+                return
             vids = plan.get('videos') or []
             if not vids:
                 vdir = os.path.join(ws, 'videos')
@@ -983,6 +1033,9 @@ class H(BaseHTTPRequestHandler):
                         })
             else:
                 for v in vids:
+                    if v['id'] in state.get('records', {}):
+                        v.update(recovered=True, url='', local_path='')
+                        continue
                     v.setdefault('url', f'https://www.youtube.com/watch?v={v["id"]}' if P._YT_ID_RE.fullmatch(v['id']) else '')
                     mp = os.path.join(ws, 'meta', v['id'] + '.json')
                     if os.path.exists(mp):
@@ -1000,7 +1053,7 @@ class H(BaseHTTPRequestHandler):
                 'slug': slug, 'title': plan.get('title') or slug,
                 'channel': plan.get('channel') or '', 'template': plan.get('template') or 'youtube',
                 'chipOrder': plan.get('chipOrder') or [], 'metadata': plan.get('metadata') or {},
-                'videos': vids,
+                'videos': vids, 'recovered': bool(state),
             })
 
         elif path.startswith('/api/download/'):
@@ -1222,6 +1275,23 @@ class H(BaseHTTPRequestHandler):
                 self._json(res)
             except Exception as e:
                 self._json({'error': str(e)}, 400)
+
+        elif path == '/api/recover':
+            try:
+                source = recovery.library_path(body.get('filename'))
+            except (ValueError, OSError) as exc:
+                self._json({'error': str(exc)}, 400)
+                return
+            with JOB_LOCK:
+                if JOB['state'] == 'running':
+                    self._json({'error': 'A job is already running'}, 409)
+                    return
+                STOP_EVENT.clear()
+                JOB.clear()
+                JOB.update(_fresh_job())
+                JOB.update(state='running', phase='recover', started_at=time.time())
+            threading.Thread(target=_recover_job, args=(source,), daemon=True).start()
+            self._json({'started': True})
 
         elif path == '/api/build':
             with JOB_LOCK:

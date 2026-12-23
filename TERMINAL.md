@@ -103,6 +103,42 @@ which includes the first 50 findings. With `--entries --json` each line is one e
 Only redirect output to a fresh report filename, since shell redirection can truncate
 an existing file before ZIMS opens the archive.
 
+## Reopen a Lilith media project
+
+In **Lilith → ZIM Library**, click **Edit ZIM** beside a Lilith archive. Confirm to
+copy its published MP4/M4A files into a new workspace. After the checksum and catalog
+checks, the editor loads your titles, category order, selections and template.
+The original publication contains the included items only. All start selected.
+
+1. Keep the recovered items you want. To add media, use **Append & Dedupe** in Sources.
+2. Choose **Start Build ZIM** to import new media. Use **Repackage ZIM Only** when
+   every selected item is already in the workspace.
+3. Look for the new archive in the library. For example, `channel.zim` becomes
+   `channel_edit.zim`. If this name is taken, a number is added. Subsequent successful
+   builds of that workspace replace its edited output. The original stays untouched.
+
+For a ZIM outside the library, use the terminal on the same machine as Lilith.
+
+```sh
+zims recover "/path/to/channel.zim"
+```
+
+Use `--json` for the workspace location and item count. Choose **Refresh → Saved
+Workspaces → Load into Editor** in Lilith. If you set `LILITH_DATA_DIR`, use that same
+directory for both processes. Only files in Lilith's own output folder can be opened
+directly by the browser recovery endpoint.
+
+Recovery uses installed templates. It keeps the published thumbnail, caption files,
+comments and extra metadata for restored media. The encoder and extras options apply
+to new items. Rebuilding verifies selected recovered assets with SHA-256 before using
+them. No download URLs or local source paths are inferred. Custom player scripts,
+unlisted files, remote credentials and original download settings are not restored.
+
+Allow disk space for the extracted media and a new ZIM alongside the original. This
+phase still reads one full ZIM item at a time. For large videos, use a desktop.
+If the checksum fails, catalogs disagree or required assets are missing, run
+`zims inspect archive.zim --check-links` to investigate first.
+
 ## Examples
 
 These commands assume the checkout is on PATH. Otherwise substitute

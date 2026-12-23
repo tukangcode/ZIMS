@@ -211,7 +211,7 @@ def inspect_luna(out, pdf_hash, hashes):
 
 
 def append_trial(out):
-    """Controlled experiment on known fixture IDs, not a general archive importer."""
+    """Exercise the real recovery code and build job after dropping the original workspace."""
     from lilith import pipeline as p
 
     def add_clip(ws, i):
@@ -235,26 +235,26 @@ def append_trial(out):
     manifest, old = read_fixture(original)
     assert manifest['count'] == 10
     assert manifest['videos'][0]['commentCount'] == 1 and manifest['videos'][0]['views'] == 42
-    new_ws = Path(p.prepare_workspace('twelve', manifest['template']))
-    specs = []
-    for i, v in enumerate(manifest['videos']):
-        key = f'clip{i:07d}'
-        assert v['id'] == key
-        for path in (f'videos/{key}.mp4', f'thumbs/{key}.jpg'):
-            (new_ws / path).write_bytes(old[path])
-        if i == 0:
-            # Preserve the original VTT name. The builder reads comments from meta/.
-            track = f'subs/{key}.id-orig.vtt'
-            (new_ws / track).write_bytes(old[track])
-            (new_ws / 'meta' / (key + '.comments.json')).write_bytes(old[f'comments/{key}.json'])
-            meta = dict(description=v['desc'], upload_date=v['date'], view_count=v['views'])
-            (new_ws / 'meta' / (key + '.json')).write_text(json.dumps(meta))
-        specs.append(dict(id=key, title=v['title'], channel=v['channel'], tags=v['tags'], duration=v['dur']))
-    specs.extend(add_clip(new_ws, i) for i in (10, 11))
-    p.build_manifest(new_ws, manifest['title'], manifest['channel'], specs, manifest['chipOrder'],
-                     template_id=manifest['template'], options=options)
-    updated = out / 'twelve.zim'
-    p.build_zim(str(updated), new_ws, manifest['title'], 'series')
+    from lilith import recovery, server
+    from unittest.mock import patch
+    result = recovery.restore(original)
+    new_ws = Path(p.WORKSPACES) / result['slug']
+    plan = p.load_workspace_plan(new_ws)
+    assert plan and len(plan['videos']) == 10
+    with tempfile.TemporaryDirectory() as extra:
+        incoming = Path(extra)
+        (incoming / 'videos').mkdir()
+        for i in (10, 11):
+            spec = add_clip(incoming, i)
+            spec['local_path'] = str(incoming / 'videos' / (spec['id'] + '.mp4'))
+            plan['videos'].append(spec)
+        server.JOB.update(server._fresh_job(), state='running')
+        with patch.object(p, 'fetch_video', wraps=p.fetch_video) as fetch:
+            server._build_job(dict(plan, name=result['slug'], recovered_slug=result['slug']))
+            assert [call.args[0] for call in fetch.call_args_list] == ['clip0000010', 'clip0000011']
+        assert server.JOB['state'] == 'done', server.JOB
+        assert server.JOB['skipped'] == 10
+    updated = out / (result['slug'] + '.zim')
     shutil.rmtree(new_ws)
 
     result, new = read_fixture(updated)

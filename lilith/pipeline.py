@@ -2019,6 +2019,17 @@ def save_workspace_plan(ws, title, channel, videos_spec, chip_order, metadata=No
         json.dump(plan, fh, ensure_ascii=False, indent=2)
 
 
+def load_recovery(ws):
+    path = os.path.join(ws, '_recovery.json')
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding='utf8') as fh:
+        state = json.load(fh)
+    if not state.get('records') or not state.get('hashes'):
+        raise ValueError('Invalid recovery state. Restore from the original ZIM again.')
+    return state
+
+
 def load_workspace_plan(ws):
     p = os.path.join(ws, 'categories.json')
     if os.path.exists(p):
@@ -2128,14 +2139,20 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
     videos = []
     total = len(order) or 1
     opts = options or {}
+    recovered = load_recovery(ws).get('records', {})
     subs_dir = os.path.join(ws, 'subs')
     subs_files = sorted(os.listdir(subs_dir)) if opts.get('subs_enabled',False) and os.path.isdir(subs_dir) else []
 
     for idx, vid in enumerate(order, 1):
+        cached = recovered.get(vid)
         vp_mp4 = os.path.join(ws, 'videos', vid + '.mp4')
         vp_m4a = os.path.join(ws, 'videos', vid + '.m4a')
         is_audio = False
-        if os.path.exists(vp_mp4) and os.path.getsize(vp_mp4) >= 1000:
+        if cached:
+            rel_src = cached['files'][0]
+            vp = os.path.join(ws, rel_src)
+            is_audio = rel_src.endswith('.m4a')
+        elif os.path.exists(vp_mp4) and os.path.getsize(vp_mp4) >= 1000:
             vp = vp_mp4
             rel_src = 'videos/' + vid + '.mp4'
         elif os.path.exists(vp_m4a) and os.path.getsize(vp_m4a) >= 1000:
@@ -2153,11 +2170,11 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
             d = {}
 
         spec = spec_map.get(vid, {})
-        if not opts.get('metadata_enabled'):
+        if not cached and not opts.get('metadata_enabled'):
             d={key:d.get(key) for key in ('title','duration','uploader')}
             spec=dict(spec,desc='')
         comments=[]
-        if opts.get('comments_enabled') and not spec.get('local_path'):
+        if (cached or opts.get('comments_enabled')) and not spec.get('local_path'):
             try:
                 with open(os.path.join(ws,'meta',vid+'.comments.json'),encoding='utf8') as fh:
                     rows=json.load(fh)
@@ -2168,7 +2185,9 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
         # Fix: preserve exact VTT filename (including -orig!) in subTracks so captions never 404
         sub_tracks = []
         seen_lang = set()
-        for f in subs_files:
+        track_files = ([path[5:] for path in cached['files'] if path.startswith('subs/')]
+                       if cached else subs_files)
+        for f in track_files:
             if f.startswith(vid + '.') and f.endswith('.vtt'):
                 raw_code = f[len(vid) + 1:-4]
                 clean_lang = raw_code.removesuffix('-orig')
@@ -2179,7 +2198,7 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
                 sub_tracks.append({'lang': clean_lang, 'label': lbl, 'file': 'subs/' + f})
         subs = [t['lang'] for t in sub_tracks]
 
-        th = None if is_audio else _thumb(vid, ws)
+        th = cached['thumb'] if cached else (None if is_audio else _thumb(vid, ws))
         v_tags = list(spec.get('tags') or [])
         v_title = (d.get('title') or spec.get('title') or vid).strip()
         v_chan = (d.get('uploader') or spec.get('channel') or channel or '').strip()
@@ -2413,10 +2432,10 @@ def list_workspaces():
     out = []
     for slug in sorted(os.listdir(WORKSPACES)):
         ws = os.path.join(WORKSPACES, slug)
-        if not os.path.isdir(ws):
+        if slug.startswith('.') or not os.path.isdir(ws):
             continue
         vdir = os.path.join(ws, 'videos')
-        mp4s = [f for f in os.listdir(vdir) if f.endswith('.mp4')] if os.path.isdir(vdir) else []
+        mp4s = [f for f in os.listdir(vdir) if f.endswith(('.mp4', '.m4a'))] if os.path.isdir(vdir) else []
         total_bytes = sum(os.path.getsize(os.path.join(vdir, f)) for f in mp4s)
         plan = load_workspace_plan(ws) or {}
         out.append({
@@ -2428,5 +2447,6 @@ def list_workspaces():
             'size': total_bytes,
             'chipOrder': plan.get('chipOrder') or [],
             'has_plan': bool(plan),
+            'recovered': os.path.isfile(os.path.join(ws, '_recovery.json')),
         })
     return out

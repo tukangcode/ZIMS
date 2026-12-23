@@ -144,7 +144,7 @@ def _selection(archive, picks):
     return files
 
 
-def extract(archive, picks, output):
+def extract(archive, picks, output, *, on_copy=None, check_cancel=None):
     """Extract selected files only, under a new, exclusively created directory."""
     output = Path(output).expanduser().absolute()
     if output.exists() or output.is_symlink():
@@ -156,7 +156,10 @@ def extract(archive, picks, output):
     output.mkdir(mode=0o700)
     try:
         base = output.resolve(strict=True)
+        done = 0
         for path, size in files.items():
+            if check_cancel:
+                check_cancel()
             dest = output.joinpath(*path.split('/'))
             dest.parent.mkdir(parents=True, exist_ok=True)
             if not dest.parent.resolve(strict=True).is_relative_to(base):
@@ -164,8 +167,17 @@ def extract(archive, picks, output):
             item = archive.get_entry_by_path(path).get_item()
             # libzim exposes a view of one item. Avoid a second full bytes copy.
             with dest.open('xb') as stream, item.content as data:
-                if data.nbytes != size or stream.write(data) != size:
+                if data.nbytes != size:
                     raise OSError(f'Incomplete data for {path!r}')
+                for offset in range(0, size, 1024 * 1024):
+                    if check_cancel:
+                        check_cancel()
+                    chunk = data[offset:offset + 1024 * 1024]
+                    if stream.write(chunk) != chunk.nbytes:
+                        raise OSError(f'Incomplete write for {path!r}')
+                done += size
+                if on_copy:
+                    on_copy(path, data, done, total)
     except BaseException:
         shutil.rmtree(output, ignore_errors=True)
         raise

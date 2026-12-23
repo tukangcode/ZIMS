@@ -14,6 +14,9 @@ def add_commands(commands):
     mode.add_argument('--entries', action='store_true', help='List user paths, types, sizes and redirects')
     mode.add_argument('--manifest', action='store_true', help='Print the recovered player catalog as JSON')
     mode.add_argument('--check-links', action='store_true', help='Also scan local HTML and CSS references')
+    recover = commands.add_parser('recover', help='Restore a Lilith ZIM to a new editor workspace')
+    recover.add_argument('archive', type=Path)
+    recover.add_argument('--json', action='store_true', help='Print a JSON workspace summary')
     extract = commands.add_parser('extract', help='Copy selected ZIM entries into a new folder')
     extract.add_argument('archive', type=Path)
     extract.add_argument('--pick', required=True, action='append',
@@ -24,6 +27,16 @@ def add_commands(commands):
 def run(args):
     from hub.zim_reader import extract, inspect_archive, inventory, open_archive
 
+    if args.command == 'recover':
+        from lilith import pipeline, recovery
+        result = recovery.restore(args.archive)
+        result['workspace'] = str(Path(pipeline.WORKSPACES) / result['slug'])
+        if args.json:
+            print(json.dumps(result))
+        else:
+            print(f"Recovered {result['videos']} items to {clean(result['workspace'])}")
+            print('In Lilith, select Library > Saved Workspaces > Load into Editor.')
+        return
     archive = open_archive(args.archive)
     if args.command == 'extract':
         count, size = extract(archive, args.pick, args.output)

@@ -46,6 +46,14 @@ jobs:
         run: python tests/test_zim_reader.py
       - name: Offline round trips for Lilith and Luna
         run: python tests/zim_roundtrip_probe.py
+      - name: Lilith project recovery
+        run: python tests/test_lilith_recovery.py
+      - name: Edit a recovered ZIM in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install playwright
+          if ! command -v google-chrome; then python -m playwright install chromium --only-shell; fi
+          python tests/lilith_editor_smoke.py
       - name: Existing import tests
         run: python tests/imports.py
       - name: CLI, launchers, keyboard navigation and offline builds
