@@ -129,8 +129,11 @@ class Project(unittest.TestCase):
         self.build()
         original = self.path.read_bytes()
         previous = project.load_state(self.ws)
-        with patch.object(project, 'read', return_value=None), self.assertRaises(RuntimeError):
-            self.build()
+        # Exercise the actual reader. Mocking read() retains its open Archive argument.
+        with patch.object(project, 'encode', return_value=b'{"schema":2}'):
+            with self.assertRaisesRegex(RuntimeError, 'Unsupported ZIMSProject'):
+                self.build()
+        self.assertFalse(list(self.root.glob('.zmk-*')))
         event = threading.Event()
         with self.assertRaises(p.BuildCancelled):
             self.build(stop_event=event, progress_cb=lambda *_: event.set())

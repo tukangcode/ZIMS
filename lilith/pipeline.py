@@ -2430,6 +2430,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
             creator.set_mainpath('index.html')
         if stop_event and stop_event.is_set():
             raise BuildCancelled('Build cancelled')
+        validation_error = None
         archive = Archive(pending)
         try:
             if not archive.has_main_entry or not archive.check():
@@ -2438,8 +2439,13 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                 packed = json.loads(bytes(archive.get_entry_by_path('manifest.json').get_item().content))
                 if zim_project.read(archive, packed) != project:
                     raise RuntimeError('Staged project metadata does not match the workspace')
+        except (KeyError, ValueError, RuntimeError, RecursionError) as exc:
+            # A reader traceback can hold a libzim mapping open through Windows cleanup.
+            validation_error = str(exc)
         finally:
             del archive
+        if validation_error is not None:
+            raise RuntimeError(f'Cannot publish staged ZIM: {validation_error}')
         if stop_event and stop_event.is_set():
             raise BuildCancelled('Build cancelled')
         if project:
