@@ -52,6 +52,57 @@ Use **Esc** to go back, **?** for menu help and **Q** to quit from a menu.
 Press **Ctrl+C** to cancel a running build or stop the local server.
 Some engine operations take time to finish the current step.
 
+## Inspect and extract an existing ZIM
+
+Press **I** on the desktop or Termux home screen. Choose a ZIM to see its main page,
+catalog type, record count and findings. Choose **Select files to extract**, mark
+files with **Space** and press **Enter**. For more than 300 entries, narrow the list
+with a path prefix such as `videos/` or `articles/intro`. Use a new destination folder.
+
+```sh
+zims inspect course.zim
+zims inspect course.zim --check-links --json
+zims inspect course.zim --entries
+zims inspect course.zim --entries --json > inventory.jsonl
+zims inspect course.zim --manifest > catalog.json
+zims extract course.zim --pick index.html --pick data.js -o catalog-files
+zims extract channel.zim --pick videos/ --pick subs/ -o media-files
+```
+
+Use the exact paths shown by `--entries`. Each `--pick` selects one file or a
+directory ending in `/`. Every selection must exist. Overlapping selections are
+copied once. The parent folder must exist. Extraction refuses existing destinations,
+redirects, unsafe paths and conflicting filenames. For a redirect, select its target.
+The CLI estimates free space before copying and cleans up a partial folder on failure
+or Ctrl+C. The bindings can hold one entire item in memory. Large video files may
+still exceed a phone's memory. Inspecting the inventory never loads video payloads.
+
+### Reading a report
+
+| Recovery | What you can do |
+| --- | --- |
+| `catalog` | Read the player catalog with `--manifest`. The requested checks found no issues. |
+| `review` | Check the reported paths, counts and catalog copies before reusing data. |
+| `inventory-only` | Browse and extract entries. There is no unambiguous supported player catalog. |
+
+Lilith uses manifest.json and data.js. A single readable copy allows recovery with a
+warning. Conflicting copies block catalog export. Luna uses data.js for web mirrors,
+courses, document libraries and the Wiki Reader shared by several engines. The
+[format study](docs/zim-roundtrip-phase-0.md) lists what survives for each layout.
+Exported JSON can include original URLs and public metadata. Keep it private if needed.
+These commands leave the archive unchanged. They do not restore a full authoring
+workspace, contact remote sources or rebuild an archive.
+
+The default check reads metadata and catalog references. `--check-links` also scans
+static local HTML and CSS references offline. It skips external links and reports
+documents over 2 MiB. Dynamic JavaScript dependencies and playback need separate
+testing. Catalog parsing accepts plain JSON or a single supported assignment, up to
+8 MiB per file. Use `zims verify` separately for integrity checks. A successful scan
+returns 0 even with findings. For automation check `issue_count` in the JSON summary,
+which includes the first 50 findings. With `--entries --json` each line is one entry.
+Only redirect output to a fresh report filename, since shell redirection can truncate
+an existing file before ZIMS opens the archive.
+
 ## Examples
 
 These commands assume the checkout is on PATH. Otherwise substitute

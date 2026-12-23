@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import background, jobs, mobile
+from . import archives, background, jobs, mobile
 
 ROOT = Path(__file__).resolve().parents[1]
 TERMUX_READER = ROOT / '.venv-termux' / 'bin' / 'zims-reader'
@@ -66,6 +66,7 @@ def parser():
     gui.add_argument('--port', type=bounded(1, 65535))
     verify = commands.add_parser('verify', help='Check a ZIM and print SHA-256')
     verify.add_argument('archive', type=Path)
+    archives.add_commands(commands)
     if mobile.is_termux():
         setup = commands.add_parser('setup', help='Configure storage or install Termux dependencies')
         setup.add_argument('action', nargs='?', choices=['storage', 'basic', 'full'])
@@ -195,6 +196,8 @@ def main(argv=None):
                                     'hub', *argv[1:]])
         if args.command == 'serve':
             serve(args)
+        elif args.command in ('inspect', 'extract'):
+            archives.run(args)
         elif args.command == 'verify':
             jobs.verify(args.archive.expanduser())
         elif args.command == 'open':
@@ -218,5 +221,5 @@ def main(argv=None):
         print(f'ZIMS: {exc}. Run zims doctor and install requirements.txt.', file=sys.stderr)
         return 1
     except Exception as exc:
-        print(f'ZIMS: {exc}', file=sys.stderr)
+        print(f'ZIMS: {background.clean(exc)}', file=sys.stderr)
         return 1

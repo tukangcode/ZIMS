@@ -33,6 +33,7 @@ HOME = [
     ('serve',  'Serve a library       Terra'),
     ('doctor', 'Check dependencies'),
     ('gui',    'Open the browser Hub'), ('jobs', 'Background jobs'),
+    ('inspect', 'Inspect / extract ZIM'),
 ]
 
 
@@ -40,6 +41,7 @@ PHONE_HOME = [
     ('books', 'Books / PDF / EPUB'), ('web', 'Website'), ('media', 'Video / audio'),
     ('html', 'HTML / Markdown'), ('warc', 'WARC / WACZ'), ('verify', 'Verify ZIM'),
     ('serve', 'Serve library'), ('setup', 'Setup & install'), ('open', 'Open in Kiwix'), ('jobs', 'Background jobs'),
+    ('inspect', 'Inspect / extract ZIM'),
 ]
 
 
@@ -79,15 +81,25 @@ def menu(title, options, *, checked=None, help_text=''):
     if multiple:
         widget = CheckboxList(values=options, default_values=checked)
     else:
-        options = [(value, f'{0 if n == 10 else n}  {label}') for n, (value, label) in enumerate(options, 1)]
+        def shortcut(n, value):
+            if n <= 10:
+                return str(n % 10)
+            return 'I' if value == 'inspect' else ' '
+        options = [(value, f'{shortcut(n, value)}  {label}')
+                   for n, (value, label) in enumerate(options, 1)]
         widget = RadioList(values=options, select_on_focus=True, open_character='',
                            select_character='>', close_character='')
     keys = KeyBindings()
     hint = ('Space toggle' if multiple else 'Number select') + '  |  Up/Down  Enter  Esc back  ? help  Q quit'
     if compact():
         hint = ('Space mark' if multiple else 'Enter OK') + '  Esc back  ?  Q'
-    if title == 'Termux':
-        hint = '0 Jobs  8 Setup  ? Help  Q'
+    if title in ('Home', 'Termux') and not multiple:
+        hint = 'I Inspect  0 Jobs  8 Setup  ?  Q' if title == 'Termux' else 'I Inspect  0 Jobs  ? Help  Q'
+
+        @keys.add('i', eager=True)
+        @keys.add('I', eager=True)
+        def inspect(event):
+            event.app.exit(result='inspect')
     footer = Label(hint, style='class:hint')
 
     if multiple:
@@ -378,6 +390,41 @@ def build_menu(kind, source):
             jobs.log(exc)
 
 
+def archive_menu(source):
+    from itertools import islice
+    from hub.zim_reader import inventory, open_archive
+
+    if execute(['inspect', source]):
+        return
+    while True:
+        action = menu('Archive', [('extract', 'Select files to extract'),
+                                  ('links', 'Check HTML / CSS links'), ('back', 'Done')])
+        if action == 'back':
+            return
+        if action == 'links':
+            execute(['inspect', source, '--check-links'])
+            continue
+        try:
+            archive = open_archive(source)
+            prefix = ''
+            while True:
+                rows = (row for row in inventory(archive, prefix) if row['redirect'] is None)
+                page = list(islice(rows, 301))
+                if 0 < len(page) <= 300:
+                    break
+                label = 'No matches' if not page else 'Over 300 files'
+                prefix = ask(label + ' / Enter a path prefix', prefix)
+            choices = [(r['path'], f"{r['path']}  ({r['size']:,} B)") for r in page]
+            picked = menu('Files', choices, checked=[])
+            dest = path_prompt('New output folder', Path(source).stem + '-files', output=True)
+            argv = ['extract', source, '--output=' + dest] + ['--pick=' + key for key in picked]
+            size = sum(row['size'] for row in page if row['path'] in picked)
+            if menu(f'{len(picked)} files · {size:,} bytes', [(True, 'Extract'), (False, 'Back')]):
+                execute(argv)
+        except Back:
+            continue
+
+
 def task(kind):
     if kind == 'setup':
         return setup_menu()
@@ -387,7 +434,7 @@ def task(kind):
         execute([kind])
         return
     labels = {'web': 'Website URL', 'warc': 'Capture file', 'media': 'Folder, URL or @channel',
-              'verify': 'ZIM file', 'open': 'ZIM file', 'serve': 'Library folder'}
+              'inspect': 'ZIM file', 'verify': 'ZIM file', 'open': 'ZIM file', 'serve': 'Library folder'}
     source = ''
     while True:
         label = labels.get(kind, 'Source folder')
@@ -395,7 +442,9 @@ def task(kind):
             label = 'Path, URL or @handle'
         source = ask(label + ' [Esc back]', source) if kind == 'web' else path_prompt(label, source)
         try:
-            if kind in BUILDERS:
+            if kind == 'inspect':
+                archive_menu(source)
+            elif kind in BUILDERS:
                 build_menu(kind, source)
             else:
                 argv = [kind, source]

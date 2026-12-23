@@ -118,6 +118,14 @@ def read_fixture(path):
     """Only called for the tiny ZIMs made here. Never load a user archive into RAM."""
     archive = Archive(str(path))
     assert archive.check() and archive.has_main_entry, path
+    from hub.zim_reader import inspect_archive
+    report, recovered = inspect_archive(archive, check_links=True)
+    expected = {'mirror': 'luna-mirror', 'revised': 'luna-mirror', 'course': 'luna-course',
+                'docs': 'luna-documents'}
+    if path.stem in ('stitch', 'layout', 'clean', 'nextjs', 'wiki'):
+        expected[path.stem] = 'luna-wiki'
+    assert report['layout'] == expected.get(path.stem, 'lilith'), report
+    assert report['recovery'] == 'catalog', report
     main = archive.main_entry.get_item().path
     entries = {entry.path: entry for entry in archive.iter_by_path()}
     assert {'index.html', 'app.js', 'style.css', 'data.js', main} <= entries.keys()
@@ -132,6 +140,7 @@ def read_fixture(path):
     prefix = 'window.MANIFEST=' if 'manifest.json' in data else 'window.LUNA_MANIFEST='
     assert js.startswith(prefix) and js.endswith(';')
     manifest = json.loads(js[len(prefix):-1])
+    assert recovered == manifest
     if 'manifest.json' in data:
         assert manifest == json.loads(data['manifest.json'])
         assert manifest['count'] == len(manifest['videos'])
