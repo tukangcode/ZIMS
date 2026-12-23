@@ -62,6 +62,8 @@ MIMES = {
     '.woff2': 'font/woff2',
     '.ttf':  'font/ttf',
     '.pdf':  'application/pdf',
+    '.cbz':  'application/vnd.comicbook+zip',
+    '.zip':  'application/zip',
     '.mp4':  'video/mp4',
     '.webm': 'video/webm',
     '.mp3':  'audio/mpeg',

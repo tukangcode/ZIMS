@@ -115,3 +115,7 @@ class WarcCapabilities(unittest.TestCase):
             self.assertEqual(m._extract_warc_stream(stream,str(dest),{},[]),1)
         # Current converter uses .html fallback for extensionless JSON; not replay-safe.
         self.assertTrue((dest/'site/127.0.0.1/api/data.html').is_file())
+
+
+if __name__ == '__main__':
+    unittest.main()

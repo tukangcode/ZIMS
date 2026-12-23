@@ -8,6 +8,14 @@
 
 ## English
 
+### ZIMSparkt · Proxy, CAPTCHA, Theme & Comic Enhancements
+
+- SOCKS5 proxy support across the Luna crawler chain and the Lilith proxy pool: `socks4/socks4a/socks5/socks5h` URLs accepted everywhere, schemeless entries default to `http://`, and "Test Proxies" now performs a real SOCKS5 handshake probe. PySocks added to requirements.
+- New CAPTCHA solver integration: Cloudflare Turnstile (plus reCAPTCHA v2/v3 and hCaptcha) can be solved automatically via 2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, or any 2Captcha-compatible custom API. Configure in Luna's crawl settings with a connection test; solved tokens are posted back to the challenge and the crawl resumes automatically, with a per-job solve budget.
+- Hanime-style dark-pink theme added to Hub, Luna and Lilith (three-way toggle: Dark → Light → Hanime) and as a fifth Method 5 library style ("Hanime Manga Shelf").
+- Method 5 now accepts `.cbz`/`.zip` comic and doujin archives: page images are extracted into a built-in offline manga reader (prev/next buttons, keyboard arrows, click-to-advance) inside the ZIM, while the original archive stays downloadable.
+- UpgradeIn local solver integrated as the default CAPTCHA provider (CapSolver-compatible API, ~$0.75/1k Turnstile), and its local residential proxy endpoints (HTTP :8081 / SOCKS5 :1081, rotating or sticky per country/session) are surfaced in Luna's and Lilith's proxy settings. A `ROADMAP.md` collects the next round of improvements.
+
 ### 2.3.3 Beta 1 · Windows and Linux pre-release
 
 - Portable Windows ZIP, Linux source ZIP and x86-64 AppImage with SHA-256 checksums.
@@ -34,6 +42,7 @@
 
 ## Bahasa Indonesia
 
+- **ZIMSparkt** — Dukungan proxy SOCKS5 (`socks4/4a/5/5h`) di perayap Luna dan pool proxy Lilith, termasuk probe handshake SOCKS5 saat "Test Proxies". Integrasi resolver CAPTCHA: tantangan Turnstile/reCAPTCHA/hCaptcha bisa dipecahkan otomatis via API (2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, atau API kompatibel kustom) dengan tombol uji koneksi dan batas biaya per tugas. Tema baru bergaya Hanime (pink gelap) di Hub, Luna, dan Lilith (toggle Dark → Light → Hanime), plus gaya pustaka Method 5 "Hanime Manga Shelf". Method 5 kini menerima arsure komik/doujin `.cbz` dan `.zip`: gambar halaman diekstrak menjadi pembaca manga offline built-in di dalam ZIM (tombol sebelumnya/berikutnya, panah keyboard, klik untuk maju), arsip asli tetap bisa diunduh.
 - **2.3.3** — Lilith mencoba kembali dengan ID kanal jika handle cocok persis. Kanal juga bisa dicari dari tautan video. Pilih satu halaman, batas tanggal inklusif atau semua hingga 10.000 entri per tab. Jumlah dan filter Video serta Shorts dipisah.
 - **2.3.2** — Kalkulator halaman manual, panduan kedalaman situs dan sampul PDF/EPUB opsional di empat katalog.
 - **2.3.1** — Komentar offline di halaman video, pembersihan cache opsional setelah verifikasi dan sampel HTML. Luna membaca robots.txt hanya untuk menemukan sitemap.

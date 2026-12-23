@@ -46,6 +46,30 @@
     --acc2-soft: rgba(93, 76, 230, 0.10);
     --shadow: 0 6px 20px rgba(20, 26, 45, 0.08);
   }
+  /* Hanime-style anime video-site theme: deep dark plum + hot pink accents */
+  [data-theme="hanime"] {
+    --bg: #0e0d15;
+    --bg2: #15131f;
+    --panel: #1c1929;
+    --panel2: #241f33;
+    --line: #322b45;
+    --line2: #453b5e;
+    --txt: #f7eff8;
+    --mut: #b0a2c2;
+    --mut2: #7e7194;
+    --acc: #e84d8a;
+    --acc-h: #f7639e;
+    --acc-soft: rgba(232, 77, 138, 0.16);
+    --acc2: #b06cf6;
+    --acc2-soft: rgba(176, 108, 246, 0.16);
+    --ok: #3ecf8e;
+    --ok-soft: rgba(62, 207, 142, 0.14);
+    --warn: #f5b53f;
+    --warn-soft: rgba(245, 181, 63, 0.14);
+    --err: #f2555a;
+    --err-soft: rgba(242, 85, 90, 0.15);
+    --shadow: 0 10px 30px rgba(10, 5, 20, 0.45);
+  }
 
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--txt);
@@ -403,7 +427,7 @@
     <button class="btn-ghost btn-sm" id="btnOpenAuthModal" title="Configure Secure Login Page">🔒 Login</button>
     <button class="btn-acc2 btn-sm" id="btnOpenAiModal" title="Configure AI Categorization provider &amp; model">✨ AI</button>
     <select id="btnLang" aria-label="Language / Bahasa / Idioma / 语言 / Язык"></select>
-    <button class="btn-ghost btn-sm" id="btnTheme" title="Toggle Dark / Light theme">Theme</button>
+    <button class="btn-ghost btn-sm" id="btnTheme" title="Cycle Dark / Light / Hanime theme">Theme</button>
     <button class="btn-ghost btn-sm" id="btnStopKiwix" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
     <button class="btn-ghost btn-sm" id="btnOpenOut" title="Open output folder (or view server folder on Linux VPS)">Folder</button>
     <button class="btn-ghost btn-sm hidden" id="btnLogout" title="Sign out of Lilith">Logout</button>
@@ -1223,6 +1247,7 @@
       <textarea id="pxPool" style="min-height:115px" placeholder="http://user:pass@1.2.3.4:8080&#10;socks5://user:pass@5.6.7.8:1080&#10;12.34.56.78:8080:user:pass&#10;98.76.54.32:3128"></textarea>
       <div style="font-size:11px;color:var(--mut);margin-top:4px">
         Accepts <code>http://...</code>, <code>socks5://...</code>, <code>ip:port</code>, or <code>ip:port:user:pass</code>. Passwords are masked in logs.
+        Local preset (UpgradeIn): <code>149.41.200.200:8081</code> HTTP / <code>149.41.200.200:1081</code> SOCKS5 — rotating residential IPs across 195+ countries; append <code>pass_session-ABC_country-ID</code> for a sticky IP (e.g. <code>socks5://user:pass_session-abc_country-id@149.41.200.200:1081</code>).
       </div>
     </div>
     <div id="pxTestOut" class="hidden" style="max-height:130px;overflow:auto;margin-bottom:10px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font:12px/1.5 ui-monospace,Consolas,monospace"></div>
@@ -1383,11 +1408,20 @@
 
   const savedTheme = localStorage.getItem('lilith_theme') || 'dark';
   document.documentElement.setAttribute('data-theme', savedTheme);
+  const THEME_ORDER = ['dark', 'light', 'hanime'];
+  const THEME_LABEL = { dark: 'Dark', light: 'Light', hanime: '🌸 Hanime' };
+  const paintThemeBtn = () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    $('#btnTheme').textContent = 'Theme: ' + (THEME_LABEL[cur] || cur);
+    $('#btnTheme').title = 'Cycle Dark / Light / Hanime theme';
+  };
+  paintThemeBtn();
   $('#btnTheme').onclick = () => {
     const cur = document.documentElement.getAttribute('data-theme');
-    const nxt = cur === 'dark' ? 'light' : 'dark';
+    const nxt = THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length] || 'light';
     document.documentElement.setAttribute('data-theme', nxt);
     localStorage.setItem('lilith_theme', nxt);
+    paintThemeBtn();
   };
 
   async function openServerFolder() {

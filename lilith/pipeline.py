@@ -411,7 +411,11 @@ def normalize_proxy_url(raw):
         return None
     if '://' in s:
         u = urllib.parse.urlparse(s)
-        if u.scheme.lower() in ('http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h') and u.hostname and u.port:
+        scheme = u.scheme.lower()
+        if scheme == 'socks':
+            scheme = 'socks5'  # bare "socks://" alias
+            s = s.replace('socks://', 'socks5://', 1)
+        if scheme in ('http', 'https', 'socks4', 'socks4a', 'socks5', 'socks5h') and u.hostname and u.port:
             return s
         return None
     if '@' in s:
@@ -502,8 +506,69 @@ class ProxyPool:
             self._cooldown[proxy_url] = time.time() + cooldown_sec
 
 
+def _recv_exact(sock, n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _socks_handshake(sock, scheme, host, port, timeout, username=None, password=None):
+    """Minimal SOCKS4/SOCKS5 handshake probe. Returns the negotiated protocol name.
+
+    Used by test_proxy_pool to verify a proxy really speaks SOCKS (not just
+    accepts TCP connections). Supports RFC 1928 method negotiation and RFC 1929
+    username/password authentication when credentials are present in the URL.
+    """
+    sock.settimeout(timeout)
+    if scheme.startswith('socks4'):
+        try:
+            ip = socket.inet_aton(host)
+        except OSError:
+            ip = socket.inet_aton('127.0.0.1')  # socks4a: proxy resolves the name
+        user_bytes = (username or '').encode('utf-8', errors='replace')
+        sock.sendall(bytes([0x04, 0x01]) + port.to_bytes(2, 'big') + ip + user_bytes + b'\x00')
+        resp = _recv_exact(sock, 8)
+        if len(resp) >= 2 and resp[0] == 0x00 and resp[1] in (0x5A, 0x5B):
+            return 'socks4'
+        code = f'0x{resp[1]:02x}' if len(resp) >= 2 else 'empty reply'
+        raise ValueError(f'SOCKS4 handshake rejected ({code})')
+
+    has_auth = username is not None
+    offered = [0x00, 0x02] if has_auth else [0x00]
+    sock.sendall(bytes([0x05, len(offered), *offered]))
+    resp = _recv_exact(sock, 2)
+    if len(resp) < 2:
+        raise ValueError('SOCKS5 empty reply')
+    if resp[0] != 0x05:
+        raise ValueError(f'Not a SOCKS5 proxy (version byte 0x{resp[0]:02x})')
+    method = resp[1]
+    if method == 0xFF:
+        raise ValueError('SOCKS5: no acceptable authentication methods')
+    if method not in offered:
+        raise ValueError(f'SOCKS5: unsupported auth method 0x{method:02x}')
+    if method == 0x02:
+        u_bytes = (username or '').encode('utf-8')
+        p_bytes = (password or '').encode('utf-8')
+        if len(u_bytes) > 255 or len(p_bytes) > 255:
+            raise ValueError('SOCKS5: username or password exceeds 255 bytes')
+        sock.sendall(bytes([0x01, len(u_bytes)]) + u_bytes + bytes([len(p_bytes)]) + p_bytes)
+        auth_resp = _recv_exact(sock, 2)
+        if len(auth_resp) < 2 or auth_resp[0] != 0x01 or auth_resp[1] != 0x00:
+            code = f'0x{auth_resp[1]:02x}' if len(auth_resp) >= 2 else 'empty reply'
+            raise ValueError(f'SOCKS5 authentication failed ({code})')
+    return 'socks5'
+
+
 def test_proxy_pool(proxy_urls, timeout=6):
-    """Concurrently test TCP reachability + latency for a list of proxies."""
+    """Concurrently test TCP reachability + latency for a list of proxies.
+
+    SOCKS entries (socks4/4a/5/5h) additionally complete a minimal protocol
+    handshake so a plain TCP listener on the port does not pass as a proxy.
+    """
     if isinstance(proxy_urls, str):
         proxies = parse_proxy_list(proxy_urls)
     else:
@@ -512,12 +577,21 @@ def test_proxy_pool(proxy_urls, timeout=6):
     def _check(p):
         u = urllib.parse.urlparse(p)
         t0 = time.time()
+        scheme = (u.scheme or 'http').lower()
+        username = urllib.parse.unquote(u.username) if u.username is not None else None
+        password = urllib.parse.unquote(u.password) if u.password is not None else None
         try:
-            with socket.create_connection((u.hostname, int(u.port)), timeout=timeout):
+            with socket.create_connection((u.hostname, int(u.port)), timeout=timeout) as s:
+                proto = 'http'
+                if scheme.startswith('socks'):
+                    proto = _socks_handshake(s, scheme, u.hostname, int(u.port), timeout,
+                                             username=username, password=password)
                 ms = int((time.time() - t0) * 1000)
-                return {'proxy': mask_proxy_url(p), 'ok': True, 'ms': ms, 'error': ''}
+                return {'proxy': mask_proxy_url(p), 'ok': True, 'ms': ms,
+                        'protocol': proto, 'error': ''}
         except Exception as e:
-            return {'proxy': mask_proxy_url(p), 'ok': False, 'ms': None, 'error': str(e)[:120]}
+            return {'proxy': mask_proxy_url(p), 'ok': False, 'ms': None,
+                    'protocol': scheme, 'error': str(e)[:120]}
 
     results = []
     with ThreadPoolExecutor(max_workers=min(10, max(1, len(proxies)))) as ex:

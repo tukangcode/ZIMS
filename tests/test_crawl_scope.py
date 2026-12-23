@@ -74,3 +74,7 @@ class CrawlScope(unittest.TestCase):
             with self.subTest(full=full):
                 self.crawl(full, '/blocked')
                 self.assertIn('/blocked', self.hits)
+
+
+if __name__ == '__main__':
+    unittest.main()

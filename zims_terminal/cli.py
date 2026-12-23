@@ -19,7 +19,7 @@ BUILDERS = {
     'warc': 'WARC, WARC.GZ or WACZ capture',
     'media': 'Video and audio (folder, URL or @channel)',
 }
-THEMES = ('kindle', 'minimal', 'openlibrary', 'gutenberg')
+THEMES = ('kindle', 'minimal', 'openlibrary', 'gutenberg', 'hanime')
 
 
 TABS = ('auto', 'videos', 'shorts', 'both')
@@ -119,7 +119,7 @@ def parser():
 def doctor():
     print('Python', sys.version.split()[0], sys.executable)
     missing = []
-    for module in ('libzim', 'lxml', 'PIL', 'cryptography', 'psutil', 'pypdf', 'yt_dlp', 'prompt_toolkit'):
+    for module in ('libzim', 'lxml', 'PIL', 'cryptography', 'psutil', 'pypdf', 'socks', 'yt_dlp', 'prompt_toolkit'):
         present = importlib.util.find_spec(module) is not None
         if not present:
             missing.append(module)

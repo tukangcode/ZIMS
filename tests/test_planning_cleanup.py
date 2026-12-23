@@ -7,9 +7,11 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+_REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_REPO))
+sys.path.insert(0, str(_REPO / 'luna'))
 from lilith import pipeline as p
 from lilith import server as lserver
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'luna'))
 from engines.m2_warc_mirror import estimator
 
 

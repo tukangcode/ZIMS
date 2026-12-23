@@ -100,7 +100,7 @@ Di tahap pembuatan, pilih subtitel WebVTT, metadata tambahan, atau maksimal 100 
 - Lilith: isi target Video dan Shorts di kalkulator halaman. Untuk 125 video dengan batas 50 per tab, ambil halaman 1–3 dengan Append & Dedupe dan pilih 25 dari halaman terakhir.
 - Luna: hitung klik dari halaman awal untuk menentukan kedalaman. Sampel hanya memperkirakan HTML. Sampul EPUB dan halaman pertama PDF diproses lokal (PyMuPDF sudah tersedia di Windows, opsional melalui `pip install pymupdf` di sistem lain).
 - Lilith menampilkan komentar di bawah pemutar. Cache media online yang sudah masuk ZIM terverifikasi dapat dipertahankan, dibersihkan setelah 30 detik (bisa dibatalkan), atau langsung. File asli lokal dan hasil gagal dipertahankan.
-- Pengaturan challenge: **Stop on challenge** (bawaan) atau **Pause for operator retry**. Selesaikan izin akses dengan pengelola situs, lalu klik **Retry paused request** sekali atau **Cancel**. Tidak mengimpor cookie browser atau menyelesaikan CAPTCHA. Gunakan WARC/WACZ yang sah untuk konten yang memerlukan sesi browser.
+- Pengaturan challenge: **Stop on challenge** (bawaan), **Pause for operator retry**, atau **Auto-solve CAPTCHA via API**. Mode solver mendeteksi tantangan Turnstile / reCAPTCHA / hCaptcha, memecahkannya melalui 2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, UpgradeIn, atau endpoint kustom yang kompatibel 2Captcha, lalu mengirim token kembali dan melanjutkan crawl otomatis dalam batas biaya per tugas. Tidak mengimpor cookie browser. Gunakan WARC/WACZ yang sah untuk konten yang memerlukan sesi browser.
 - Crawler HTTP tidak menjalankan JavaScript atau API SPA. Konversi WARC/WACZ belum mendukung replay lengkap, record revisit, redirect, atau respons parsial.
 
 ## Mengapa alat ini dibuat

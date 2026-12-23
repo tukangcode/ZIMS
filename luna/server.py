@@ -36,6 +36,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
 
 from core import config as C
 from core.ai_engine import ai_test_connection
+from core.captcha_resolvers import test_captcha_provider
 from core.zim_builder import MIMES, JobCancelled
 from engines.m1_html_stitcher.stitcher import run_stitcher
 from engines.m2_warc_mirror.warc_mirror import build_from_warc, build_full_site_mirror, build_polite_mirror
@@ -715,6 +716,18 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/ai/test':
             try:
                 self._json(ai_test_connection(body.get('ai')))
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+
+        elif path == '/api/captcha/test':
+            try:
+                cap = body.get('captcha') if isinstance(body.get('captcha'), dict) else body
+                key = (cap.get('api_key') or '').strip()
+                if key == '__KEEP__':
+                    key = C.load_config()['captcha'].get('api_key', '')
+                self._json(test_captcha_provider(
+                    provider=cap.get('provider'), api_key=key,
+                    base_url=cap.get('base_url', '')))
             except Exception as e:
                 self._json({'ok': False, 'error': str(e)}, 400)
 
