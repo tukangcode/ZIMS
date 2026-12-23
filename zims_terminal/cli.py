@@ -196,7 +196,7 @@ def main(argv=None):
                                     'hub', *argv[1:]])
         if args.command == 'serve':
             serve(args)
-        elif args.command in ('inspect', 'extract', 'recover'):
+        elif args.command in ('inspect', 'extract', 'recover', 'repack'):
             archives.run(args)
         elif args.command == 'verify':
             jobs.verify(args.archive.expanduser())

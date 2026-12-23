@@ -50,6 +50,8 @@ jobs:
         run: python tests/test_lilith_recovery.py
       - name: Embedded Lilith project metadata
         run: python tests/test_zim_project.py
+      - name: Linked Lilith workspaces and streaming repack
+        run: python tests/test_lilith_virtual.py
       - name: Edit a recovered ZIM in Chrome
         if: runner.os == 'Linux'
         run: |

@@ -1891,7 +1891,7 @@ async function initInfo() {
         <td style="color:var(--mut);font-size:12px">${idx + 1}</td>
         <td>
           <div class="v-title">${esc(v.title || '(untitled — click Fetch Missing Info)')}
-            ${v.recovered ? `<span class="pill">Recovered${sourceLabel}</span>` : `<a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>`}
+            ${v.recovered ? `<span class="pill">${STATE.recovery?.linked ? 'Linked' : 'Recovered'}${sourceLabel}</span>` : `<a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>`}
           </div>
           ${['videos','shorts'].includes(v.source_tab)?`<span class="pill">${v.source_tab==='shorts'?'Shorts':'Videos'}${/^\d{8}$/.test(v.upload_date)?' · '+v.upload_date.replace(/(\d{4})(\d{2})(\d{2})/,'$1-$2-$3'):''}</span>`:''}
           ${v.channel ? `<div class="v-sub">${esc(v.channel)}</div>` : ''}
@@ -2783,7 +2783,9 @@ async function initInfo() {
     const rb = $('#resultBox');
     if (j.result?.recovered) {
       rb.className = 'result-box';
-      rb.textContent = `Recovered ${j.result.videos} items into ${j.result.slug}. Open it from Saved Workspaces.`;
+      rb.textContent = j.result.virtual
+        ? `Linked ${j.result.videos} items (${fmtBytes(j.result.linked_bytes)}) in ${j.result.slug}. Keep ${j.result.source} in place.`
+        : `Recovered ${j.result.videos} items into ${j.result.slug}. Open it from Saved Workspaces.`;
     } else if ((j.state === 'done' || j.phase === 'cleanup') && j.result) {
       rb.className = 'result-box';
       rb.innerHTML = `
@@ -2845,11 +2847,12 @@ async function initInfo() {
               <td>${fmtBytes(z.size)}</td>
               <td style="color:var(--mut)">${new Date(z.mtime * 1000).toLocaleString()}</td>
               <td style="text-align:right;white-space:nowrap">
-                <button class="btn-acc2 btn-xs" type="button" data-recover="${esc(z.filename)}">Edit ZIM</button>
+                <button class="btn-acc2 btn-xs" type="button" data-virtual="${esc(z.filename)}" title="Keep original media in this ZIM and edit in a smaller workspace">Edit linked</button>
+                <button class="btn-sec btn-xs" type="button" data-recover="${esc(z.filename)}" title="Copy media into an independent workspace">Edit ZIM</button>
                 <a href="/preview/${encodeURIComponent(z.filename)}/" target="_blank" style="text-decoration:none"><button class="btn-ok btn-xs" type="button">▶ Preview</button></a>
                 <a href="/api/download/${encodeURIComponent(z.filename)}" style="text-decoration:none"><button class="btn-sec btn-xs" type="button">⬇ Download</button></a>
                 <button class="btn-ghost btn-xs" type="button" data-copypath="${esc(z.path)}">Copy Path</button>
-                <button class="btn-ghost btn-xs" type="button" data-delzim="${esc(z.filename)}" style="color:var(--err)">Delete</button>
+                <button class="btn-ghost btn-xs" type="button" data-delzim="${esc(z.filename)}" data-users="${wss.filter(w => w.linked_source === z.filename).length}" style="color:var(--err)">Delete</button>
               </td>
             </tr>`).join('')}
           </tbody></table></div>`;
@@ -2860,12 +2863,12 @@ async function initInfo() {
         ww.innerHTML = '<div class="empty-state">No cached workspaces yet.</div>';
       } else {
         ww.innerHTML = `<div class="table-wrap"><table>
-          <thead><tr><th>Workspace</th><th>Videos Cached</th><th>Disk Usage</th><th>Categories</th><th style="text-align:right">Actions</th></tr></thead>
+          <thead><tr><th>Workspace</th><th>Media</th><th>Media storage</th><th>Categories</th><th style="text-align:right">Actions</th></tr></thead>
           <tbody>${wss.map(w => `
             <tr>
               <td><b>${esc(w.title)}</b><div class="v-sub">slug: ${esc(w.slug)}</div></td>
               <td>${w.video_count}</td>
-              <td>${fmtBytes(w.size)}</td>
+              <td>${fmtBytes(w.size)} local${w.linked_source ? `<div class="v-sub">${fmtBytes(w.linked_bytes)} linked · ${esc(w.linked_source)}</div>` : ''}</td>
               <td>${(w.chipOrder || []).map(c => `<span class="tag">${esc(c)}</span>`).join('') || '<span style="color:var(--mut)">—</span>'}</td>
               <td style="text-align:right;white-space:nowrap">
                 <button class="btn-acc2 btn-xs" type="button" data-loadws="${esc(w.slug)}">Load into Editor</button>
@@ -2878,13 +2881,17 @@ async function initInfo() {
   }
 
   $('#zimListWrap').addEventListener('click', async e => {
-    const edit = e.target.closest('[data-recover]');
+    const edit = e.target.closest('[data-recover], [data-virtual]');
     if (edit) {
-      const filename = edit.dataset.recover;
-      if (!confirm(`Copy media from ${filename} into a new workspace and replace the current editor list? The original ZIM stays unchanged.`)) return;
+      const virtual = edit.hasAttribute('data-virtual');
+      const filename = virtual ? edit.dataset.virtual : edit.dataset.recover;
+      const message = virtual
+        ? `Link media from ${filename} and replace the editor list? Keep this ZIM in place. Rebuilding needs space for a new ZIM.`
+        : `Copy media from ${filename} into a new workspace and replace the current editor list? The original ZIM stays unchanged.`;
+      if (!confirm(message)) return;
       edit.disabled = true;
       try {
-        await listingPost('recover', { filename });
+        await listingPost('recover', { filename, virtual });
         STATE.recovering = filename;
         switchTab('build');
         startPoll();
@@ -2897,7 +2904,9 @@ async function initInfo() {
     const del = e.target.closest('[data-delzim]');
     if (del) {
       const fn = del.dataset.delzim;
-      if (!confirm(`Delete ${fn}?`)) return;
+      const users = Number(del.dataset.users);
+      const warning = users ? ` This will break ${users} linked workspace(s).` : '';
+      if (!confirm(`Delete ${fn}?${warning}`)) return;
       const r = await fetch('/api/zims/' + encodeURIComponent(fn), { method: 'DELETE' });
       const d = await r.json();
       if (d.error) toast(d.error, 'err');
@@ -2919,9 +2928,12 @@ async function initInfo() {
     if (!r.ok || d.error) throw new Error(d.error || r.statusText);
     const meta = d.metadata || {};
     const channel = d.channel || meta.creator || '';
-    STATE.recovery = d.recovered ? { slug, channel, creator:meta.creator || channel } : null;
+    STATE.recovery = d.recovered ? { slug, channel, creator:meta.creator || channel, linked:d.linked_source } : null;
     $('#mSlug').readOnly = !!d.recovered;
     $('#recoveryHint').hidden = !d.recovered;
+    $('#recoveryHint').textContent = d.linked_source
+      ? `Linked to ${d.linked_source}. Keep the original in place. The new ZIM will be independent.`
+      : 'Recovered project. Keep this slug to reuse cached files. Quality and extras settings apply to new media.';
     $('#projectVersion').hidden = !d.project;
     if (d.project) {
       $('#projectVersion').textContent = `Loaded ZIMSProject v${d.project.schema} · Revision ${d.project.revision}`;

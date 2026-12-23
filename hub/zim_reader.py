@@ -129,7 +129,8 @@ def portable_parts(path):
     return parts
 
 
-def _selection(archive, picks):
+def selection(archive, picks):
+    """Validate an entire portable selection, including items left inside a virtual base."""
     files = {}
     names = {}
     for pick in dict.fromkeys(picks):
@@ -167,7 +168,7 @@ def extract(archive, picks, output, *, on_copy=None, check_cancel=None):
     output = Path(output).expanduser().absolute()
     if output.exists() or output.is_symlink():
         raise FileExistsError(f'Destination already exists: {output}')
-    files = _selection(archive, picks)
+    files = selection(archive, picks)
     total = sum(files.values())
     if total > shutil.disk_usage(output.parent).free:
         raise OSError(f'Not enough free space for {total:,} bytes')

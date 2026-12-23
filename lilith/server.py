@@ -430,17 +430,17 @@ def _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts):
         return videos, chip_order
 
 
-def _recover_job(source):
+def _recover_job(source, virtual=False):
     def progress(done, total):
         with JOB_LOCK:
             pct = 100.0 * done / max(total, 1)
             JOB.update(overall_pct=round(pct, 1),
-                       current=dict(id='', title='Restoring media', stage='recover', pct=pct,
+                       current=dict(id='', title='Linking media' if virtual else 'Restoring media', stage='recover', pct=pct,
                                     detail=f'{done / 1048576:.1f} / {total / 1048576:.1f} MiB'))
 
     try:
         _log('Checking Lilith catalog and archive checksum…')
-        result = recovery.restore(source, STOP_EVENT, progress)
+        result = recovery.restore(source, STOP_EVENT, progress, virtual=virtual)
         _log(f"Restored {result['videos']} items into {result['slug']}. Original ZIM unchanged.", 'ok')
         with JOB_LOCK:
             JOB.update(state='done', phase='done', overall_pct=100, total=result['videos'],
@@ -530,7 +530,10 @@ def _build_job(payload):
 
             try:
                 if vid in recovered:
-                    res = dict(skipped=True, size=os.path.getsize(os.path.join(ws, recovered[vid]['files'][0])))
+                    size = recovered[vid].get('size')
+                    if size is None:  # Workspaces created before virtual recovery.
+                        size = os.path.getsize(os.path.join(ws, recovered[vid]['files'][0]))
+                    res = dict(skipped=True, size=size)
                 else:
                     res = P.fetch_video(
                         vid, ws,
@@ -679,6 +682,15 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
     zim_filename = slug + '.zim'
     zim_path = os.path.join(OUT_DIR, zim_filename)
     _close_archive(zim_path)
+    if recovered and os.path.lexists(zim_path):
+        from hub.zim_reader import inspect_archive, open_archive
+        previous = zim_project.load_state(ws)
+        if os.path.islink(zim_path) or not previous or not os.path.isfile(zim_path):
+            raise ValueError('Another file occupies the edited output. Move it first.')
+        report, _ = inspect_archive(open_archive(zim_path))
+        existing = report.get('project') or {}
+        if any(previous[k] != existing.get(k) for k in ('project_id', 'revision_id')):
+            raise ValueError('Output is not the last revision of this workspace. Move it first.')
     _log(f'Packaging ZIM -> {zim_filename}…')
 
     def _zim_prog(i, n):
@@ -1067,6 +1079,7 @@ class H(BaseHTTPRequestHandler):
                 'channel': plan.get('channel') or '', 'template': plan.get('template') or 'youtube',
                 'chipOrder': plan.get('chipOrder') or [], 'metadata': plan.get('metadata') or {},
                 'videos': vids, 'recovered': bool(state),
+                'linked_source': state['source'] if 'virtual' in state else None,
                 'project': zim_project.summary(project) if project else None,
             })
 
@@ -1293,6 +1306,9 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/recover':
             try:
                 source = recovery.library_path(body.get('filename'))
+                virtual = body.get('virtual', False)
+                if type(virtual) is not bool:
+                    raise ValueError('Invalid virtual workspace option')
             except (ValueError, OSError) as exc:
                 self._json({'error': str(exc)}, 400)
                 return
@@ -1304,7 +1320,7 @@ class H(BaseHTTPRequestHandler):
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='recover', started_at=time.time())
-            threading.Thread(target=_recover_job, args=(source,), daemon=True).start()
+            threading.Thread(target=_recover_job, args=(source, virtual), daemon=True).start()
             self._json({'started': True})
 
         elif path == '/api/build':
@@ -1394,8 +1410,12 @@ class H(BaseHTTPRequestHandler):
                 self._json({'error': 'ZIM file not found'}, 404)
                 return
             try:
-                _close_archive(fp)
-                os.remove(fp)
+                with JOB_LOCK:
+                    if JOB['state'] == 'running' and (JOB['phase'] == 'recover' or P.linked_users(fp)):
+                        self._json({'error': 'Cannot delete a linked source during a job.'}, 409)
+                        return
+                    _close_archive(fp)
+                    os.remove(fp)
                 if LAST_ZIM.get('filename') == fname:
                     LAST_ZIM['filename'] = None
                     LAST_ZIM['path'] = None

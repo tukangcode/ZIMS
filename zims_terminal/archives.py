@@ -18,6 +18,10 @@ def add_commands(commands):
     recover = commands.add_parser('recover', help='Restore a Lilith ZIM to a new editor workspace')
     recover.add_argument('archive', type=Path)
     recover.add_argument('--json', action='store_true', help='Print a JSON workspace summary')
+    recover.add_argument('--virtual', action='store_true', help='Keep media linked to the original Lilith ZIM')
+    repack = commands.add_parser('repack', help='Rebuild a recovered Lilith workspace offline')
+    repack.add_argument('slug', help='Workspace slug returned by recover')
+    repack.add_argument('--title', help='Change the archive title')
     extract = commands.add_parser('extract', help='Copy selected ZIM entries into a new folder')
     extract.add_argument('archive', type=Path)
     extract.add_argument('--pick', required=True, action='append',
@@ -28,15 +32,33 @@ def add_commands(commands):
 def run(args):
     from hub.zim_reader import extract, inspect_archive, inventory, open_archive
 
+    if args.command == 'repack':
+        from lilith import pipeline, server
+        from . import mobile
+        mobile.require_writer()
+        if pipeline.slugify(args.slug) != args.slug:
+            raise ValueError('Expected the workspace slug returned by recover')
+        ws = Path(pipeline.WORKSPACES) / args.slug
+        if ws.is_symlink() or not pipeline.load_recovery(ws):
+            raise ValueError('No recovered Lilith workspace with that slug')
+        server._repackage_job(dict(slug=args.slug, title=args.title, recovered_slug=args.slug))
+        if server.JOB['state'] != 'done':
+            raise RuntimeError(server.JOB['error'] or 'Repack failed')
+        result = server.JOB['result']
+        print(f"Built revision {result['revision']} at {clean(result['path'])}")
+        return
     if args.command == 'recover':
         from lilith import pipeline, recovery
-        result = recovery.restore(args.archive)
+        result = recovery.restore(args.archive, virtual=args.virtual)
         result['workspace'] = str(Path(pipeline.WORKSPACES) / result['slug'])
         if args.json:
             print(json.dumps(result))
         else:
             print(f"Recovered {result['videos']} items to {clean(result['workspace'])}")
+            if result['virtual']:
+                print(f"Linked {result['linked_bytes']:,} media bytes. Keep the original ZIM in place.")
             print('In Lilith, select Library > Saved Workspaces > Load into Editor.')
+            print('Rebuild offline with: zims repack', result['slug'])
         return
     archive = open_archive(args.archive)
     if args.command == 'extract':

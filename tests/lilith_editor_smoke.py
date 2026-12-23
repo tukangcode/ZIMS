@@ -66,6 +66,24 @@ def run(root, browser):
             assert all(new[k] == raw[k] for k in raw if k.startswith(('videos/', 'thumbs/', 'comments/', 'subs/')))
             assert after['title'] == 'Recovered Offline'
             print('Lilith browser verified. Two recovered items, one local import.')
+            page.locator('[data-tab=library]').click()
+            page.locator('[data-virtual="minimal.zim"]').click()
+            page.locator('#view-curate.active').wait_for()
+            assert page.locator('#mSlug').input_value() == 'minimal_edit'
+            assert 'Linked to minimal.zim' in page.locator('#recoveryHint').text_content()
+            linked = Path(p.WORKSPACES) / 'minimal_edit' / 'videos'
+            assert not list(linked.iterdir())
+            page.click('#btnGoBuild')
+            page.fill('#mTitle', 'Linked Offline')
+            page.click('#btnRepackage')
+            page.wait_for_function("document.querySelector('#resultBox').innerText.includes('minimal_edit.zim')")
+            assert not list(linked.iterdir())
+            assert fetch.call_count == 1
+            before, raw = read_fixture(out / 'minimal.zim')
+            after, new = read_fixture(out / 'minimal_edit.zim')
+            assert after['title'] == 'Linked Offline' and before['videos'] == after['videos']
+            assert all(new[v['src']] == raw[v['src']] for v in before['videos'])
+            print('Linked browser repack verified without extracting media.')
         except Exception:
             print('Last job', server.JOB)
             raise

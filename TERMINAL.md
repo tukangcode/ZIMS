@@ -143,25 +143,38 @@ The local `_project.json` tracks the last saved revision in the workspace.
 
 ## Reopen a Lilith media project
 
-In **Lilith → ZIM Library**, click **Edit ZIM** beside a Lilith archive. Confirm to
-copy its published MP4/M4A files into a new workspace. After the checksum and catalog
-checks, the editor loads your titles, category order, selections and template.
+In **Lilith → ZIM Library**, choose how to open an archive. Both modes check the
+catalog and checksum, then load your titles, categories, selections and template.
+
+| Editor action | CLI | Where the existing audio and video live |
+| --- | --- | --- |
+| **Edit linked** | `zims recover channel.zim --virtual` | In the original ZIM. Keep that file at its current location. |
+| **Edit ZIM** | `zims recover channel.zim` | In a new independent workspace. You can take the original offline after recovery. |
+
+The keyboard menu offers both options under **Inspect / extract ZIM**.
+
 The original publication contains the included items only. All start selected.
 
 1. Keep the recovered items you want. To add media, use **Append & Dedupe** in Sources.
 2. Choose **Start Build ZIM** to import new media. Use **Repackage ZIM Only** when
-   every selected item is already in the workspace.
+   every selected item is already linked or cached.
 3. Look for the new archive in the library. For example, `channel.zim` becomes
    `channel_edit.zim`. If this name is taken, a number is added. Subsequent successful
    builds of that workspace replace its edited output. The original stays untouched.
 
 For a ZIM outside the library, use the terminal on the same machine as Lilith.
+To rebuild from the saved selection without downloading or opening the GUI, use
+the workspace slug printed by `recover`. This example changes the archive title.
 
 ```sh
-zims recover "/path/to/channel.zim"
+zims recover "/path/to/channel.zim" --virtual --json
+zims repack channel_edit --title "Channel archive, revised"
 ```
 
-Use `--json` for the workspace location and item count. Choose **Refresh → Saved
+The second command saves the output to the Lilith library and advances the
+workspace revision. Substitute the actual slug if recovery added a number.
+`recover --json` includes the workspace location, item count, copied asset bytes
+(`size`) and `linked_bytes`. To edit the selection choose **Refresh → Saved
 Workspaces → Load into Editor** in Lilith. If you set `LILITH_DATA_DIR`, use that same
 directory for both processes. Only files in Lilith's own output folder can be opened
 directly by the browser recovery endpoint.
@@ -173,8 +186,23 @@ restores saved quality and encoder controls. Rebuilding verifies selected recove
 assets with SHA-256 before using them. No download URLs or local source paths are inferred. Custom player scripts,
 unlisted files, remote credentials and original download settings are not restored.
 
-Allow disk space for the extracted media and a new ZIM alongside the original. This
-phase still reads one full ZIM item at a time. For large videos, use a desktop.
+### Storage and integrity in linked mode
+
+The virtual workspace keeps small supporting files, editable metadata and new
+imports locally. Its private `_recovery.json` records the original path, UUID, size
+and checksum. Both recovery and repacking read the original archive. Repacking
+streams selected MP4/M4A payloads in chunks of at most 1 MiB, checking SHA-256 as
+it writes. The output is a complete, independent ZIM. Keep enough space for the
+new ZIM, index and temporary build files alongside any previous edition. The
+media-size preflight is a lower bound. A linked workspace still needs its original
+for subsequent edits, even after you have published a new edition.
+
+Use virtual mode for single-file Lilith ZIM v6 archives with uncompressed media
+clusters. For unsupported layouts or compressed media, use full recovery. Full
+recovery needs disk space for a media copy and can hold an entire item in memory.
+If the linked source is missing or has changed, restore the same file to its
+original path or open the replacement as a new workspace. A failed check leaves
+the previous edited archive in place.
 If the checksum fails, catalogs disagree or required assets are missing, run
 `zims inspect archive.zim --check-links` to investigate first.
 

@@ -398,9 +398,14 @@ def archive_menu(source):
         return
     while True:
         action = menu('Archive', [('extract', 'Select files to extract'),
+                                  ('virtual', 'Link Lilith media to this ZIM'),
+                                  ('recover', 'Copy Lilith media to a workspace'),
                                   ('links', 'Check HTML / CSS links'), ('back', 'Done')])
         if action == 'back':
             return
+        if action in ('virtual', 'recover'):
+            execute(['recover', source] + (['--virtual'] if action == 'virtual' else []))
+            continue
         if action == 'links':
             execute(['inspect', source, '--check-links'])
             continue

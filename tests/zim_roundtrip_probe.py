@@ -211,7 +211,7 @@ def inspect_luna(out, pdf_hash, hashes):
     assert not any(k.endswith(('.epub', '.md')) for k in data)
 
 
-def append_trial(out):
+def append_trial(out, *, virtual=False):
     """Exercise the real recovery code and build job after dropping the original workspace."""
     from lilith import pipeline as p
 
@@ -222,7 +222,7 @@ def append_trial(out):
                         str(ws / 'videos' / (key + '.mp4'))], check=True)
         return dict(id=key, title=f'Clip {i}', tags=['Demo'], duration=1)
 
-    original = out / 'ten.zim'
+    original = out / ('linked.zim' if virtual else 'ten.zim')
     ws = Path(p.prepare_workspace('ten'))
     clips = [add_clip(ws, i) for i in range(10)]
     add_extras(ws, clips[0]['id'])
@@ -238,10 +238,13 @@ def append_trial(out):
     assert manifest['videos'][0]['commentCount'] == 1 and manifest['videos'][0]['views'] == 42
     from lilith import recovery, server
     from unittest.mock import patch
-    result = recovery.restore(original)
+    result = recovery.restore(original, virtual=virtual)
     new_ws = Path(p.WORKSPACES) / result['slug']
     plan = p.load_workspace_plan(new_ws)
     assert plan and len(plan['videos']) == 10
+    if virtual:
+        assert not list((new_ws / 'videos').iterdir())
+        assert result['linked_bytes'] == sum(v['size'] for v in manifest['videos'])
     with tempfile.TemporaryDirectory() as extra:
         incoming = Path(extra)
         (incoming / 'videos').mkdir()
@@ -255,6 +258,8 @@ def append_trial(out):
             assert [call.args[0] for call in fetch.call_args_list] == ['clip0000010', 'clip0000011']
         assert server.JOB['state'] == 'done', server.JOB
         assert server.JOB['skipped'] == 10
+    if virtual:
+        assert sorted(f.stem for f in (new_ws / 'videos').iterdir()) == ['clip0000010', 'clip0000011']
     updated = out / (result['slug'] + '.zim')
     shutil.rmtree(new_ws)
 
@@ -278,7 +283,7 @@ def append_trial(out):
     for v in result['videos']:
         subprocess.run(['ffmpeg', '-v', 'error', '-xerror', '-i', 'pipe:0', '-f', 'null', '-'],
                        input=new[v['src']], check=True)
-    print('10 + 2: original intact, old payloads unchanged, 12 clips decoded.')
+    print('Linked' if virtual else 'Copied', '10 + 2: original intact, old payloads unchanged, 12 clips decoded.')
 
 
 def mirror_trial(out):
@@ -334,6 +339,7 @@ def main():
         inspect_lilith(out, hashes)
         inspect_luna(out, pdf_hash, hashes)
         append_trial(out)
+        append_trial(out, virtual=True)
         mirror_trial(out)
         print('Phase 0 archive checks passed.')
 

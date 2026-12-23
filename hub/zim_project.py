@@ -181,7 +181,7 @@ class FileChecks:
                 raise ValueError(f'File changed during build: {path.name}')
 
 
-def create(ws, manifest, files, sources, settings, check_cancel, *, engine_version, checks):
+def create(ws, manifest, files, sources, settings, check_cancel, *, engine_version, checks, linked):
     previous = load_state(ws) or {}
     old = {row['id']: row for row in previous.get('items', [])}
     media = {key: path for key, path in files if key.startswith('videos/')}
@@ -190,7 +190,9 @@ def create(ws, manifest, files, sources, settings, check_cancel, *, engine_versi
         key = row['id']
         if row['src'] not in media:
             raise ValueError(f'Missing media for {key}')
-        sha = checks.digest(media[row['src']], check_cancel)
+        # Linked media is verified while streaming into the staged archive.
+        region = linked.get(row['src'])
+        sha = region.sha256 if region else checks.digest(media[row['src']], check_cancel)
         source = sources.get(key, 'unknown')
         if source == 'unknown' and old.get(key, {}).get('sha256') == sha:
             source = old[key]['source']

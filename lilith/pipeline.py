@@ -31,6 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 try:
     from .plugins import multisite
@@ -2141,7 +2142,8 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
     videos = []
     total = len(order) or 1
     opts = options or {}
-    recovered = load_recovery(ws).get('records', {})
+    recovery = load_recovery(ws)
+    recovered = recovery.get('records', {})
     subs_dir = os.path.join(ws, 'subs')
     subs_files = sorted(os.listdir(subs_dir)) if opts.get('subs_enabled',False) and os.path.isdir(subs_dir) else []
 
@@ -2212,7 +2214,7 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
             'desc': (d.get('description') or spec.get('desc') or '').strip(),
             'date': d.get('upload_date') or '',
             'dur': int(d.get('duration') or spec.get('duration') or 0),
-            'size': os.path.getsize(vp),
+            'size': cached['size'] if cached and 'virtual' in recovery else os.path.getsize(vp),
             'views': d.get('view_count') or 0,
             'tags': v_tags,
             'subs': subs,
@@ -2313,6 +2315,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
               progress_cb=None, stop_event=None, *, project_videos=None, project_settings=None,
               embed_project=True, checks=None):
     from hub import zim_project
+    from lilith import virtual
     from libzim.writer import Creator, FileProvider, Hint
 
     if stop_event and stop_event.is_set():
@@ -2335,6 +2338,24 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         except (ValueError, OSError, KeyError, TypeError) as exc:
             raise ValueError('Invalid workspace manifest') from exc
 
+    def check_cancel():
+        if stop_event and stop_event.is_set():
+            raise BuildCancelled('Build cancelled')
+
+    parent = os.path.dirname(os.path.abspath(zim_path))
+    os.makedirs(parent, exist_ok=True)
+    state = load_recovery(ws)
+    if os.path.lexists(zim_path) and linked_users(zim_path):
+        raise ValueError('Output is a linked source. Choose a different project name.')
+    linked = {}
+    if 'virtual' in state:
+        if not man or not man.get('videos') or not embed_project:
+            raise ValueError('Linked projects need a player catalog and project metadata')
+        linked, verify_base = virtual.selected(state, man, Path(zim_path), check_cancel)
+        media_size = sum(row['size'] for row in man['videos'])
+        if media_size > shutil.disk_usage(parent).free:
+            raise OSError(f'Not enough free space for {media_size:,} bytes of output media')
+
     files = []
     for n in ('index.html', 'style.css', 'app.js', 'data.js', 'manifest.json'):
         p = os.path.join(ws, n)
@@ -2345,9 +2366,12 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         if os.path.isdir(dp):
             for f in sorted(os.listdir(dp)):
                 full = os.path.join(dp, f)
+                if d+'/'+f in linked:
+                    raise ValueError(f'A local file conflicts with linked media: {f}')
                 if d+'/'+f in allowed and os.path.isfile(full):
                     files.append((d + '/' + f, full))
 
+    files.extend((key, None) for key in linked)
     if not files:
         raise RuntimeError('No files found in workspace to package')
 
@@ -2355,20 +2379,15 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         raise ValueError('Missing main page in workspace')
     project = None
     if embed_project and man and man.get('videos'):
-        def check_cancel():
-            if stop_event and stop_event.is_set():
-                raise BuildCancelled('Build cancelled during project hashing')
-
         if project_videos is None:
             project_videos = (load_workspace_plan(ws) or {}).get('videos', [])
         checks = checks or zim_project.FileChecks()
         project = zim_project.create(ws, man, files, _source_kinds(project_videos),
-                                     project_settings, check_cancel, engine_version=APP_VERSION, checks=checks)
+                                     project_settings, check_cancel, engine_version=APP_VERSION,
+                                     checks=checks, linked=linked)
         project_data = zim_project.encode(project)
         check_cancel()
 
-    parent = os.path.dirname(os.path.abspath(zim_path))
-    os.makedirs(parent, exist_ok=True)
     import tempfile
     from libzim.reader import Archive
     # Keep the last known good ZIM until the new archive is closed and verified.
@@ -2384,8 +2403,11 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
             def get_mimetype(self): return self._m
             def get_title(self): return self._t
             def get_hints(self): return {Hint.FRONT_ARTICLE: self._front}
-            def get_contentprovider(self): return FileProvider(self._p)
-            def get_filename(self): return self._p
+            def get_contentprovider(self):
+                if self._path in linked:
+                    return linked[self._path].provider(stop_event)
+                return FileProvider(self._p)
+            def get_filename(self): return self._p or self._path
     
         total_files = len(files)
         n = 0
@@ -2396,7 +2418,7 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         creator.config_clustersize(1024 * 1024)
         creator.config_indexing(True, lang3)
     
-        with creator:
+        with virtual.writing(creator, linked, check_cancel):
             if illu_bytes:
                 try:
                     creator.add_illustration(illu_bytes, 48)   # libzim 4.x
@@ -2450,6 +2472,9 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
             raise BuildCancelled('Build cancelled')
         if project:
             checks.check_unchanged()
+        if 'virtual' in state:
+            verify_base()
+            check_cancel()
         os.replace(pending, zim_path)
 
     result = {'path': zim_path, 'items': n, 'size': os.path.getsize(zim_path)}
@@ -2482,6 +2507,25 @@ def list_zims(out_dir=None):
     return items
 
 
+def linked_users(path):
+    """Find workspaces whose media would be lost if this library ZIM changed."""
+    root = Path(WORKSPACES)
+    if not root.is_dir():
+        return []
+    users = []
+    target = Path(path).resolve()
+    for marker in root.glob('*/_recovery.json'):
+        if marker.parent.name.startswith('.'):
+            continue
+        try:
+            base = load_recovery(marker.parent).get('virtual')
+            if base and Path(base['path']) == target:
+                users.append(marker.parent.name)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return users
+
+
 def list_workspaces():
     os.makedirs(WORKSPACES, exist_ok=True)
     out = []
@@ -2493,12 +2537,20 @@ def list_workspaces():
         mp4s = [f for f in os.listdir(vdir) if f.endswith(('.mp4', '.m4a'))] if os.path.isdir(vdir) else []
         total_bytes = sum(os.path.getsize(os.path.join(vdir, f)) for f in mp4s)
         plan = load_workspace_plan(ws) or {}
+        try:
+            state = load_recovery(ws)
+        except (OSError, ValueError):
+            state = {}
+        linked = state.get('records', {}) if state.get('virtual') else {}
+        selected = {v.get('id') for v in plan.get('videos', [])} & linked.keys()
         out.append({
             'slug': slug,
             'title': plan.get('title') or slug,
             'channel': plan.get('channel') or '',
             'template': plan.get('template') or 'youtube',
-            'video_count': len(mp4s),
+            'video_count': len(mp4s) + len(selected),
+            'linked_bytes': sum(linked[key]['size'] for key in selected),
+            'linked_source': state.get('source') if linked else None,
             'size': total_bytes,
             'chipOrder': plan.get('chipOrder') or [],
             'has_plan': bool(plan),

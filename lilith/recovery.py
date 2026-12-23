@@ -7,7 +7,8 @@ import re
 import tempfile
 
 from hub import zim_project
-from hub.zim_reader import extract, inspect_archive, open_archive
+from hub.zim_reader import extract, inspect_archive, open_archive, selection
+from lilith import virtual as linked
 from lilith import pipeline as P
 
 
@@ -89,8 +90,9 @@ def _publish(workspace, source):
     raise FileExistsError('No free workspace name')
 
 
-def restore(source, stop_event=None, progress=None):
+def restore(source, stop_event=None, progress=None, *, virtual=False):
     source = Path(source).expanduser().resolve(strict=True)
+    before = linked.stamp(source)
     archive = open_archive(source)
 
     def check():
@@ -107,11 +109,16 @@ def restore(source, stop_event=None, progress=None):
         spec, files = _record(row)
         specs.append(spec)
         picks.extend(files)
-        records[row['id']] = dict(files=files, thumb=row.get('thumb', ''))
+        records[row['id']] = dict(files=files, thumb=row.get('thumb', ''), size=row['size'])
         if row.get('commentFile') and archive.get_entry_by_path(row['commentFile']).get_item().size > 2**20:
             raise ValueError('Oversized comment file')
 
     hashes = {}
+    base, linked_bytes = None, 0
+    if virtual:
+        selection(archive, picks)
+        base, linked_bytes = linked.link(source, archive, records, hashes, check, progress)
+        picks = [key for key in picks if not key.startswith('videos/')]
     Path(P.WORKSPACES).mkdir(parents=True, exist_ok=True)
 
     def copied(path, data, done, total):
@@ -121,12 +128,16 @@ def restore(source, stop_event=None, progress=None):
             check()
             digest.update(data[offset:offset + 1024 * 1024])
         hashes[path] = digest.hexdigest()
-        if progress:
+        if progress and not virtual:
             progress(done, total)
 
     with tempfile.TemporaryDirectory(prefix='.recover-', dir=P.WORKSPACES) as tmp:
         ws = Path(tmp) / 'project'
-        _, size = extract(archive, picks, ws, on_copy=copied, check_cancel=check)
+        if picks:
+            _, size = extract(archive, picks, ws, on_copy=copied, check_cancel=check)
+        else:
+            ws.mkdir(mode=0o700)
+            size = 0
         if project:
             for row, record in zip(manifest['videos'], project['items']):
                 if hashes[row['src']] != record['sha256']:
@@ -158,11 +169,16 @@ def restore(source, stop_event=None, progress=None):
                 records[vid]['files'].append(dst)
         P.save_workspace_plan(ws, manifest['title'], manifest.get('channel', ''), specs,
                               manifest['chipOrder'], metadata, manifest['template'])
+        if linked.stamp(source) != before:
+            raise ValueError('Original ZIM changed during recovery')
         state = dict(source=source.name, records=records, hashes=hashes)
+        if virtual:
+            state['virtual'] = base
         (ws / '_recovery.json').write_text(json.dumps(state), encoding='utf8')
         check()
         slug = _publish(ws, source)
     return dict(slug=slug, videos=len(specs), size=size, source=source.name,
+                virtual=virtual, linked_bytes=linked_bytes,
                 revision=project['revision'] if project else None)
 
 
@@ -181,6 +197,8 @@ def validate_selection(ws, videos, payload, stop_event, *, checks=None):
 
     checks = checks or zim_project.FileChecks()
     records = state['records']
+    if 'virtual' in state:
+        linked.source_path(state['virtual'])
     if payload.get('template') and payload['template'] not in P.TEMPLATES:
         raise ValueError('Unsupported Lilith template')
     stored = {key.casefold(): key for key in records}
@@ -198,6 +216,10 @@ def validate_selection(ws, videos, payload, stop_event, *, checks=None):
             raise ValueError(f'{vid} already belongs to the restored archive')
         for rel in records[vid]['files']:
             file = Path(ws) / rel
+            if 'virtual' in state and rel == records[vid]['files'][0]:
+                if os.path.lexists(file):
+                    raise ValueError(f'A local file conflicts with linked media: {rel}')
+                continue
             if not file.is_file() or not file.resolve().is_relative_to(Path(ws).resolve()):
                 raise ValueError(f'Missing recovered asset {rel}. Restore from the original ZIM again.')
             if checks.digest(file, check_cancel) != state['hashes'][rel]:
