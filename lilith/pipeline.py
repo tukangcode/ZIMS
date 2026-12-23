@@ -2418,40 +2418,52 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         creator.config_clustersize(1024 * 1024)
         creator.config_indexing(True, lang3)
     
-        with virtual.writing(creator, linked, check_cancel):
-            if illu_bytes:
-                try:
-                    creator.add_illustration(illu_bytes, 48)   # libzim 4.x
-                except TypeError:
-                    creator.add_illustration(48, illu_bytes)   # libzim 3.x fallback
-            if project:
-                creator.add_metadata(zim_project.KEY, project_data, 'application/json')
-            creator.add_metadata('Title', title or name)
-            creator.add_metadata('Name', slugify(name))
-            creator.add_metadata('Language', lang3)
-            creator.add_metadata('Date', datetime.date.today().isoformat())
-            if creator_name:
-                creator.add_metadata('Creator', creator_name)
-            if publisher:
-                creator.add_metadata('Publisher', publisher)
-            if description:
-                creator.add_metadata('Description', description)
-            if tags:
-                creator.add_metadata('Tags', tags)
+        write_error = None
+        try:
+            with creator:
+                if illu_bytes:
+                    try:
+                        creator.add_illustration(illu_bytes, 48)   # libzim 4.x
+                    except TypeError:
+                        creator.add_illustration(48, illu_bytes)   # libzim 3.x fallback
+                if project:
+                    creator.add_metadata(zim_project.KEY, project_data, 'application/json')
+                creator.add_metadata('Title', title or name)
+                creator.add_metadata('Name', slugify(name))
+                creator.add_metadata('Language', lang3)
+                creator.add_metadata('Date', datetime.date.today().isoformat())
+                if creator_name:
+                    creator.add_metadata('Creator', creator_name)
+                if publisher:
+                    creator.add_metadata('Publisher', publisher)
+                if description:
+                    creator.add_metadata('Description', description)
+                if tags:
+                    creator.add_metadata('Tags', tags)
 
-            for path, full in files:
-                if stop_event and stop_event.is_set():
-                    raise BuildCancelled('Build cancelled during ZIM packaging')
-                mime = MIMES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream')
-                is_front = (path == 'index.html') or (path.startswith('v/') and path.endswith('.html'))
-                item_title = title_map.get(path, os.path.basename(path))
-                creator.add_item(Item(full, mime, path, item_title, is_front))
-                n += 1
-                if progress_cb:
-                    progress_cb(n, total_files)
-            creator.set_mainpath('index.html')
-        if stop_event and stop_event.is_set():
-            raise BuildCancelled('Build cancelled')
+                for path, full in files:
+                    if stop_event and stop_event.is_set():
+                        raise BuildCancelled('Build cancelled during ZIM packaging')
+                    mime = MIMES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream')
+                    is_front = (path == 'index.html') or (path.startswith('v/') and path.endswith('.html'))
+                    item_title = title_map.get(path, os.path.basename(path))
+                    creator.add_item(Item(full, mime, path, item_title, is_front))
+                    n += 1
+                    if progress_cb:
+                        progress_cb(n, total_files)
+                creator.set_mainpath('index.html')
+        except RuntimeError as exc:
+            # A short feed (cancellation or lost media) fails native finalization.
+            # Keep only the message so its traceback releases the writer on Windows.
+            write_error = str(exc)
+        finally:
+            del creator
+        check_cancel()
+        for rel, region in linked.items():
+            if region.error:
+                raise OSError(f'Could not stream {rel}: {region.error}')
+        if write_error is not None:
+            raise RuntimeError(write_error)
         validation_error = None
         archive = Archive(pending)
         try:

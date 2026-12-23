@@ -1,5 +1,4 @@
 """Read-only media ranges for linked Lilith workspaces. No offsets come from a workspace."""
-from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
@@ -75,19 +74,6 @@ class Region:
                     region.error = str(exc) or 'Media read failed'
 
         return Provider()
-
-
-@contextmanager
-def writing(creator, regions, check_cancel):
-    """Translate an interrupted native write after all worker callbacks return."""
-    try:
-        with creator:
-            yield
-    finally:
-        check_cancel()
-        for rel, region in regions.items():
-            if region.error:
-                raise OSError(f'Could not stream {rel}: {region.error}') from None
 
 
 class Ranges:
