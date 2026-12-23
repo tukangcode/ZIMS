@@ -1,7 +1,7 @@
-name: Before Christmas Windows
+name: ZIMSparkt Windows
 on:
   push:
-    branches: [before-christmas]
+    branches: [ZIMSparkt, before-christmas]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,11 +47,13 @@ jobs:
           .\build-exe.bat
           if (!(Test-Path ZIM_Maker_Kit.exe)) { throw "Launcher missing" }
           git -C .. rev-parse HEAD | Set-Content BUILD.txt
+          Write-Host "Unpacked bytes: $((Get-ChildItem -Recurse -File | Measure-Object Length -Sum).Sum)"
           Set-Location ..
           mkdir dist
-          7z a -mx=3 -tzip dist/ZIMS-Before-Christmas-Windows-x64.zip ./kit/*
+          7z a -mx=3 -tzip dist/ZIMS-ZIMSparkt-Windows-x64.zip ./kit/*
           if ($LASTEXITCODE) { throw "Archive failed" }
           Set-Location dist
+          Write-Host "ZIP bytes: $((Get-Item *.zip).Length)"
           Get-ChildItem *.zip | ForEach-Object { "$((Get-FileHash $_).Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
       - name: Exercise packaged CMD, Hub routes and services
         shell: cmd
@@ -59,8 +61,9 @@ jobs:
         run: |
           set "PATH=%CD%\bin;%CD%\runtime;%PATH%"
           call zims.cmd doctor || exit /b 1
+          python tests\packaged_update.py .\zims.cmd || exit /b 1
           mkdir probe-books
-          echo Before Christmas test > probe-books\sample.txt
+          echo ZIMSparkt test > probe-books\sample.txt
           call zims.cmd build books probe-books -o probe.zim || exit /b 1
           call zims.cmd verify probe.zim || exit /b 1
           runtime\python.exe -B -X utf8 tests\routes.py || exit /b 1
@@ -95,5 +98,5 @@ jobs:
           }
       - uses: actions/upload-artifact@v6
         with:
-          name: Before-Christmas-Windows-x64
+          name: ZIMSparkt-Windows-x64
           path: dist/

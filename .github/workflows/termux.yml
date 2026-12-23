@@ -1,7 +1,7 @@
-name: Termux
+name: ZIMSparkt Termux
 on:
   push:
-    branches: [before-christmas, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0]
+    branches: [ZIMSparkt, before-christmas, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0]
   pull_request:
     branches: [main, feature/terminal]
   workflow_dispatch:
@@ -44,16 +44,18 @@ jobs:
             du -sk "$PREFIX" .venv-termux
             dpkg-query -W -f="\${Installed-Size} \${Package}\n" | sort -rn | head -15
             zims doctor
+            .venv-termux/bin/python -B tests/packaged_update.py bash zims
             .venv-termux/bin/python -B tests/test_mobile.py
             ZIMS_TEST_KIWIX=1 .venv-termux/bin/python -B tests/test_terminal.py
           '
       - name: Package tested Termux checkout
         run: |
           mkdir dist
-          git archive --prefix=ZIMS-Termux/ -o dist/ZIMS-Before-Christmas-Termux-arm64.tar.gz HEAD -- . ':!.github' ':!packaging/linux'
+          git archive --prefix=ZIMS-Termux/ -o dist/ZIMS-ZIMSparkt-Termux-arm64.tar.gz HEAD -- . ':!.github' ':!packaging/linux'
           cd dist
+          stat -c '%n %s bytes' *.tar.gz
           sha256sum *.tar.gz > SHA256SUMS.txt
       - uses: actions/upload-artifact@v6
         with:
-          name: Before-Christmas-Termux-arm64
+          name: ZIMSparkt-Termux-arm64
           path: dist/
