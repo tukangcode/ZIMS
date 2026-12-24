@@ -1386,8 +1386,8 @@ def _lookup_channel_handle(handle, deadline, proxy):
     return next(iter(found)) if len(found)==1 else None
 
 
-def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None, source_plugin='auto', scope='page', since='', from_video=False):
-    """List a page or stream a bounded channel tab. Never turn a channel/playlist into a playable item."""
+def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=None, progress=None, source_plugin='auto', scope='page', since='', from_video=False, playlist_all=False):
+    """List a page or stream a bounded channel tab/playlist. Never turn a channel/playlist into a playable item."""
     url = (url or '').strip()
     page, limit = int(page), int(limit)
     if not 1 <= limit <= 100 or not 1 <= page <= 100 or len(url)>2048:
@@ -1401,6 +1401,12 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
         raise ValueError('Select the YouTube source for YouTube URLs')
     if not multisite.http_url(sources[0][1]):
         raise ValueError('Enter a valid HTTP(S) media URL')
+    if playlist_all:
+        if not yt or not _yt_playlist_id(sources[0][1]):
+            raise ValueError('Paste a YouTube playlist URL (containing list=...) to capture all playlist videos.')
+        scope = 'all'
+        from_video = False
+        sources = [('playlist', sources[0][1])]
     if scope not in ('page','all','since'):
         raise ValueError('Invalid fetch range')
     if from_video:

@@ -72,8 +72,24 @@ def verify(path):
     print('SHA-256:', result['sha256'])
 
 
+def is_playlist_source(source):
+    s = (source or '').strip()
+    if re.fullmatch(r'(?:PL|UU|LL|FL|OLAK5uy_|RDCLAK5uy_)[\w-]{10,120}', s, re.ASCII):
+        return not Path(s).expanduser().exists()
+    if not s.startswith(('https://', 'http://')):
+        return False
+    u = urlsplit(s)
+    host = (u.hostname or '').lower()
+    if not (host in ('youtube.com', 'youtu.be', 'www.youtu.be', 'youtube-nocookie.com')
+            or host.endswith(('.youtube.com', '.youtube-nocookie.com'))):
+        return False
+    from urllib.parse import parse_qs
+    lid = (parse_qs(u.query).get('list') or [''])[0].strip()
+    return bool(re.fullmatch(r'[A-Za-z0-9_-]{2,128}', lid))
+
+
 def online(source):
-    return source.startswith(('https://', 'http://', '@'))
+    return source.startswith(('https://', 'http://', '@')) or is_playlist_source(source)
 
 
 def default_output(kind, source):
@@ -109,26 +125,31 @@ def selected(items, picks):
     return [value for key, value in items.items() if not wanted or key in wanted]
 
 
-def media_items(source, limit, stop, *, tab='auto', page=1, from_video=False):
+def media_items(source, limit, stop, *, tab='auto', page=1, from_video=False, all_playlist=False):
     from lilith import pipeline
     if online(source):
         if not shutil.which(pipeline.YTDLP):
             raise RuntimeError('Install yt-dlp to import online media')
-        log(f'Fetching media list (tab {tab}, page {page})...')
-        data = pipeline.list_videos(source, limit=limit or 10, mode=tab, page=page,
-                                    from_video=from_video, stop_event=stop)
+        if all_playlist:
+            log('Fetching all playlist videos...')
+            data = pipeline.list_videos(source, scope='all', playlist_all=True, stop_event=stop)
+        else:
+            log(f'Fetching media list (tab {tab}, page {page})...')
+            data = pipeline.list_videos(source, limit=limit or 10, mode=tab, page=page,
+                                        from_video=from_video, stop_event=stop)
         for warning in data.get('warnings', []):
             log(warning)
-        limit = None if tab == 'both' else limit or 10
+        limit = None if (all_playlist or tab == 'both') else limit or 10
     else:
-        if tab != 'auto' or page != 1 or from_video:
-            raise ValueError('Channel and page settings require a URL or @channel')
+        if tab != 'auto' or page != 1 or from_video or all_playlist:
+            raise ValueError('Channel, playlist and page settings require a URL or @channel')
         data = pipeline.scan_local_media_folder(str(Path(source).expanduser()))
     return {item['id']: item for item in data['videos'][:limit]}
 
 
 def media_list(args, stop):
-    return media_items(args.source, args.limit, stop, tab=args.tab, page=args.page, from_video=args.from_video)
+    return media_items(args.source, args.limit, stop, tab=args.tab, page=args.page,
+                       from_video=args.from_video, all_playlist=getattr(args, 'all_playlist', False))
 
 
 def list_items(args):

@@ -49,7 +49,8 @@ def update(args):
         raise ValueError('Use --apply to write an edition or request replacements.')
     with jobs.cancellable() as stop:
         plan = updates.scan(args.archive, args.source, stop, limit=args.limit, page=args.page,
-                            tab=args.tab, from_video=args.from_video)
+                            tab=args.tab, from_video=args.from_video,
+                            all_playlist=getattr(args, 'all_playlist', False))
         if args.expect and args.expect != plan.report['token']:
             raise ValueError('Update preview changed. Scan again.')
         if args.json:

@@ -41,6 +41,7 @@ def source_options(p, name, *, listing=False, online_default=10):
         p.add_argument('--page', type=bounded(1, 100), default=1, help='Online page number')
         p.add_argument('--tab', choices=TABS, default='auto', help='YouTube tab (both applies limit per tab)')
         p.add_argument('--from-video', action='store_true', help='Find a channel using one public video link')
+        p.add_argument('--all-playlist', action='store_true', help='Capture all videos from a YouTube playlist (ignores --limit/--page/--tab)')
     elif name == 'web':
         p.add_argument('--max-pages', type=bounded(1, 100 if listing else 5000), default=20)
         p.add_argument('--depth', type=bounded(0, 8), default=2, help='Link depth, 0 for seed only')

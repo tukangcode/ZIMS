@@ -158,6 +158,20 @@ class Listing(unittest.TestCase):
             self.assertEqual(p.list_videos('https://youtu.be/aqz-KE-bpKQ')['count'],1)
         with self.assertRaises(ValueError):
             p.list_videos('https://youtu.be/aqz-KE-bpKQ',scope='all')
+        # playlist_all ignores channel tab, page, limit and from_video settings.
+        def run_pl_all(cmd,stop_event,line_cb):
+            self.assertIn('--yes-playlist',cmd)
+            self.assertIn('1:10001',cmd)
+            for i in range(125):
+                line_cb(json.dumps(dict(id=f'pl{str(i).zfill(9)}',title=f'Video {i}',playlist_title='Big List')))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run_pl_all):
+            d=p.list_videos('https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL6B3937A5D230E335',
+                            mode='shorts',page=4,limit=10,scope='page',from_video=True,playlist_all=True)
+            self.assertEqual(d['count'],125)
+            self.assertEqual(d['playlist_title'],'Big List')
+        with self.assertRaises(ValueError):
+            p.list_videos('https://www.youtube.com/@demo',playlist_all=True)
 
 
 class Extras(unittest.TestCase):

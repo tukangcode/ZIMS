@@ -70,7 +70,7 @@ def _compare(old, packaged, inputs, candidates, checks, stop):
     return rows
 
 
-def scan(archive_path, source, stop=None, *, limit=None, page=1, tab='auto', from_video=False):
+def scan(archive_path, source, stop=None, *, limit=None, page=1, tab='auto', from_video=False, all_playlist=False):
     """A dry run never extracts media, downloads streams, or publishes anything."""
     stop = stop or threading.Event()
     _check(stop)
@@ -84,14 +84,19 @@ def scan(archive_path, source, stop=None, *, limit=None, page=1, tab='auto', fro
         source = source.strip()
         if not source:
             raise ValueError('Enter a media folder, channel or URL')
-        online = source.startswith(('https://', 'http://', '@'))
+        online = source.startswith(('https://', 'http://', '@')) or bool(
+            re.fullmatch(r'(?:PL|UU|LL|FL|OLAK5uy_|RDCLAK5uy_)[\w-]{10,120}', source, re.ASCII)
+            and not Path(source).expanduser().exists())
         if online:
-            listing = P.list_videos(source, limit=limit or 50, page=page, mode=tab,
-                                    from_video=from_video, stop_event=stop)
+            if all_playlist:
+                listing = P.list_videos(source, scope='all', playlist_all=True, stop_event=stop)
+            else:
+                listing = P.list_videos(source, limit=limit or 50, page=page, mode=tab,
+                                        from_video=from_video, stop_event=stop)
             candidates = listing['videos']
         else:
-            if page != 1 or tab != 'auto' or from_video:
-                raise ValueError('Page and channel options require an online source')
+            if page != 1 or tab != 'auto' or from_video or all_playlist:
+                raise ValueError('Page, channel and playlist options require an online source')
             listing = P.scan_local_media_folder(str(Path(source).expanduser()))
             candidates = listing['videos'][:limit]
         if not candidates:

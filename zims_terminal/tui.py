@@ -260,14 +260,21 @@ def job_menu():
             continue
 
 
-def fetch_settings(tab, page, limit, from_video):
+def fetch_settings(tab, page, limit, from_video, all_playlist=False):
     while True:
-        action = menu('YouTube / media', [('tab', 'Tab  ' + tab), ('page', f'Page  {page}'),
-                      ('limit', f'Items per page  {limit}'),
-                      ('channel', 'Channel from video  ' + ('On' if from_video else 'Off')),
-                      ('done', 'Apply')])
+        opts = [('all_playlist', 'All playlist videos  ' + ('On' if all_playlist else 'Off'))]
+        if not all_playlist:
+            opts += [('tab', 'Tab  ' + tab), ('page', f'Page  {page}'),
+                     ('limit', f'Items per page  {limit}'),
+                     ('channel', 'Channel from video  ' + ('On' if from_video else 'Off'))]
+        opts.append(('done', 'Apply'))
+        action = menu('YouTube / media', opts)
         if action == 'done':
-            return tab, page, limit, from_video
+            return tab, page, limit, from_video, all_playlist
+        if action == 'all_playlist':
+            all_playlist = not all_playlist
+            if all_playlist:
+                from_video = False
         if action == 'tab':
             tab = menu('Channel tab', [(t, t.title()) for t in TABS])
         if action == 'channel':
@@ -288,6 +295,7 @@ def build_menu(kind, source):
     title, theme, picks = '', THEMES[0], []
     quality, subs = 'auto', False
     tab, page, from_video = 'auto', 1, False
+    all_playlist = kind == 'media' and jobs.is_playlist_source(source)
     phone = mobile.is_termux()
     low_memory, background = phone, False
     limit = 10 if kind == 'media' and jobs.online(source) else None
@@ -313,12 +321,16 @@ def build_menu(kind, source):
                 argv += ['--quality', quality]
             choices.append(('format', 'Quality  ' + quality))
             if limit:
-                listing += ['--limit', str(limit), '--page', str(page), '--tab', tab]
-                if from_video:
-                    listing.append('--from-video')
+                if all_playlist:
+                    listing.append('--all-playlist')
+                    choices.append(('settings', 'Fetch settings  All playlist videos'))
+                else:
+                    listing += ['--limit', str(limit), '--page', str(page), '--tab', tab]
+                    if from_video:
+                        listing.append('--from-video')
+                    choices.append(('settings', f'Fetch settings  {tab} p{page} ×{limit}'))
                 if subs:
                     argv.append('--subs')
-                choices.append(('settings', f'Fetch settings  {tab} p{page} ×{limit}'))
                 choices.append(('subs', 'Subtitles EN/ID  ' + ('On' if subs else 'Off')))
         argv.extend(listing[3:])
         if kind in ('books', 'media', 'web'):
@@ -373,7 +385,7 @@ def build_menu(kind, source):
             if action == 'subs':
                 subs = not subs
             if action == 'settings':
-                tab, page, limit, from_video = fetch_settings(tab, page, limit, from_video)
+                tab, page, limit, from_video, all_playlist = fetch_settings(tab, page, limit, from_video, all_playlist)
                 picks = []
             if action == 'pick':
                 if kind == 'books':

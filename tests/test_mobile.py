@@ -103,6 +103,21 @@ class Mobile(unittest.TestCase):
             args = cli.parser().parse_args(execute.call_args.args[0])
             self.assertEqual((args.tab, args.pick, args.quality), ('shorts', ['a'], '360p'))
 
+    def test_playlist_all_in_cli_and_tui(self):
+        from lilith import pipeline
+        pl_url = 'https://www.youtube.com/playlist?list=PL6B3937A5D230E335'
+        data = {'videos': [dict(id=f'vid{i:08d}', title=f'Ep {i}') for i in range(35)]}
+        with patch.object(pipeline, 'list_videos', return_value=data) as listing, \
+                patch.object(jobs.shutil, 'which', return_value='yt-dlp'):
+            items = jobs.media_items(pl_url, None, None, all_playlist=True)
+            self.assertEqual(len(items), 35)
+            self.assertTrue(listing.call_args.kwargs['playlist_all'])
+            with patch.object(tui, 'menu', side_effect=['run']), \
+                    patch.object(tui, 'execute') as execute:
+                tui.build_menu('media', pl_url)
+                args = cli.parser().parse_args(execute.call_args.args[0])
+                self.assertTrue(args.all_playlist)
+
     def test_background_real_build(self):
         folder = self.root / 'Books & Notes'
         folder.mkdir()

@@ -281,7 +281,8 @@ def _list_page(body, estimate=False, update_path=None):
                              scope=body.get('scope','page'),since=body.get('since',''),from_video=body.get('from_video') is True,
                              page=body.get('page',1),limit=body.get('limit',50),
                              progress=progress,stop_event=stop,
-                             source_plugin=body.get('source_plugin','auto'))
+                             source_plugin=body.get('source_plugin','auto'),
+                             playlist_all=body.get('playlist_all') is True)
     finally:
         with LIST_LOCK:
             LIST_JOB.clear()
