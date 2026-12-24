@@ -211,5 +211,72 @@ class Extras(unittest.TestCase):
                 del archive
 
 
+class PauseAndDelay(unittest.TestCase):
+    def test_clamp_delay_and_cancel_sleep(self):
+        from lilith import server as ls
+        self.assertEqual(ls._clamp_delay(None), 0.0)
+        self.assertEqual(ls._clamp_delay(''), 0.0)
+        self.assertEqual(ls._clamp_delay(float('nan')), 0.0)
+        self.assertEqual(ls._clamp_delay(-5), 0.0)
+        self.assertEqual(ls._clamp_delay(5.5), 5.5)
+        self.assertEqual(ls._clamp_delay(999), 120.0)
+
+        ls.STOP_EVENT.clear()
+        ls.PAUSE_EVENT.clear()
+        ls.STOP_EVENT.set()
+        try:
+            with self.assertRaises(p.BuildCancelled):
+                ls._sleep_between_downloads(5.0, jitter=False, vid='v1', vtitle='Test')
+        finally:
+            ls.STOP_EVENT.clear()
+
+    def test_pause_resume_and_cancel_while_paused(self):
+        import time
+        from lilith import server as ls
+        ls.STOP_EVENT.clear()
+        ls.PAUSE_EVENT.clear()
+        with ls.JOB_LOCK:
+            ls.JOB.clear()
+            ls.JOB.update(ls._fresh_job())
+            ls.JOB.update(state='running', phase='downloading')
+
+        ls.PAUSE_EVENT.set()
+        done = threading.Event()
+        def worker():
+            ls._wait_if_paused('v1', 'Demo')
+            done.set()
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        for _ in range(40):
+            with ls.JOB_LOCK:
+                if ls.JOB['state'] == 'paused':
+                    break
+            time.sleep(0.02)
+        with ls.JOB_LOCK:
+            self.assertEqual(ls.JOB['state'], 'paused')
+        ls.PAUSE_EVENT.clear()
+        t.join(timeout=3)
+        self.assertTrue(done.is_set())
+        with ls.JOB_LOCK:
+            self.assertEqual(ls.JOB['state'], 'running')
+
+        # Cancelling while paused must wake up and raise BuildCancelled.
+        ls.PAUSE_EVENT.set()
+        cancelled = []
+        def worker_cancel():
+            try:
+                ls._wait_if_paused('v2', 'Demo2')
+            except p.BuildCancelled:
+                cancelled.append(True)
+        t2 = threading.Thread(target=worker_cancel, daemon=True)
+        t2.start()
+        time.sleep(0.05)
+        ls.STOP_EVENT.set()
+        t2.join(timeout=3)
+        ls.STOP_EVENT.clear()
+        ls.PAUSE_EVENT.clear()
+        self.assertEqual(cancelled, [True])
+
+
 if __name__=='__main__':
     unittest.main()

@@ -831,6 +831,28 @@
           </div>
         </div>
 
+        <div class="grid2" style="gap:10px;margin-top:8px">
+          <div class="field">
+            <label>Delay Between Downloads (anti-rate-limit)</label>
+            <div class="row" style="gap:8px;align-items:center">
+              <select id="encDelayPreset" style="flex:1">
+                <option value="0" selected>0s — No delay (fastest)</option>
+                <option value="2">2s — Light pause (Shorts / audio)</option>
+                <option value="5">5s — Balanced (long playlists)</option>
+                <option value="10">10s — Careful (strict rate limits)</option>
+                <option value="custom">Custom seconds…</option>
+              </select>
+              <input type="number" id="encDelaySec" value="0" min="0" max="120" step="0.5" style="width:82px" title="Seconds to wait after each online download (0–120)">
+            </div>
+          </div>
+          <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px">
+            <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+              <input type="checkbox" id="encDelayJitter" checked>
+              <span>+ random jitter (0–3s extra, avoids bot-like timing)</span>
+            </label>
+          </div>
+        </div>
+
         <div class="grid3 hidden" id="customEncFields" style="gap:8px">
           <div class="field">
             <label>CRF (18–42)</label>
@@ -925,6 +947,8 @@
       <div class="row-between" style="margin-bottom:14px">
         <div class="row">
           <button class="btn-pri" id="btnBuild">▶ Start Build ZIM</button>
+          <button class="btn-sec" id="btnPause" hidden>⏸ Pause</button>
+          <button class="btn-pri" id="btnResume" hidden>▶ Resume</button>
           <button class="btn-err" id="btnCancel" disabled>■ Cancel Build</button>
           <button class="btn-sec" id="btnRetryFailed" disabled>↻ Retry Failed</button>
           <button class="btn-ghost" id="btnRepackage" title="Rebuild manifest, categories &amp; ZIM from already-downloaded videos in this workspace">Repackage ZIM Only</button>
@@ -2730,6 +2754,8 @@ async function initInfo() {
         metadata_enabled: $('#encMetadata').checked,
         comments_enabled: $('#encComments').checked,
         cleanup_mode: $('#encCleanupMode').value,
+        delay_sec: Math.max(0, Math.min(120, Number($('#encDelaySec').value || 0))),
+        delay_jitter: $('#encDelayJitter').checked,
       },
       ai: {
         enabled: $('#buildAiAuto').checked,
@@ -2765,6 +2791,29 @@ async function initInfo() {
     const list = STATE.videos.filter(v => STATE.failedIds.has(v.id));
     if (!list.length) return toast('No failed videos to retry', 'info');
     startBuild(list);
+  };
+  $('#encDelayPreset').onchange = () => {
+    const v = $('#encDelayPreset').value;
+    if (v !== 'custom') $('#encDelaySec').value = v;
+  };
+  $('#encDelaySec').oninput = () => {
+    const v = String($('#encDelaySec').value).trim();
+    $('#encDelayPreset').value = ['0', '2', '5', '10'].includes(v) ? v : 'custom';
+  };
+  $('#btnPause').onclick = async () => {
+    $('#btnPause').disabled = true;
+    const r = await fetch('/api/pause', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (d.error) { $('#btnPause').disabled = false; return toast(d.error, 'warn'); }
+    toast('Pausing after current item…', 'info');
+  };
+  $('#btnResume').onclick = async () => {
+    $('#btnResume').disabled = true;
+    const r = await fetch('/api/resume', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (d.error) { $('#btnResume').disabled = false; return toast(d.error, 'warn'); }
+    toast('Resuming build…', 'ok');
+    startPoll();
   };
   $('#btnCancel').onclick = async () => {
     $('#btnCancel').disabled = true;
@@ -2810,7 +2859,7 @@ async function initInfo() {
       const r = await fetch('/api/job');
       const j = await r.json();
       renderJob(j);
-      if (j.state !== 'running') {
+      if (j.state !== 'running' && j.state !== 'paused') {
         clearInterval(STATE.pollTimer);
         STATE.pollTimer = null;
         if (j.state === 'done') refreshLibrary();
@@ -2828,20 +2877,26 @@ async function initInfo() {
 
   function renderJob(j) {
     const running = j.state === 'running';
-    $('#btnBuild').disabled = running;
-    $('#btnRepackage').disabled = running;
+    const paused = j.state === 'paused';
+    const active = running || paused;
+    $('#btnBuild').disabled = active;
+    $('#btnRepackage').disabled = active;
+    $('#btnPause').hidden = !running;
+    $('#btnPause').disabled = !running;
+    $('#btnResume').hidden = !paused;
+    $('#btnResume').disabled = !paused;
     const cleanup=j.cleanup;
-    $('#btnCancel').disabled = !running || (cleanup?.state === 'deleting');
+    $('#btnCancel').disabled = !active || (cleanup?.state === 'deleting');
     $('#btnCancel').textContent = cleanup?.state === 'waiting' ? ZimsUI.t('Keep cache') : ZimsUI.t('Cancel Build');
 
     STATE.failedIds = new Set(j.failed_ids || []);
-    $('#btnRetryFailed').disabled = running || STATE.failedIds.size === 0;
+    $('#btnRetryFailed').disabled = active || STATE.failedIds.size === 0;
 
     // Header dot & pill
-    $('#jobDot').className = 'dot ' + (running ? 'run' : j.state === 'done' ? 'ok' : j.state === 'error' ? 'err' : '');
-    const stText = running ? `Running · ${j.phase}` : j.state.toUpperCase();
+    $('#jobDot').className = 'dot ' + (running ? 'run' : paused ? 'warn' : j.state === 'done' ? 'ok' : j.state === 'error' ? 'err' : '');
+    const stText = running ? `Running · ${j.phase}` : paused ? 'PAUSED' : j.state.toUpperCase();
     $('#jobStatePill').textContent = stText;
-    $('#jobStatePill').className = 'pill ' + (running ? 'run' : j.state === 'done' ? 'ok' : (j.state === 'error' || j.state === 'cancelled') ? 'err' : '');
+    $('#jobStatePill').className = 'pill ' + (running ? 'run' : paused ? 'warn' : j.state === 'done' ? 'ok' : (j.state === 'error' || j.state === 'cancelled') ? 'err' : '');
 
     // Stepper
     const order = ['preparing', 'downloading', 'manifest', 'zim', 'done'];

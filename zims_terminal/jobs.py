@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import signal
@@ -179,14 +180,20 @@ def build_media(args, name, title, stop):
         preset = pipeline.PRESETS[args.quality]
         settings = {k: preset[k] for k in ('maxh', 'fps', 'crf', 'preset', 'audio')}
         settings['speed_mode'] = 'encode'
+    delay = max(0, min(120, int(getattr(args, 'delay', 0) or 0)))
     ws = pipeline.prepare_workspace(name)
     for i, item in enumerate(videos, 1):
         log(f'[{i}/{len(videos)}] {item["title"]}')
-        pipeline.fetch_video(item['id'], ws, title=item['title'], source_url=item.get('url', ''),
-                             local_path=item.get('local_path', ''), audio_only=args.audio_only,
-                             duration_hint=item.get('duration'), progress_cb=progress,
-                             threads=1 if args.low_memory else 0,
-                             subs_enabled=args.subs, log=log, stop_event=stop, **settings)
+        res = pipeline.fetch_video(item['id'], ws, title=item['title'], source_url=item.get('url', ''),
+                                   local_path=item.get('local_path', ''), audio_only=args.audio_only,
+                                   duration_hint=item.get('duration'), progress_cb=progress,
+                                   threads=1 if args.low_memory else 0,
+                                   subs_enabled=args.subs, log=log, stop_event=stop, **settings)
+        if delay > 0 and i < len(videos) and not item.get('local_path') and not (isinstance(res, dict) and res.get('skipped')):
+            wait = delay + random.uniform(0.0, min(3.0, delay * 0.4))
+            log(f'Waiting {wait:.1f}s before next download...')
+            if stop.wait(wait):
+                raise KeyboardInterrupt
     pipeline.build_manifest(ws, title, channel=videos[0].get('channel', ''), videos_spec=videos)
     project_settings = dict(preset='audio' if args.audio_only else args.quality or '720p',
                             speed_mode='fast_encode' if args.quality else 'smart_copy',

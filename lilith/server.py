@@ -12,6 +12,7 @@ import hmac
 import http.cookies
 import json
 import os
+import random
 import secrets
 import shutil
 import socket
@@ -253,6 +254,7 @@ def _fresh_job():
 JOB = _fresh_job()
 JOB_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
+PAUSE_EVENT = threading.Event()
 LAST_ZIM = {'filename': None, 'path': None}
 SERVER_REF = {'httpd': None}
 
@@ -493,8 +495,62 @@ def _recover_job(source, virtual=False):
             JOB.update(state='error', phase='', error=str(exc))
 
 
+def _clamp_delay(val):
+    try:
+        n = float(val or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if n != n:  # NaN
+        return 0.0
+    return max(0.0, min(120.0, n))
+
+
+def _wait_if_paused(vid='', vtitle=''):
+    if not PAUSE_EVENT.is_set():
+        return
+    with JOB_LOCK:
+        prev_state = JOB.get('state', 'running')
+        prev_phase = JOB.get('phase', 'downloading')
+        JOB.update(state='paused', phase='paused',
+                   current={'id': vid, 'title': vtitle, 'stage': 'paused', 'pct': 0.0,
+                            'detail': 'Paused by user'})
+    _log('⏸ Build paused. Click Resume to continue or Cancel to stop.', level='warn')
+    while PAUSE_EVENT.is_set():
+        if STOP_EVENT.wait(0.2):
+            PAUSE_EVENT.clear()
+            raise P.BuildCancelled('Build cancelled by user')
+    with JOB_LOCK:
+        if JOB.get('state') == 'paused':
+            JOB.update(state=prev_state, phase=prev_phase)
+    _log('▶ Build resumed.')
+
+
+def _sleep_between_downloads(delay_sec, jitter=True, vid='', vtitle=''):
+    wait = float(delay_sec)
+    if wait <= 0:
+        return
+    if jitter:
+        wait += random.uniform(0.0, min(3.0, wait * 0.4))
+    _log(f'⏳ Waiting {wait:.1f}s before next download…')
+    end = time.monotonic() + wait
+    while True:
+        _wait_if_paused(vid, vtitle)
+        rem = end - time.monotonic()
+        if rem <= 0:
+            break
+        with JOB_LOCK:
+            JOB['current'] = {
+                'id': vid, 'title': vtitle, 'stage': 'delay',
+                'pct': round(100.0 * (wait - rem) / max(wait, 0.01), 1),
+                'detail': f'Waiting {rem:.0f}s before next download…',
+            }
+        if STOP_EVENT.wait(min(0.25, rem)):
+            raise P.BuildCancelled('Build cancelled by user')
+
+
 def _build_job(payload):
     STOP_EVENT.clear()
+    PAUSE_EVENT.clear()
     try:
         name = (payload.get('name') or 'archive').strip()
         slug = P.slugify(name)
@@ -536,6 +592,8 @@ def _build_job(payload):
         subs_enabled = bool(enc.get('subs_enabled', False)) and not audio_only
         subs_langs = str(enc.get('subs_langs') or 'en.*,id.*')
         clean_ws = bool(enc.get('clean_workspace', False))
+        delay_sec = _clamp_delay(enc.get('delay_sec', 0))
+        delay_jitter = bool(enc.get('delay_jitter', True))
 
         ws = os.path.join(P.WORKSPACES, slug)
         checks = zim_project.FileChecks()
@@ -557,6 +615,7 @@ def _build_job(payload):
             vid = v['id']
             vtitle = v.get('title') or vid
             vdur = v.get('duration')
+            _wait_if_paused(vid, vtitle)
 
             with JOB_LOCK:
                 JOB['current'] = {'id': vid, 'title': vtitle, 'stage': 'download', 'pct': 0.0, 'detail': 'queued…'}
@@ -567,6 +626,7 @@ def _build_job(payload):
                     JOB['current'] = {'id': _vid, 'title': _vtitle, 'stage': stage, 'pct': float(pct), 'detail': detail}
                     _recalc_overall()
 
+            did_online_download = False
             try:
                 if vid in recovered:
                     size = recovered[vid].get('size')
@@ -592,6 +652,7 @@ def _build_job(payload):
                         progress_cb=_prog,
                         stop_event=STOP_EVENT,
                     )
+                    did_online_download = (not res.get('skipped')) and (not v.get('local_path'))
                 with JOB_LOCK:
                     if res.get('skipped'):
                         JOB['skipped'] += 1
@@ -614,6 +675,10 @@ def _build_job(payload):
                 JOB['current'] = {'id': vid, 'title': vtitle, 'stage': 'done', 'pct': 100.0, 'detail': ''}
                 _recalc_overall()
 
+            _wait_if_paused(vid, vtitle)
+            if idx < len(videos) and delay_sec > 0 and did_online_download:
+                _sleep_between_downloads(delay_sec, delay_jitter, vid, vtitle)
+
         if recovered and JOB['failed']:
             raise ValueError('New media failed. Retry the full selection to keep the recovered library intact.')
         videos, chip_order = _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts)
@@ -628,6 +693,7 @@ def _build_job(payload):
                                  project_settings=settings, checks=checks)
 
     except P.BuildCancelled:
+        PAUSE_EVENT.clear()
         _log('Build cancelled. Already downloaded videos remain cached in workspace.', level='warn')
         with JOB_LOCK:
             JOB.update(state='cancelled', phase='', error='Cancelled by user')
@@ -1359,10 +1425,11 @@ class H(BaseHTTPRequestHandler):
                 self._json({'error': str(exc)}, 400)
                 return
             with JOB_LOCK:
-                if JOB['state'] == 'running':
+                if JOB['state'] in ('running', 'paused'):
                     self._json({'error': 'A job is already running'}, 409)
                     return
                 STOP_EVENT.clear()
+                PAUSE_EVENT.clear()
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='preparing', started_at=time.time(),
@@ -1380,10 +1447,11 @@ class H(BaseHTTPRequestHandler):
                 self._json({'error': str(exc)}, 400)
                 return
             with JOB_LOCK:
-                if JOB['state'] == 'running':
+                if JOB['state'] in ('running', 'paused'):
                     self._json({'error': 'A job is already running'}, 409)
                     return
                 STOP_EVENT.clear()
+                PAUSE_EVENT.clear()
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='recover', started_at=time.time())
@@ -1392,9 +1460,10 @@ class H(BaseHTTPRequestHandler):
 
         elif path == '/api/build':
             with JOB_LOCK:
-                if JOB['state'] == 'running':
+                if JOB['state'] in ('running', 'paused'):
                     self._json({'error': 'A build is already running'}, 409)
                     return
+                PAUSE_EVENT.clear()
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='preparing', started_at=time.time())
@@ -1403,17 +1472,37 @@ class H(BaseHTTPRequestHandler):
 
         elif path == '/api/repackage':
             with JOB_LOCK:
-                if JOB['state'] == 'running':
+                if JOB['state'] in ('running', 'paused'):
                     self._json({'error': 'A build is already running'}, 409)
                     return
+                PAUSE_EVENT.clear()
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='preparing', started_at=time.time())
             threading.Thread(target=_repackage_job, args=(body,), daemon=True).start()
             self._json({'started': True})
 
+        elif path == '/api/pause':
+            with JOB_LOCK:
+                st = JOB.get('state')
+            if st in ('running', 'paused'):
+                PAUSE_EVENT.set()
+                self._json({'paused': True})
+            else:
+                self._json({'error': 'No active build to pause'}, 409)
+
+        elif path == '/api/resume':
+            with JOB_LOCK:
+                st = JOB.get('state')
+            if PAUSE_EVENT.is_set() or st == 'paused':
+                PAUSE_EVENT.clear()
+                self._json({'resumed': True})
+            else:
+                self._json({'error': 'Build is not paused'}, 409)
+
         elif path == '/api/cancel':
             STOP_EVENT.set()
+            PAUSE_EVENT.clear()
             self._json({'cancelling': True})
 
         elif path == '/api/job/clear-log':
@@ -1449,6 +1538,7 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/shutdown':
             self._json({'ok': True, 'message': 'Shutting down Lilith…'})
             STOP_EVENT.set()
+            PAUSE_EVENT.clear()
             with LIST_LOCK:
                 if LIST_JOB:
                     LIST_JOB['stop'].set()

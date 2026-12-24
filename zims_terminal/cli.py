@@ -114,6 +114,8 @@ def parser():
             quality.add_argument('--audio-only', action='store_true', help='Encode audio as AAC')
             quality.add_argument('--quality', choices=QUALITY, help='Encode to this maximum height')
             p.add_argument('--subs', action='store_true', help='Include available Indonesian and English subtitles')
+            p.add_argument('--delay', type=bounded(0, 120), default=0,
+                           help='Seconds to wait between online downloads (0-120, adds random jitter)')
     return root
 
 
