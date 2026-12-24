@@ -1656,7 +1656,7 @@ async function initInfo() {
     $('#dateControl').classList.toggle('hidden',range!=='since');
     $('#rangeHelp').classList.toggle('hidden',range==='page');
     if(resetTab) $('#channelTab').value = 'auto';
-    $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts';
+    $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts  or  .../playlist?list=...';
     $('#sourceHelp').textContent = ZimsUI.t(multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' : 'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.');
   }
   $('#fetchRange').onchange=()=>updateSourceAdapter();
@@ -1711,11 +1711,11 @@ async function initInfo() {
         return;
       }
       if(!d.videos?.length) throw new Error('No videos found');
-      const {added,dupes}=mergeVideos(d.videos,{channel:d.channel});
+      const {added,dupes}=mergeVideos(d.videos,{channel:d.channel,title:d.playlist_title||''});
       $('#listState').className='pill ok';
       $('#listState').textContent='+'+added+' · '+dupes+' '+ZimsUI.t('duplicates');
       const heading=document.createElement('strong');
-      heading.textContent=(d.channel||'Media source')+' · '+d.count+' '+ZimsUI.t('videos');
+      heading.textContent=(d.playlist_title||d.channel||'Media source')+' · '+d.count+' '+ZimsUI.t('videos');
       const list=document.createElement('ol');
       for(const v of d.videos.slice(0,4)){
         const li=document.createElement('li');

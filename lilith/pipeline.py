@@ -1318,6 +1318,20 @@ def clean_archived_cache(ws, archived_ids, stop_event=None):
     return result
 
 
+def _yt_playlist_id(url):
+    """Return the YouTube `list=` playlist ID from a YouTube URL, or ''."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+    except ValueError:
+        return ''
+    host = (parsed.hostname or '').lower()
+    if not (host in ('youtube.com', 'youtu.be', 'www.youtu.be', 'youtube-nocookie.com')
+            or host.endswith(('.youtube.com', '.youtube-nocookie.com'))):
+        return ''
+    lid = (urllib.parse.parse_qs(parsed.query).get('list') or [''])[0].strip()
+    return lid if re.fullmatch(r'[A-Za-z0-9_-]{2,128}', lid) else ''
+
+
 def _channel_sources(url, mode):
     if mode not in ('auto','videos','shorts','both'):
         raise ValueError('Invalid channel tab')
@@ -1325,6 +1339,8 @@ def _channel_sources(url, mode):
         url = 'https://' + url
     if re.fullmatch(r'UC[\w-]{22}',url,re.ASCII):
         url='https://www.youtube.com/channel/'+url
+    if re.fullmatch(r'(?:PL|UU|LL|FL|OLAK5uy_|RDCLAK5uy_)[\w-]{10,120}',url,re.ASCII):
+        url='https://www.youtube.com/playlist?list='+url
     if url.startswith('@'):
         url = 'https://www.youtube.com/' + url
     parsed = urllib.parse.urlsplit(url)
@@ -1404,8 +1420,10 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
         if rc or not cid: raise ValueError('Could not find the channel. Try another public video link.')
         _,sources=_channel_sources(cid,mode)
     bulk=scope!='page'
-    if bulk and (not yt or any(tab not in ('videos','shorts') for tab,_ in sources)):
-        raise ValueError('Choose a YouTube channel or enable Channel from video link.')
+    if bulk and (not yt or any(
+            not (tab in ('videos','shorts','streams') or (tab=='playlist' and _yt_playlist_id(target)))
+            for tab,target in sources)):
+        raise ValueError('Choose a YouTube channel, playlist, or enable Channel from video link.')
     if scope=='since':
         try:
             cutoff=datetime.date.fromisoformat(since).strftime('%Y%m%d')
@@ -1415,10 +1433,11 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
     start = (page-1)*limit+1
     if bulk:
         start,limit=1,10000
-    fields = '%(.{id,title,upload_date,duration,channel,uploader,playlist_channel,playlist_uploader,webpage_url,url,ie_key,extractor_key,_type,availability,description,is_live,live_status,has_drm})j'
+    fields = '%(.{id,title,upload_date,duration,channel,uploader,playlist_title,playlist_channel,playlist_uploader,webpage_url,url,ie_key,extractor_key,_type,availability,description,is_live,live_status,has_drm})j'
     seen, videos, warnings = set(), [], []
     counts={}
     resolved_channel=None
+    playlist_title=''
     for tab, target in sources:
         if resolved_channel:
             target=f'https://www.youtube.com/channel/{resolved_channel}/{tab}'
@@ -1429,7 +1448,7 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
                 progress(tab,len(videos)-before,0 if bulk else limit,[v['title'] for v in videos[before:before+4]])
         report()
         def consume(line):
-            nonlocal scanned, unknown
+            nonlocal scanned, unknown, playlist_title
             if not line.startswith('{'):
                 return
             try:
@@ -1462,19 +1481,26 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
             if vid in seen:
                 return
             seen.add(vid)
+            if tab=='playlist' and not playlist_title and e.get('playlist_title'):
+                playlist_title = str(e.get('playlist_title'))[:200]
             name = e.get('channel') or e.get('uploader') or e.get('playlist_channel') or e.get('playlist_uploader') or ''
             videos.append(dict(id=vid,url=link,source_tab=tab,upload_date=date,title=str(e.get('title') or vid)[:512],
                                channel=str(name)[:200],duration=_parse_duration(e.get('duration')),
                                desc=str(e.get('description') or '')[:300],tags=[]))
             report()
+        is_yt_playlist = yt and tab=='playlist' and bool(_yt_playlist_id(target))
         cmd = [YTDLP,'--ignore-config',*(([] if scope=='since' else ['--flat-playlist']) if yt else multisite.LIST_ARGS),'--lazy-playlist','--skip-download',
                '--no-warnings','--socket-timeout','12','--retries','1','--extractor-retries','1',
                '--playlist-items',f'{start}:{start+limit-1+int(bulk)}','--print',fields,*_ytdlp_cookie_args()]
         if scope=='since':
-            cmd += ['--dateafter',cutoff,'--break-on-reject']
+            cmd += ['--dateafter',cutoff]
+            if not is_yt_playlist:
+                cmd += ['--break-on-reject']
         if yt:
             cmd += ['--ignore-no-formats-error']
-            if tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):
+            if is_yt_playlist:
+                cmd += ['--yes-playlist']
+            elif tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):
                 cmd += ['--no-playlist']
         proxy = pool.next_proxy() if pool.active() and pool.apply_to_listing else None
         deadline = _Deadline(stop_event,7200 if scope=='since' else 1800 if bulk else 75)
@@ -1513,7 +1539,7 @@ def list_videos(url, proxy_pool=None, mode='auto', page=1, limit=50, stop_event=
         if unknown: warnings.append(f'{tab}: skipped {unknown} entries without upload dates.')
     if not videos:
         raise ValueError('; '.join(warnings) or ('No uploads found on or after this date.' if scope=='since' else '') or ('No video entries on this page. Check the URL, tab and page number.' if yt else 'No eligible media entries found. The site may be unsupported, the media unavailable/live/DRM-protected, or the page empty.'))
-    return dict(tab_counts=counts,channel=videos[0]['channel'],count=len(videos),videos=videos,warnings=warnings,source_plugin='youtube' if yt else multisite.ID)
+    return dict(tab_counts=counts,channel=videos[0]['channel'],playlist_title=playlist_title,count=len(videos),videos=videos,warnings=warnings,source_plugin='youtube' if yt else multisite.ID)
 
 
 # Estimates use metadata only, a sentinel item beyond the chosen cap, and no media downloads.
@@ -1559,7 +1585,8 @@ def estimate_youtube_library(url, mode='auto', cap=100, quality='720p', stop_eve
              '--no-warnings','--socket-timeout','10','--retries','0','--extractor-retries','0',
              '--playlist-items',f'1:{cap+1}','--ignore-no-formats-error',
              '--print','%(.{id,duration,playlist_count,ie_key,_type,availability,is_live,live_status})j',*_ytdlp_cookie_args()]
-        if tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):cmd+=['--no-playlist']
+        if tab=='playlist' and _yt_playlist_id(target):cmd+=['--yes-playlist']
+        elif tab=='playlist' and _YT_ID_RE.fullmatch(extract_video_id(target) or ''):cmd+=['--no-playlist']
         try:
             rc,_=_run_cancellable(cmd+['--',target],stop_event=deadline,line_cb=consume)
             finished=(rc==0 and received<=cap)

@@ -114,6 +114,51 @@ class Listing(unittest.TestCase):
         with patch.object(p,'_run_cancellable',side_effect=run):
             self.assertEqual(p.list_videos('@x/videos',limit=50)['count'],50)
 
+    def test_playlist_urls_bulk_and_watch_with_list(self):
+        self.assertEqual(p._channel_sources('PL6B3937A5D230E335','auto')[1],
+                         [('playlist','https://www.youtube.com/playlist?list=PL6B3937A5D230E335')])
+        def run_all(cmd,stop_event,line_cb):
+            self.assertIn('--yes-playlist',cmd)
+            self.assertNotIn('--no-playlist',cmd)
+            self.assertIn('1:10001',cmd)
+            for i in range(3):
+                line_cb(json.dumps(dict(id=f'vid0000000{i}',title=f'Item {i}',
+                                        playlist_title='Open Movies',playlist_channel='Blender')))
+            return 0,''
+        for u in [
+            'https://www.youtube.com/playlist?list=PL6B3937A5D230E335',
+            'https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL6B3937A5D230E335',
+            'https://youtu.be/aqz-KE-bpKQ?list=PL6B3937A5D230E335',
+            'PL6B3937A5D230E335',
+        ]:
+            with patch.object(p,'_run_cancellable',side_effect=run_all):
+                d=p.list_videos(u,scope='all')
+                self.assertEqual(d['count'],3)
+                self.assertEqual(d['tab_counts'],dict(playlist=3))
+                self.assertEqual(d['playlist_title'],'Open Movies')
+        # Date filter on playlists must NOT pass --break-on-reject (playlists aren't date-sorted).
+        def run_since(cmd,stop_event,line_cb):
+            self.assertIn('--yes-playlist',cmd)
+            self.assertIn('--dateafter',cmd)
+            self.assertNotIn('--break-on-reject',cmd)
+            line_cb(json.dumps(dict(id='a'*11,upload_date='20250101')))
+            line_cb(json.dumps(dict(id='b'*11,upload_date='20261220')))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run_since):
+            d=p.list_videos('https://www.youtube.com/playlist?list=PL6B3937A5D230E335',
+                            scope='since',since='2026-12-01')
+            self.assertEqual([v['id'] for v in d['videos']],['b'*11])
+        # Plain single video URL (without list=) still uses --no-playlist and rejects bulk.
+        def run_single(cmd,stop_event,line_cb):
+            self.assertIn('--no-playlist',cmd)
+            self.assertNotIn('--yes-playlist',cmd)
+            line_cb(json.dumps(dict(id='aqz-KE-bpKQ',title='Single')))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run_single):
+            self.assertEqual(p.list_videos('https://youtu.be/aqz-KE-bpKQ')['count'],1)
+        with self.assertRaises(ValueError):
+            p.list_videos('https://youtu.be/aqz-KE-bpKQ',scope='all')
+
 
 class Extras(unittest.TestCase):
     def test_opt_in_and_repackage(self):
