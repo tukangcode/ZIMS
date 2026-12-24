@@ -25,7 +25,7 @@ Gracias a quienes mantienen estos proyectos y nos ayudan a convertir sitios web,
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-**[Versión preliminar · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Galería](SHOWCASE.md) · [Solución de problemas de Linux](packaging/linux/README.md)
+**[Nueva versión preliminar · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[Changelog](CHANGELOG.md#es)** · [Galería](SHOWCASE.md) · [Solución de problemas de Linux](packaging/linux/README.md)
 
 ZIMS crea archivos ZIM de vídeos, audio, libros y sitios web para leerlos sin conexión en [Kiwix](https://kiwix.org/). **Código fuente 2.3.3** · [Cambios](CHANGELOG.md#es) · [Versión anterior](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
 

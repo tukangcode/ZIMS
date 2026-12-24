@@ -27,7 +27,9 @@ Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-**[Prarilis · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [Galeri](SHOWCASE.md) · [Pemecahan masalah Linux](packaging/linux/README.md)
+**[Prarilis Baru · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[Changelog](CHANGELOG.md#id)** · [Galeri](SHOWCASE.md) · [Pemecahan masalah Linux](packaging/linux/README.md)
+
+> **Prarilis Baru (`v2.3.3-beta.2` · Beta / Eksperimental):** Ambil semua video playlist YouTube (`--all-playlist`), **Pause/Resume** Lilith, **Jeda Download + jitter**, **Sound Alarm + audio kustom**, hardening FFmpeg, proxy SOCKS4/5 asli, pembaca komik `.cbz` + tema **Hanime**, modul resolver 2Captcha *(eksperimental)*, serta tool ZIM universal terpisah **[ZSpark](https://github.com/tukangcode/ZSpark)**. Lihat rincian lengkap di **[CHANGELOG.md](CHANGELOG.md#id)** (dan catatan uji coba di [ZIMSPARKT.md](ZIMSPARKT.md)).
 
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 

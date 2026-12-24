@@ -64,6 +64,7 @@
 
 ## Español
 
+- **2.3.3 Beta 2 (Preliminar / Beta)** — **Lilith:** captura completa de listas de YouTube (`--all-playlist`), **Pausa/Reanudar**, **retraso entre descargas + jitter** (`--delay`), **alarma sonora + audio personalizado** (`--alarm` en CLI/TUI) y endurecimiento de FFmpeg. **Luna:** correcciones de cómics `.cbz`/Markdown, proxy SOCKS4/5 real con `PySocks`, tema **Hanime**, vista previa de páginas en Method 2B y módulo 2Captcha *(experimental)*. Herramienta independiente **ZSpark**: https://github.com/tukangcode/ZSpark
 - **2.3.3** — Recuperación del canal por identificador exacto o enlace de vídeo. Selección por fecha o por pestaña completa, con filtros y recuentos separados.
 - **2.3.2** — Calculadora de páginas, guía de profundidad y miniaturas PDF/EPUB en los cuatro catálogos.
 - **2.3.1** — Comentarios junto al vídeo, limpieza opcional de caché y muestreo HTML. robots.txt se usa solo para localizar mapas.
@@ -74,6 +75,7 @@
 
 ## 简体中文
 
+- **2.3.3 Beta 2（测试预发布 / Beta）** — **Lilith：** 支持完整抓取 YouTube 播放列表（`--all-playlist`）、**暂停/继续**、**下载间隔 + 随机抖动**（`--delay`）、**声音提醒 + 自定义音频**（CLI/TUI 支持 `--alarm`）以及 FFmpeg 封装/转码加固。**Luna：** 修复多本 `.cbz` 漫画冲突与 Markdown 标题崩溃、真 `PySocks` SOCKS4/5 代理、**Hanime** 主题、Method 2B 页面预览选择以及实验性 2Captcha 模块。独立通用 ZIM 工具 **ZSpark**：https://github.com/tukangcode/ZSpark
 - **2.3.3** — 通过精确匹配用户名或视频链接查找频道。支持按日期或整个标签页获取，视频和 Shorts 分别统计和筛选。
 - **2.3.2** — 分页计算器、抓取深度指南和四种书库样式的 PDF/EPUB 封面缩略图。
 - **2.3.1** — 离线评论、可选缓存清理和 HTML 采样。robots.txt 仅用于发现站点地图。
@@ -84,6 +86,7 @@
 
 ## Русский
 
+- **2.3.3 Beta 2 (Предварительная сборка / Beta)** — **Lilith:** полный захват плейлистов YouTube (`--all-playlist`), **Пауза/Продолжение**, **задержка между загрузками + джиттер** (`--delay`), **звуковой сигнал + свой аудиофайл** (`--alarm` в CLI/TUI) и усиление FFmpeg. **Luna:** исправления комиксов `.cbz`/Markdown, настоящий `PySocks` SOCKS4/5 прокси, тема **Hanime**, предпросмотр страниц Method 2B и экспериментальный модуль 2Captcha. Отдельный универсальный инструмент **ZSpark**: https://github.com/tukangcode/ZSpark
 - **2.3.3** — Поиск канала по точному имени или ссылке на видео. Загрузка списка до выбранной даты или всей вкладки. Раздельные счётчики и фильтры видео и Shorts.
 - **2.3.2** — Калькулятор страниц, руководство по глубине обхода и обложки PDF/EPUB во всех четырёх каталогах.
 - **2.3.1** — Комментарии под видео, очистка кэша по выбору и выборка HTML. robots.txt используется только для поиска карт сайта.
