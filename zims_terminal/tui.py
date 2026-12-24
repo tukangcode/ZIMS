@@ -298,6 +298,7 @@ def build_menu(kind, source):
     all_playlist = kind == 'media' and jobs.is_playlist_source(source)
     phone = mobile.is_termux()
     low_memory, background = phone, False
+    delay, alarm = 0, False
     limit = 10 if kind == 'media' and jobs.online(source) else None
     pages, depth = 20, 2
     while True:
@@ -332,6 +333,9 @@ def build_menu(kind, source):
                 if subs:
                     argv.append('--subs')
                 choices.append(('subs', 'Subtitles EN/ID  ' + ('On' if subs else 'Off')))
+                if delay > 0:
+                    argv += ['--delay', str(delay)]
+                choices.append(('delay', 'Download delay   ' + (f'{delay}s (+jitter)' if delay else 'Off')))
         argv.extend(listing[3:])
         if kind in ('books', 'media', 'web'):
             argv.extend('--pick=' + key for key in picks)
@@ -340,9 +344,12 @@ def build_menu(kind, source):
                            ('pick', label + (f' ({len(picks)})' if picks else '')))
         if phone:
             choices.append(('low', 'Low RAM  ' + ('On' if low_memory else 'Off')))
+        choices.append(('alarm', 'Sound alarm  ' + ('On' if alarm else 'Off')))
         choices.append(('background', 'Background  ' + ('On' if background else 'Off')))
         if phone and not low_memory:
             argv.append('--no-low-memory')
+        if alarm:
+            argv.append('--alarm')
         if background:
             argv.append('--background')
         if exists:
@@ -365,6 +372,8 @@ def build_menu(kind, source):
                 return
             if action == 'low':
                 low_memory = not low_memory
+            if action == 'alarm':
+                alarm = not alarm
             if action == 'background':
                 background = not background
             if action == 'show':
@@ -384,6 +393,14 @@ def build_menu(kind, source):
                                [(q, q) for q in QUALITY])
             if action == 'subs':
                 subs = not subs
+            if action == 'delay':
+                pick_d = menu('Delay between online downloads (+ random jitter)',
+                              [(0, 'Off (0s)'), (2, '2s (Light)'), (5, '5s (Safe)'),
+                               (10, '10s (Slow)'), ('custom', 'Custom (0-120s)')])
+                if pick_d == 'custom':
+                    delay = int_prompt('Delay seconds (0-120)', delay, 0, 120)
+                else:
+                    delay = int(pick_d)
             if action == 'settings':
                 tab, page, limit, from_video, all_playlist = fetch_settings(tab, page, limit, from_video, all_playlist)
                 picks = []

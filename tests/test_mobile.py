@@ -118,6 +118,26 @@ class Mobile(unittest.TestCase):
                 args = cli.parser().parse_args(execute.call_args.args[0])
                 self.assertTrue(args.all_playlist)
 
+    def test_tui_delay_and_alarm_flags(self):
+        pl_url = 'https://www.youtube.com/playlist?list=PL6B3937A5D230E335'
+        with patch.object(tui, 'menu', side_effect=['delay', 5, 'alarm', 'run']), \
+                patch.object(tui, 'execute') as execute:
+            tui.build_menu('media', pl_url)
+            args = cli.parser().parse_args(execute.call_args.args[0])
+            self.assertEqual(args.delay, 5)
+            self.assertTrue(args.alarm)
+        # CLI build --alarm calls ring_alarm('done') on success and ring_alarm('error') on failure
+        with patch.object(jobs, 'build', return_value=None), \
+                patch.object(jobs, 'ring_alarm') as ring:
+            rc = cli.main(['build', 'books', str(self.root), '-o', str(self.root / 'a.zim'), '--alarm'])
+            self.assertEqual(rc, 0)
+            ring.assert_called_once_with('done')
+        with patch.object(jobs, 'build', side_effect=RuntimeError('boom')), \
+                patch.object(jobs, 'ring_alarm') as ring:
+            rc = cli.main(['build', 'books', str(self.root), '-o', str(self.root / 'a.zim'), '--alarm'])
+            self.assertEqual(rc, 1)
+            ring.assert_called_once_with('error')
+
     def test_background_real_build(self):
         folder = self.root / 'Books & Notes'
         folder.mkdir()

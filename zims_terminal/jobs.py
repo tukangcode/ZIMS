@@ -261,6 +261,27 @@ def publish(staged, target, force):
         raise
 
 
+def ring_alarm(kind='done'):
+    """Play a gentle system beep or terminal bell when a CLI/TUI build finishes or fails."""
+    if os.environ.get('ZIMS_NO_ALARM') == '1':
+        return
+    if os.name == 'nt' and sys.stdout.isatty():
+        try:
+            import winsound
+            tones = ((880, 140), (1175, 220)) if kind == 'done' else ((440, 180), (349, 260))
+            for freq, ms in tones:
+                winsound.Beep(freq, ms)
+            return
+        except Exception:
+            pass
+    try:
+        if sys.stderr.isatty():
+            sys.stderr.write('\a' if kind == 'done' else '\a\a')
+            sys.stderr.flush()
+    except OSError:
+        pass
+
+
 def build(args):
     if not args.source.strip():
         raise ValueError('A source is required')

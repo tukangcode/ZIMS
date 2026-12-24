@@ -42,7 +42,7 @@ The launchers preserve your working directory. You can also use
 
 ## Build your first offline bookshelf
 
-1. Put a few PDF, EPUB, Markdown or TXT files in a folder called `Books`.
+1. Put a few PDF, EPUB, CBZ/ZIP comic, Markdown or TXT files in a folder called `Books`.
 2. Open the menu, press **1**, type `Books` and press **Enter**. Use **Tab** to complete a path.
 3. Choose **Items** to review documents. Use the arrows to move, **Space** to toggle a document and **Enter** to accept. All files start selected.
 4. Set a title, output path or theme. The review shows the command you can reuse next time.
@@ -265,21 +265,23 @@ zims build books --help
 zims list media "@Channel" --tab videos --page 1 --limit 5
 zims list web https://example.org/ --max-pages 5 --depth 1
 zims jobs
-zims build books "./Books" --theme minimal -o "./Library/Books.zim"
+zims build books "./Books" --theme hanime -o "./Library/Comics.zim"
 zims build books "./Books" --pick "Manual.pdf" --pick "Notes/week 1.md" -o course.zim
 zims build html "./Saved Pages" --title "Local lessons" -o lessons.zim
 zims build warc "./capture.warc.gz" -o site.zim
 zims build web "https://example.org/" --max-pages 20 --depth 2 -o web.zim
 zims build media "./Recordings" --audio-only -o audio.zim
-zims build media "@Channel" --limit 5 -o channel.zim
+zims build media "@Channel" --limit 5 --delay 5 --alarm -o channel.zim
+zims build media "https://www.youtube.com/playlist?list=PL..." --all-playlist --delay 3 --alarm -o playlist.zim
 zims verify "./Library/Books.zim"
 zims serve "./Library" --port 8443
 zims gui
 ```
 
 - **Builds** use an isolated temporary workspace on the destination volume. Leave room for the input, temporary files, the new archive and any previous output. The default output is derived from the source and written in the current directory. Use `-o` for a specific path. An existing archive requires `--force` or confirmation in the menu. The replacement is verified before publication. GUI workspaces, credentials and cached downloads are separate.
-- **Books** support the `kindle`, `minimal`, `openlibrary` and `gutenberg` themes. Use forward slashes in relative `--pick` paths.
-- **Fetch / select** previews videos or HTML pages. Toggle items with Space and commit the selection with Enter. CLI users can repeat `--pick` with IDs or exact page URLs. Explicit page picks replace recursive crawling. Media supports `--tab`, `--page`, `--from-video`, `--quality` and `--subs`.
+- **Books** support PDF, EPUB, `.cbz`/`.zip` comics, Markdown and TXT, with the `kindle`, `minimal`, `openlibrary`, `gutenberg` and `hanime` themes. Use forward slashes in relative `--pick` paths.
+- **Fetch / select** previews videos or HTML pages. Toggle items with Space and commit the selection with Enter. CLI users can repeat `--pick` with IDs or exact page URLs. Explicit page picks replace recursive crawling. Media supports `--tab`, `--page`, `--from-video`, `--all-playlist` (captures all playlist items, ignoring tab/page/limit), `--quality`, `--subs`, `--delay` (0–120s pause + random jitter between online downloads) and `--alarm` (beeps/rings terminal bell on completion or error).
+- **TUI Review options**: the interactive keyboard menu includes **Download delay** (`0s / 2s / 5s / 10s / Custom`), **Sound alarm** (`On / Off`), and **Fetch settings → All playlist videos** alongside the live reusable CLI command preview.
 - **Web** starts at depth zero. Only archive content you may access. Luna's HTTP crawler stops on access challenges. Use a permitted WARC or WACZ capture for browser-rendered content.
 - **Media** accepts a local folder, HTTP(S) media URL or channel handle. The default is all matching local files or up to 10 online items. Online listing uses yt-dlp and depends on the provider. Use **Items** in the menu to select IDs. If selected IDs disappear before download, the build stops.
 - **Serve** scans the specified folder and up to two subfolder levels. Desktop sessions watch for changes. On Termux, Kiwix receives an explicit file list. Restart the server to refresh it. Open the printed address to read the library. The default is local HTTP on 127.0.0.1. `--lan` shares the catalog on all IPv4 interfaces without a password. Use only on a trusted network.

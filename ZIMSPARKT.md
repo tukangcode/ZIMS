@@ -1,8 +1,22 @@
-# ZIMSparkt test build
+# ZIMSparkt Beta Test Build (`v2.3.3-beta.2`)
 
-Experimental Lilith round trip based on commit `0ce0c5f`. Use copies of
-your media for testing. Keep the original ZIM until the new edition has
-been checked in your reader.
+Community testing and debugging pre-release for **ZIMSparkt** (most new features are **beta / experimental**). Use copies of your media for testing and keep original ZIMs until rebuilt editions have been verified in your reader.
+
+## What's New to Test
+
+- **Lilith (YouTube & Media → ZIM):**
+  - Full YouTube playlist fetching (`playlist?list=...`, `watch?v=...&list=...`, `youtu.be/...?list=...`, `PL...`) + **"Capture all playlist videos"** (`--all-playlist`).
+  - **Pause / Resume** active builds in Web UI (`/api/pause`, `/api/resume`).
+  - **Download Delay (+ random jitter)** in Web UI, CLI (`--delay 0..120`), and TUI (*Download delay*).
+  - **Sound Alarm + Custom Audio** in Web UI (offline Web Audio chimes + custom MP3/WAV/OGG/M4A upload for Done and Error) and `--alarm` / *Sound alarm* in CLI/TUI.
+  - **FFmpeg Remux/Encode Hardening** (`-map 0:v:0 -map 0:a:0? -sn -dn`, corrupt-packet tolerance, direct HTTPS priority, 1× automatic re-download fallback, and clean unfiltered error logs).
+- **Luna (Web & Document Archiver):**
+  - Real `PySocks` **SOCKS4/SOCKS5** proxy transport (bundled in Windows CI) and Lilith SOCKS5 handshake probing.
+  - **Method 5** `.cbz`/`.zip` comic archives with built-in offline manga reader, multi-comic collision/ordering fixes, Markdown heading fix, and **Hanime** theme (`--theme hanime`).
+  - **Method 2B** interactive page preview & selection (`preview_only`, `page_urls`) + `ZIMS_LOW_MEMORY=1` support.
+  - **2Captcha / Captcha Resolver** integration (*experimental*).
+- **Standalone ZSpark Companion (Experimental):**
+  - Independent universal ZIM `verify` / `inspect` / `extract` / `pack` / `repack` / `split` tool (CLI + TUI + lightweight Web UI): https://github.com/tukangcode/ZSpark
 
 ## Pick a package
 

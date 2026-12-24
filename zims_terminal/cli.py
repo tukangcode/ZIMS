@@ -104,6 +104,7 @@ def parser():
         p.add_argument('--low-memory', action=argparse.BooleanOptionalAction, default=mobile.is_termux(),
                        help='One ZIM worker, one video encoding thread, no book covers (default on Termux)')
         p.add_argument('--background', action='count', default=0, help='Run separately and print a private log path')
+        p.add_argument('--alarm', action='store_true', help='Ring a terminal/system alarm when the build finishes or fails')
         source_options(p, name)
         if name in ('books', 'media', 'web'):
             p.add_argument('--pick', action='append', help='Include a document path, media ID or exact page URL (repeatable)')
@@ -227,7 +228,16 @@ def main(argv=None):
             elif os.environ.get('ZIMS_BUILD_LOG'):
                 background.run(os.environ['ZIMS_BUILD_LOG'], args)
             else:
-                jobs.build(args)
+                try:
+                    jobs.build(args)
+                except KeyboardInterrupt:
+                    raise
+                except Exception:
+                    if getattr(args, 'alarm', False):
+                        jobs.ring_alarm('error')
+                    raise
+                if getattr(args, 'alarm', False):
+                    jobs.ring_alarm('done')
         return 0
     except KeyboardInterrupt:
         print('Cancelled.', file=sys.stderr)
