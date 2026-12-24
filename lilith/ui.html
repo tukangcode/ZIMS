@@ -423,6 +423,7 @@
       <span class="hpill" id="hDisk" title="Free disk space in output folder">Disk</span>
     </div>
     <button class="btn-ghost btn-sm" id="btnOpenCookiesModal" title="Configure YouTube Cookies &amp; Update yt-dlp">🍪 Cookies / yt-dlp</button>
+    <button class="btn-ghost btn-sm" id="btnOpenSoundModal" title="Configure Sound Alarm notifications &amp; custom audio">🔔 Alarm</button>
     <button class="btn-ghost btn-sm" id="btnOpenProxyModal" title="Configure Proxy / Proxy Pool for YouTube downloads">🌐 Proxy</button>
     <button class="btn-ghost btn-sm" id="btnOpenAuthModal" title="Configure Secure Login Page">🔒 Login</button>
     <button class="btn-acc2 btn-sm" id="btnOpenAiModal" title="Configure AI Categorization provider &amp; model">✨ AI</button>
@@ -935,6 +936,8 @@
           <span><b>✨ Auto-categorize uncategorized videos with AI during build</b> (uses full downloaded YouTube descriptions &amp; tags)</span>
         </label>
         <div class="row" style="gap:8px">
+          <span class="pill" id="buildSoundPill">🔔 Alarm ON</span>
+          <button class="btn-ghost btn-xs" type="button" id="btnBuildSoundCfg">Sound Alarm →</button>
           <span class="pill" id="buildProxyPill">Direct IP</span>
           <button class="btn-ghost btn-xs" type="button" id="btnBuildProxyCfg">Proxy Pool →</button>
           <button class="btn-ghost btn-xs" type="button" id="btnBuildAiCfg">Configure AI →</button>
@@ -1288,6 +1291,73 @@
   </div>
 </div>
 
+<!-- ==================== SOUND ALARM MODAL ==================== -->
+<div class="modal-bg hidden" id="soundModalBg">
+  <div class="modal">
+    <div class="panel-h">
+      <h2>🔔 Sound Alarm &amp; Custom Audio</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseSoundModal">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--mut);margin:0 0 12px">
+      Play an audio notification when a build finishes or when something goes wrong. Uses built-in offline chimes by default, or upload your own MP3 / WAV / OGG / M4A (max 5 MB).
+    </p>
+    <div style="margin-bottom:12px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <div class="row-between" style="margin-bottom:8px">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="sndEnabled" checked> <b>Enable Sound Alarm</b>
+        </label>
+        <div class="row" style="gap:8px;align-items:center">
+          <span style="font-size:12px;color:var(--mut)">Volume</span>
+          <input type="range" id="sndVolume" min="0" max="100" value="80" style="width:110px">
+          <span id="sndVolumeLbl" style="font-size:12px;min-width:34px;text-align:right">80%</span>
+        </div>
+      </div>
+      <div class="row" style="gap:14px;flex-wrap:wrap;font-size:12.5px">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="sndOnDone" checked> Build / ZIM finished
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="sndOnError" checked> Build failed / error
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="sndOnVideoFail" checked> Single video failed
+        </label>
+      </div>
+    </div>
+
+    <div class="field" style="padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <div class="row-between" style="margin-bottom:6px">
+        <label style="margin:0"><b>✓ Completion Alarm Sound</b></label>
+        <span class="pill" id="sndDoneStatus">Built-in Chime</span>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input type="file" id="sndDoneFile" accept=".mp3,.wav,.ogg,.m4a,.webm,.flac,.aac,audio/*" style="flex:1;min-width:170px">
+        <button class="btn-sec btn-xs" type="button" id="btnUploadSndDone">Upload</button>
+        <button class="btn-ok btn-xs" type="button" id="btnTestSndDone">▶ Test</button>
+        <button class="btn-ghost btn-xs hidden" type="button" id="btnResetSndDone">Reset Default</button>
+      </div>
+    </div>
+
+    <div class="field" style="padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <div class="row-between" style="margin-bottom:6px">
+        <label style="margin:0"><b>⚠ Error / Failure Alarm Sound</b></label>
+        <span class="pill" id="sndErrorStatus">Built-in Alert</span>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input type="file" id="sndErrorFile" accept=".mp3,.wav,.ogg,.m4a,.webm,.flac,.aac,audio/*" style="flex:1;min-width:170px">
+        <button class="btn-sec btn-xs" type="button" id="btnUploadSndError">Upload</button>
+        <button class="btn-err btn-xs" type="button" id="btnTestSndError">▶ Test</button>
+        <button class="btn-ghost btn-xs hidden" type="button" id="btnResetSndError">Reset Default</button>
+      </div>
+    </div>
+
+    <div class="row-between" style="margin-top:14px">
+      <button class="btn-ghost btn-sm" id="btnCancelSoundModal">Cancel</button>
+      <button class="btn-pri btn-sm" id="btnSaveSound">Save Alarm Settings</button>
+    </div>
+  </div>
+</div>
+
 <!-- ==================== LOGIN & SECURITY MODAL ==================== -->
 <div class="modal-bg hidden" id="authModalBg">
   <div class="modal">
@@ -1372,6 +1442,10 @@
     aiConfig: {},
     proxyConfig: {},
     authConfig: {},
+    soundConfig: { enabled: true, on_done: true, on_error: true, on_video_fail: true, volume: 0.8 },
+    lastJobState: null,
+    lastFailedCount: 0,
+    lastFailBeepAt: 0,
     pollTimer: null,
     activePopover: null,
   };
@@ -1572,8 +1646,10 @@ async function initInfo() {
     try {
       const r = await fetch('/api/job');
       const j = await r.json();
+      STATE.lastJobState = j.state || 'idle';
+      STATE.lastFailedCount = Number(j.failed || 0);
       renderJob(j);
-      if (j.state === 'running') startPoll();
+      if (j.state === 'running' || j.state === 'paused') startPoll();
     } catch (e) {}
   }
 
@@ -2419,12 +2495,187 @@ async function initInfo() {
       STATE.aiConfig = d.ai || {};
       STATE.proxyConfig = d.proxy || {};
       STATE.authConfig = d.auth || {};
+      STATE.soundConfig = Object.assign({ enabled: true, on_done: true, on_error: true, on_video_fail: true, volume: 0.8 }, d.sound || {});
       if (d.providers) STATE.aiProviders = d.providers;
       syncAiModalUI();
       syncProxyUI();
       syncAuthUI();
+      syncSoundUI();
     } catch (e) {}
   }
+
+  /* ================= Sound Alarm Engine (Web Audio + Custom Audio) ================= */
+  let _audioCtx = null;
+  let _activeAudioEl = null;
+
+  function unlockAudioContext() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!_audioCtx) _audioCtx = new AC();
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      return _audioCtx;
+    } catch (_) { return null; }
+  }
+
+  function playBuiltinAlarm(kind, volume = 0.8) {
+    const ctx = unlockAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + 0.02;
+    const vol = Math.max(0.02, Math.min(1.0, Number(volume) || 0.8));
+    const tone = (freq, start, dur, type = 'sine', gainPeak = 0.28) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainPeak * vol), start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    };
+    if (kind === 'done') {
+      // Pleasant ascending chime: C5 -> E5 -> G5 -> C6
+      tone(523.25, now + 0.00, 0.22, 'triangle', 0.30);
+      tone(659.25, now + 0.14, 0.22, 'triangle', 0.30);
+      tone(783.99, now + 0.28, 0.24, 'triangle', 0.32);
+      tone(1046.50, now + 0.42, 0.55, 'sine', 0.36);
+    } else {
+      // Clear dual alert tone for error / failure: A4 -> F4 (x2)
+      tone(440.0, now + 0.00, 0.18, 'sawtooth', 0.20);
+      tone(349.23, now + 0.20, 0.24, 'sawtooth', 0.22);
+      tone(440.0, now + 0.52, 0.18, 'sawtooth', 0.20);
+      tone(349.23, now + 0.72, 0.32, 'sawtooth', 0.22);
+    }
+  }
+
+  function playAlarm(kind, opts = {}) {
+    const s = STATE.soundConfig || {};
+    if (!opts.force && !s.enabled) return;
+    const vol = opts.volume !== undefined ? opts.volume : (s.volume ?? 0.8);
+    if (vol <= 0 && !opts.force) return;
+    const hasCustom = kind === 'done' ? !!s.has_custom_done : !!s.has_custom_error;
+    if (hasCustom) {
+      try {
+        if (_activeAudioEl) {
+          _activeAudioEl.pause();
+          _activeAudioEl = null;
+        }
+        const el = new Audio('/api/sound/' + kind + '?t=' + Date.now());
+        el.volume = Math.max(0.0, Math.min(1.0, Number(vol) || 0.8));
+        _activeAudioEl = el;
+        el.play().catch(() => playBuiltinAlarm(kind, vol));
+        return;
+      } catch (_) {}
+    }
+    playBuiltinAlarm(kind, vol);
+  }
+
+  function syncSoundUI() {
+    const s = STATE.soundConfig || {};
+    const on = s.enabled !== false;
+    const volPct = Math.round(Math.max(0, Math.min(1, Number(s.volume ?? 0.8))) * 100);
+    $('#sndEnabled').checked = on;
+    $('#sndOnDone').checked = s.on_done !== false;
+    $('#sndOnError').checked = s.on_error !== false;
+    $('#sndOnVideoFail').checked = s.on_video_fail !== false;
+    $('#sndVolume').value = String(volPct);
+    $('#sndVolumeLbl').textContent = volPct + '%';
+
+    const doneSt = $('#sndDoneStatus');
+    doneSt.textContent = s.has_custom_done ? ('Custom: ' + (s.custom_done_name || s.custom_done || 'audio')) : 'Built-in Chime';
+    doneSt.className = 'pill ' + (s.has_custom_done ? 'ok' : '');
+    $('#btnResetSndDone').classList.toggle('hidden', !s.has_custom_done);
+
+    const errSt = $('#sndErrorStatus');
+    errSt.textContent = s.has_custom_error ? ('Custom: ' + (s.custom_error_name || s.custom_error || 'audio')) : 'Built-in Alert';
+    errSt.className = 'pill ' + (s.has_custom_error ? 'ok' : '');
+    $('#btnResetSndError').classList.toggle('hidden', !s.has_custom_error);
+
+    const hdrBtn = $('#btnOpenSoundModal');
+    if (hdrBtn) {
+      hdrBtn.textContent = (on ? '🔔 ' : '🔕 ') + ZimsUI.t('Alarm');
+      hdrBtn.style.borderColor = on ? 'var(--ok)' : '';
+      hdrBtn.style.color = on ? 'var(--ok)' : '';
+    }
+    const bp = $('#buildSoundPill');
+    if (bp) {
+      bp.textContent = on ? '🔔 Alarm ON' : '🔕 Alarm OFF';
+      bp.className = 'pill ' + (on ? 'ok' : '');
+    }
+  }
+
+  const openSoundModal = () => { syncSoundUI(); $('#soundModalBg').classList.remove('hidden'); };
+  const closeSoundModal = () => $('#soundModalBg').classList.add('hidden');
+  $('#btnOpenSoundModal').onclick = $('#btnBuildSoundCfg').onclick = openSoundModal;
+  $('#btnCloseSoundModal').onclick = $('#btnCancelSoundModal').onclick = closeSoundModal;
+  $('#soundModalBg').onclick = e => { if (e.target === $('#soundModalBg')) closeSoundModal(); };
+  $('#sndVolume').oninput = () => { $('#sndVolumeLbl').textContent = $('#sndVolume').value + '%'; };
+
+  $('#btnTestSndDone').onclick = () => playAlarm('done', { force: true, volume: Number($('#sndVolume').value || 80) / 100 });
+  $('#btnTestSndError').onclick = () => playAlarm('error', { force: true, volume: Number($('#sndVolume').value || 80) / 100 });
+
+  async function uploadCustomSound(kind, fileInputId) {
+    const f = $(fileInputId).files[0];
+    if (!f) return toast('Choose an audio file first (MP3, WAV, OGG, M4A)', 'warn');
+    if (f.size > 5 * 1024 * 1024) return toast('Audio file exceeds 5 MB limit', 'err');
+    const dataUrl = await new Promise((resolve, reject) => {
+      const rd = new FileReader();
+      rd.onload = () => resolve(String(rd.result || ''));
+      rd.onerror = () => reject(new Error('Could not read audio file'));
+      rd.readAsDataURL(f);
+    });
+    const r = await fetch('/api/sound/' + kind, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ filename: f.name, data_b64: dataUrl }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return toast(d.error || 'Upload failed', 'err');
+    STATE.soundConfig = Object.assign({}, STATE.soundConfig, d.sound || {});
+    $(fileInputId).value = '';
+    syncSoundUI();
+    toast(`🔔 Custom ${kind} sound uploaded: ${f.name}`, 'ok');
+    playAlarm(kind, { force: true, volume: Number($('#sndVolume').value || 80) / 100 });
+  }
+
+  async function resetCustomSound(kind) {
+    const r = await fetch('/api/sound/' + kind, { method: 'DELETE' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return toast(d.error || 'Reset failed', 'err');
+    STATE.soundConfig = Object.assign({}, STATE.soundConfig, d.sound || {});
+    syncSoundUI();
+    toast(`Reset ${kind} alarm to built-in sound`, 'info');
+  }
+
+  $('#btnUploadSndDone').onclick = () => uploadCustomSound('done', '#sndDoneFile').catch(e => toast(e.message, 'err'));
+  $('#btnUploadSndError').onclick = () => uploadCustomSound('error', '#sndErrorFile').catch(e => toast(e.message, 'err'));
+  $('#btnResetSndDone').onclick = () => resetCustomSound('done');
+  $('#btnResetSndError').onclick = () => resetCustomSound('error');
+
+  $('#btnSaveSound').onclick = async () => {
+    try {
+      const r = await fetch('/api/config', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          sound: {
+            enabled: $('#sndEnabled').checked,
+            on_done: $('#sndOnDone').checked,
+            on_error: $('#sndOnError').checked,
+            on_video_fail: $('#sndOnVideoFail').checked,
+            volume: Number($('#sndVolume').value || 80) / 100,
+          },
+        }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      STATE.soundConfig = Object.assign({}, STATE.soundConfig, d.sound || {});
+      syncSoundUI();
+      closeSoundModal();
+      toast(STATE.soundConfig.enabled ? '🔔 Sound alarm settings saved!' : '🔕 Sound alarm muted', 'ok');
+    } catch (e) { toast('Save failed: ' + e.message, 'err'); }
+  };
 
   function syncProxyUI() {
     const p = STATE.proxyConfig || {};
@@ -2773,6 +3024,7 @@ async function initInfo() {
 
   async function startBuild(videoList) {
     if (!videoList.length) return toast('Select at least one video first', 'warn');
+    unlockAudioContext();
     const payload = collectBuildPayload(videoList);
     $('#resultBox').classList.add('hidden');
     const r = await fetch('/api/build', {
@@ -2823,6 +3075,7 @@ async function initInfo() {
   $('#btnRepackage').onclick = async () => {
     const slug = slugify($('#mSlug').value.trim() || $('#mTitle').value.trim());
     if (!slug) return toast('Enter the ZIM Filename Slug of an existing workspace', 'warn');
+    unlockAudioContext();
     const sel = STATE.videos.filter(v => v.selected);
     const payload = collectBuildPayload(sel);
     payload.slug = slug;
@@ -2876,6 +3129,30 @@ async function initInfo() {
   }
 
   function renderJob(j) {
+    // Sound alarm notifications on state transitions & individual video failures
+    const prevState = STATE.lastJobState;
+    const prevFail = Number(STATE.lastFailedCount || 0);
+    const curFail = Number(j.failed || 0);
+    const snd = STATE.soundConfig || {};
+    if (prevState !== null && snd.enabled !== false) {
+      const wasActive = prevState === 'running' || prevState === 'paused';
+      if (wasActive && j.state === 'done' && snd.on_done !== false) {
+        playAlarm('done');
+        toast('🔔 Build finished!', 'ok');
+      } else if (wasActive && j.state === 'error' && snd.on_error !== false) {
+        playAlarm('error');
+        toast('⚠ Build encountered an error!', 'err');
+      } else if (j.state === 'running' && curFail > prevFail && snd.on_video_fail !== false) {
+        const nowMs = Date.now();
+        if (nowMs - STATE.lastFailBeepAt > 3000) {
+          STATE.lastFailBeepAt = nowMs;
+          playAlarm('error');
+        }
+      }
+    }
+    STATE.lastJobState = j.state || 'idle';
+    STATE.lastFailedCount = curFail;
+
     const running = j.state === 'running';
     const paused = j.state === 'paused';
     const active = running || paused;

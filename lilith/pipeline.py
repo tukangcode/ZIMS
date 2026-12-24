@@ -286,6 +286,17 @@ DEFAULT_CONFIG = {
         'file_path': '',          # path to Netscape cookies.txt
         'browser': '',            # chrome | edge | firefox | brave
     },
+    'sound': {
+        'enabled': True,
+        'on_done': True,
+        'on_error': True,
+        'on_video_fail': True,
+        'volume': 0.8,
+        'custom_done': '',
+        'custom_done_name': '',
+        'custom_error': '',
+        'custom_error_name': '',
+    },
 }
 
 AI_PROVIDER_DEFAULTS = {
@@ -303,8 +314,9 @@ def load_config():
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     if os.path.exists(CONFIG_PATH):
         try:
-            saved = json.load(open(CONFIG_PATH, encoding='utf-8'))
-            for section in ('ai', 'proxy', 'auth', 'cookies'):
+            with open(CONFIG_PATH, encoding='utf-8') as fh:
+                saved = json.load(fh)
+            for section in ('ai', 'proxy', 'auth', 'cookies', 'sound'):
                 if isinstance(saved.get(section), dict):
                     cfg[section].update(saved[section])
         except Exception:
@@ -359,6 +371,26 @@ def save_config(new_cfg):
             except ValueError:
                 pass
         cfg['cookies'].update(ck_in)
+    if isinstance(new_cfg.get('sound'), dict):
+        sn_in = dict(new_cfg['sound'])
+        for bkey in ('enabled', 'on_done', 'on_error', 'on_video_fail'):
+            if bkey in sn_in:
+                sn_in[bkey] = bool(sn_in[bkey])
+        if 'volume' in sn_in:
+            try:
+                vol = float(sn_in['volume'])
+                if vol != vol:  # NaN
+                    vol = 0.8
+            except (TypeError, ValueError):
+                vol = 0.8
+            sn_in['volume'] = round(max(0.0, min(1.0, vol)), 2)
+        for skey in ('custom_done', 'custom_error'):
+            if skey in sn_in:
+                sn_in[skey] = os.path.basename(str(sn_in[skey] or '').strip())
+        for nkey in ('custom_done_name', 'custom_error_name'):
+            if nkey in sn_in:
+                sn_in[nkey] = str(sn_in[nkey] or '').strip()[:120]
+        cfg['sound'].update(sn_in)
     with open(CONFIG_PATH, 'w', encoding='utf-8') as fh:
         json.dump(cfg, fh, ensure_ascii=False, indent=2)
     try:
@@ -367,6 +399,90 @@ def save_config(new_cfg):
     except OSError:
         pass
     return cfg
+
+
+# ---------------- Custom Sound Alarm Storage ----------------
+SOUND_MIMES = {
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.m4a': 'audio/mp4',
+    '.webm': 'audio/webm',
+    '.flac': 'audio/flac',
+    '.aac': 'audio/aac',
+}
+MAX_SOUND_BYTES = 5 * 1024 * 1024  # 5 MiB
+
+
+def _sounds_dir():
+    return os.path.join(ROOT, 'sounds')
+
+
+def get_custom_sound_path(kind):
+    if kind not in ('done', 'error'):
+        return None
+    cfg = load_config()
+    fname = os.path.basename(str((cfg.get('sound') or {}).get('custom_' + kind) or '').strip())
+    if not fname:
+        return None
+    sdir = os.path.abspath(_sounds_dir())
+    cand = os.path.abspath(os.path.join(sdir, fname))
+    try:
+        if os.path.normcase(os.path.commonpath([sdir, cand])) != os.path.normcase(sdir):
+            return None
+    except ValueError:
+        return None
+    if os.path.isfile(cand) and os.path.splitext(cand)[1].lower() in SOUND_MIMES:
+        return cand
+    return None
+
+
+def save_custom_sound(kind, original_name, raw_bytes):
+    if kind not in ('done', 'error'):
+        raise ValueError('Invalid sound alarm kind (use "done" or "error")')
+    if not raw_bytes:
+        raise ValueError('Uploaded audio file is empty')
+    if len(raw_bytes) > MAX_SOUND_BYTES:
+        raise ValueError(f'Audio file is too large (max {MAX_SOUND_BYTES // (1024 * 1024)} MiB)')
+    orig = os.path.basename(str(original_name or '').strip())
+    ext = os.path.splitext(orig)[1].lower()
+    if ext not in SOUND_MIMES:
+        raise ValueError('Unsupported audio format. Use MP3, WAV, OGG, M4A, WEBM, FLAC, or AAC.')
+    sdir = _sounds_dir()
+    os.makedirs(sdir, exist_ok=True)
+    # Remove any previous custom file for this kind
+    for old in glob.glob(os.path.join(sdir, f'alarm_{kind}.*')):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    stored = f'alarm_{kind}{ext}'
+    dst = os.path.join(sdir, stored)
+    with open(dst, 'wb') as fh:
+        fh.write(raw_bytes)
+    return save_config({
+        'sound': {
+            'custom_' + kind: stored,
+            'custom_' + kind + '_name': orig[:120],
+        }
+    })
+
+
+def delete_custom_sound(kind):
+    if kind not in ('done', 'error'):
+        raise ValueError('Invalid sound alarm kind (use "done" or "error")')
+    sdir = _sounds_dir()
+    for old in glob.glob(os.path.join(sdir, f'alarm_{kind}.*')):
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    return save_config({
+        'sound': {
+            'custom_' + kind: '',
+            'custom_' + kind + '_name': '',
+        }
+    })
 
 
 # ---------------- Secure Password Hashing (PBKDF2-HMAC-SHA256) ----------------
@@ -1718,6 +1834,53 @@ _YTDLP_PCT_RE = re.compile(
 )
 
 
+_FFMPEG_PROG_PREFIXES = (
+    'frame=', 'fps=', 'stream_', 'bitrate=', 'total_size=',
+    'out_time_us=', 'out_time_ms=', 'out_time=',
+    'dup_frames=', 'drop_frames=', 'speed=', 'progress=',
+)
+
+
+def _clean_ffmpeg_err(tail, rc=None):
+    """Strip -progress pipe:1 key=value noise so real FFmpeg error lines are preserved."""
+    lines = [
+        ln.strip() for ln in (tail or '').splitlines()
+        if ln.strip() and not ln.strip().startswith(_FFMPEG_PROG_PREFIXES)
+    ]
+    cleaned = '\n'.join(lines).strip()
+    if cleaned:
+        return cleaned[-450:]
+    raw = (tail or '').strip()
+    if raw:
+        return raw[-300:]
+    return f'exit code {rc}' if rc is not None else 'unknown error'
+
+
+def _find_downloaded_src(ws, vid, target_ext):
+    """Pick the completed media file in ws/src for vid, ignoring partial/temp artifacts."""
+    exact = os.path.join(ws, 'src', vid + target_ext)
+    if os.path.isfile(exact) and os.path.getsize(exact) > 0:
+        return exact
+    cands = []
+    for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
+        base = os.path.basename(p).lower()
+        if base.startswith('.pending-') or base.endswith(('.part', '.ytdl', '.info.json')):
+            continue
+        if '.temp.' in base:
+            continue
+        if os.path.splitext(p)[1].lower() in LOCAL_MEDIA_EXTS and os.path.isfile(p):
+            try:
+                sz = os.path.getsize(p)
+            except OSError:
+                sz = 0
+            if sz > 0:
+                cands.append((sz, p))
+    if cands:
+        cands.sort(reverse=True)
+        return cands[0][1]
+    return exact
+
+
 def _is_mp4_h264_aac(info_dict, src_path):
     """Check yt-dlp info.json to see if stream is already browser/Kiwix-safe H.264 + AAC MP4."""
     if not src_path.lower().endswith('.mp4') or not isinstance(info_dict, dict):
@@ -1768,15 +1931,17 @@ def _archive_extras(vid, ws, url, proxy, captions, languages, comments, stop, lo
         import tempfile
         folder=os.path.join(ws,'subs')
         with tempfile.TemporaryDirectory(dir=folder) as tmp:
-            request([*_ytdlp_ffmpeg_args(),'--write-subs','--write-auto-subs',
-                     '--sub-langs',languages.strip(),'--convert-subs','vtt',
-                     '-o',os.path.join(tmp,vid+'.%(ext)s')],'captions')
+            ok_subs = request([*_ytdlp_ffmpeg_args(),'--write-subs','--write-auto-subs',
+                               '--sub-langs',languages.strip(),'--convert-subs','vtt',
+                               '-o',os.path.join(tmp,vid+'.%(ext)s')],'captions')
             tracks=[f for f in os.listdir(tmp) if f.startswith(vid+'.') and f.endswith('.vtt')]
             for old in glob.glob(os.path.join(folder,vid+'.*.vtt')):
                 os.remove(old)
             for name in tracks:
                 os.replace(os.path.join(tmp,name),os.path.join(folder,name))
-            if not tracks:
+            if tracks and not ok_subs:
+                log(f'{vid}: saved {len(tracks)} subtitle track(s) (other languages unavailable)')
+            elif not tracks:
                 log(f'{vid}: no matching subtitles')
     if comments and _YT_ID_RE.fullmatch(vid) and _channel_sources(url, 'auto')[0] and extract_video_id(url)==vid:
         items=[]
@@ -1858,11 +2023,16 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
         subs_enabled = False
     else:
         if is_audio_only:
-            fmt = 'ba[ext=m4a]/ba/b'
+            fmt = 'ba[ext=m4a][protocol=https]/ba[ext=m4a]/ba/b'
         elif speed_mode == 'smart_copy':
-            fmt = f'bv*[height<={maxh}][vcodec^=avc1]+ba[ext=m4a]/b[height<={maxh}][ext=mp4]/bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
+            fmt = (
+                f'bv*[height<={maxh}][vcodec^=avc1][protocol=https]+ba[ext=m4a][protocol=https]/'
+                f'bv*[height<={maxh}][vcodec^=avc1]+ba[ext=m4a]/'
+                f'b[height<={maxh}][ext=mp4]/'
+                f'bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
+            )
         else:
-            fmt = f'bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
+            fmt = f'bv*[height<={maxh}][protocol=https]+ba[protocol=https]/bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
 
         def _on_dl_line(line):
             m = _YTDLP_PCT_RE.search(line)
@@ -1878,15 +2048,56 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                     parts.append(f'ETA {eta_s}')
                 progress_cb('download', min(100.0, pct), ' · '.join(parts))
 
+        def _clear_vid_src():
+            for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
+        def _build_dl_cmd(fmt_str, proxy_url, extra_args=()):
+            cmd = [
+                YTDLP, *extra_args, *([] if is_youtube else multisite.DOWNLOAD_ARGS),
+                *_ytdlp_ffmpeg_args(), *ck_args,
+                '-f', fmt_str,
+                '--no-playlist', '--no-warnings', '--newline', '--progress', '--no-write-comments',
+                '--retries', '4', '--fragment-retries', '8',
+                '--write-info-json',
+            ]
+            if not is_audio_only:
+                cmd += ['--merge-output-format', 'mp4']
+            if proxy_url:
+                cmd += ['--proxy', proxy_url]
+            cmd += [
+                '-o', os.path.join(ws, 'src', f'{vid}.%(ext)s'),
+                '--', media_url,
+            ]
+            return cmd
+
+        def _read_info_json():
+            info_path = os.path.join(ws, 'src', vid + '.info.json')
+            d_sec = duration_hint or 0
+            i_dict = None
+            if os.path.exists(info_path):
+                try:
+                    with open(info_path, encoding='utf-8') as info_file:
+                        i_dict = json.load(info_file)
+                    if i_dict.get('duration'):
+                        d_sec = float(i_dict['duration'])
+                except Exception:
+                    i_dict = None
+            return i_dict, d_sec
+
         pool = proxy_pool if isinstance(proxy_pool, ProxyPool) else None
         max_attempts = min(pool.retries, max(1, len(pool.pool))) if (is_youtube and pool and pool.active()) else 1
         tried_proxies = set()
         active_proxy = None
-        src = os.path.join(ws, 'src', vid + ('.m4a' if is_audio_only else '.mp4'))
+        src = os.path.join(ws, 'src', vid + target_ext)
         last_err = ''
         q_tag = 'audio-only' if is_audio_only else f'{maxh}p'
 
         for attempt in range(1, max_attempts + 1):
+            _clear_vid_src()
             active_proxy = pool.next_proxy(exclude=tried_proxies) if (pool and pool.active()) else None
             if active_proxy:
                 tried_proxies.add(active_proxy)
@@ -1896,51 +2107,21 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
             if progress_cb:
                 progress_cb('download', 0.0, 'starting download…' + (f' (proxy #{attempt})' if active_proxy else ''))
 
-            dl_cmd = [
-                YTDLP, *([] if is_youtube else multisite.DOWNLOAD_ARGS), *_ytdlp_ffmpeg_args(), *ck_args,
-                '-f', fmt,
-                '--no-playlist', '--no-warnings', '--newline', '--progress', '--no-write-comments',
-                '--retries', '4', '--fragment-retries', '8',
-                '--write-info-json',
-            ]
-            if not is_audio_only:
-                dl_cmd += ['--merge-output-format', 'mp4']
-            if active_proxy:
-                dl_cmd += ['--proxy', active_proxy]
-            dl_cmd += [
-                '-o', os.path.join(ws, 'src', f'{vid}.%(ext)s'),
-                '--', media_url,
-            ]
+            dl_cmd = _build_dl_cmd(fmt, active_proxy)
             rc, tail = _run_cancellable(dl_cmd, stop_event=stop_event, line_cb=_on_dl_line)
+            src = _find_downloaded_src(ws, vid, target_ext)
 
-            src = os.path.join(ws, 'src', vid + target_ext)
-            if not os.path.exists(src):
-                cands = [p for p in glob.glob(os.path.join(ws, 'src', vid + '.*'))
-                         if os.path.splitext(p)[1].lower() in LOCAL_MEDIA_EXTS]
-                if cands:
-                    src = cands[0]
-
-            if rc == 0 and os.path.exists(src):
+            if rc == 0 and os.path.isfile(src) and os.path.getsize(src) > 0:
                 break
 
             # Automatic 403 Forbidden fallback: retry once with alternate YouTube player clients
             if is_youtube and ('403' in tail or 'Forbidden' in tail):
                 log(f'↻ HTTP 403 on {vid} — retrying with alternate YouTube player clients (android_vr/tv/web_safari)…')
-                for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
-                    try:
-                        os.remove(p)
-                    except OSError:
-                        pass
-                fb_cmd = list(dl_cmd)
-                fb_cmd[1:1] = ['--extractor-args', 'youtube:player_client=android_vr,tv,web_safari']
+                _clear_vid_src()
+                fb_cmd = _build_dl_cmd(fmt, active_proxy, extra_args=('--extractor-args', 'youtube:player_client=android_vr,tv,web_safari'))
                 rc, tail = _run_cancellable(fb_cmd, stop_event=stop_event, line_cb=_on_dl_line)
-                src = os.path.join(ws, 'src', vid + target_ext)
-                if not os.path.exists(src):
-                    cands = [p for p in glob.glob(os.path.join(ws, 'src', vid + '.*'))
-                             if os.path.splitext(p)[1].lower() in LOCAL_MEDIA_EXTS]
-                    if cands:
-                        src = cands[0]
-                if rc == 0 and os.path.exists(src):
+                src = _find_downloaded_src(ws, vid, target_ext)
+                if rc == 0 and os.path.isfile(src) and os.path.getsize(src) > 0:
                     break
 
             last_err = tail[-300:] or f'exit code {rc}'
@@ -1950,64 +2131,77 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                 pool.mark_failed(active_proxy)
                 if attempt < max_attempts:
                     log(f'↻ Proxy {mask_proxy_url(active_proxy)} failed, rotating to next proxy ({attempt + 1}/{max_attempts})…')
-                    for p in glob.glob(os.path.join(ws, 'src', vid + '.*')):
-                        try:
-                            os.remove(p)
-                        except OSError:
-                            pass
+                    _clear_vid_src()
 
-        if rc != 0 or not os.path.exists(src):
+        if rc != 0 or not os.path.isfile(src) or os.path.getsize(src) == 0:
             raise RuntimeError('download failed: ' + last_err)
 
-        info_path = os.path.join(ws, 'src', vid + '.info.json')
-        dur_sec = duration_hint or 0
-        info_dict = None
-        if os.path.exists(info_path):
+        info_dict, dur_sec = _read_info_json()
+
+    def _transcode_or_remux(src_path, cur_info, cur_dur):
+        if os.path.exists(target):
             try:
-                with open(info_path, encoding='utf-8') as info_file:
-                    info_dict = json.load(info_file)
-                if info_dict.get('duration'):
-                    dur_sec = float(info_dict['duration'])
-            except Exception:
-                info_dict = None
-
-    remuxed = False
-    if is_audio_only:
-        log(f'🎵 Packaging audio {vid} (AAC {audio})')
-        if progress_cb:
-            progress_cb('encode', 40.0, 'packaging audio…')
-        if src.lower().endswith('.m4a') and speed_mode == 'smart_copy':
-            rc_a, _ = _run_cancellable([
-                FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
-                '-i', src, '-vn', '-c:a', 'copy', '-movflags', '+faststart', target,
-            ], stop_event=stop_event)
-            if rc_a == 0 and os.path.exists(target) and os.path.getsize(target) > 1000:
-                remuxed = True
-        if not remuxed:
-            rc_a, tail_a = _run_cancellable([
-                FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
-                '-i', src, '-vn', '-c:a', 'aac', '-b:a', str(audio or '64k'), '-ac', '2',
-                '-movflags', '+faststart', target,
-            ], stop_event=stop_event)
-            if rc_a != 0 or not os.path.exists(target) or os.path.getsize(target) < 1000:
-                raise RuntimeError('audio encode failed: ' + (tail_a[-300:] or f'exit code {rc_a}'))
-        if progress_cb:
-            progress_cb('encode', 100.0, 'audio ready')
-        remuxed = True
-    elif speed_mode == 'smart_copy' and (_is_mp4_h264_aac(info_dict, src) or (local_path and src.lower().endswith('.mp4'))):
-        log(f'⚡ Fast Remux {vid} (native H.264/AAC — zero re-encode)')
-        if progress_cb:
-            progress_cb('encode', 50.0, 'fast remux (stream copy)…')
-        rc_cp, _ = _run_cancellable([
-            FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
-            '-i', src, '-c', 'copy', '-movflags', '+faststart', target,
-        ], stop_event=stop_event)
-        if rc_cp == 0 and os.path.exists(target) and os.path.getsize(target) > 2000:
-            remuxed = True
+                os.remove(target)
+            except OSError:
+                pass
+        did_remux = False
+        if is_audio_only:
+            log(f'🎵 Packaging audio {vid} (AAC {audio})')
             if progress_cb:
-                progress_cb('encode', 100.0, 'remux done')
+                progress_cb('encode', 40.0, 'packaging audio…')
+            if src_path.lower().endswith('.m4a') and speed_mode == 'smart_copy':
+                rc_a, _ = _run_cancellable([
+                    FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+                    '-i', src_path, '-map', '0:a:0', '-vn', '-sn', '-dn',
+                    '-c:a', 'copy', '-movflags', '+faststart', target,
+                ], stop_event=stop_event)
+                if rc_a == 0 and os.path.exists(target) and os.path.getsize(target) > 1000:
+                    did_remux = True
+                elif os.path.exists(target):
+                    try:
+                        os.remove(target)
+                    except OSError:
+                        pass
+            if not did_remux:
+                rc_a, tail_a = _run_cancellable([
+                    FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+                    '-fflags', '+genpts+discardcorrupt', '-err_detect', 'ignore_err',
+                    '-i', src_path, '-map', '0:a:0', '-vn', '-sn', '-dn',
+                    '-c:a', 'aac', '-b:a', str(audio or '64k'), '-ac', '2',
+                    '-movflags', '+faststart', target,
+                ], stop_event=stop_event)
+                if rc_a != 0 or not os.path.exists(target) or os.path.getsize(target) < 1000:
+                    if os.path.exists(target):
+                        try:
+                            os.remove(target)
+                        except OSError:
+                            pass
+                    return False, False, 'audio encode failed: ' + _clean_ffmpeg_err(tail_a, rc_a)
+            if progress_cb:
+                progress_cb('encode', 100.0, 'audio ready')
+            return True, True, ''
 
-    if not remuxed:
+        if speed_mode == 'smart_copy' and (_is_mp4_h264_aac(cur_info, src_path) or (local_path and src_path.lower().endswith('.mp4'))):
+            log(f'⚡ Fast Remux {vid} (native H.264/AAC — zero re-encode)')
+            if progress_cb:
+                progress_cb('encode', 50.0, 'fast remux (stream copy)…')
+            rc_cp, tail_cp = _run_cancellable([
+                FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
+                '-i', src_path, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
+                '-c', 'copy', '-movflags', '+faststart', target,
+            ], stop_event=stop_event)
+            if rc_cp == 0 and os.path.exists(target) and os.path.getsize(target) > 2000:
+                if progress_cb:
+                    progress_cb('encode', 100.0, 'remux done')
+                return True, True, ''
+            if os.path.exists(target):
+                try:
+                    os.remove(target)
+                except OSError:
+                    pass
+            remux_err = _clean_ffmpeg_err(tail_cp, rc_cp).splitlines()[0] if tail_cp else f'exit code {rc_cp}'
+            log(f'↻ Fast Remux skipped for {vid} ({remux_err[:120]}) — re-encoding…')
+
         use_preset = str(preset or 'veryfast')
         if speed_mode == 'smart_copy':
             use_preset = 'veryfast'
@@ -2019,8 +2213,8 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
             if line.startswith('out_time_us='):
                 try:
                     us = int(line.split('=', 1)[1].strip())
-                    if dur_sec and dur_sec > 0 and us >= 0 and progress_cb:
-                        pct = min(99.5, (us / 1_000_000.0) / dur_sec * 100.0)
+                    if cur_dur and cur_dur > 0 and us >= 0 and progress_cb:
+                        pct = min(99.5, (us / 1_000_000.0) / cur_dur * 100.0)
                         progress_cb('encode', pct, f'encoding {pct:.0f}%')
                 except ValueError:
                     pass
@@ -2030,12 +2224,15 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
         vf = f"fps={fps},scale=w=-2:h='min({maxh},ih)':flags=lanczos"
         enc_cmd = [
             FFMPEG, '-y', '-hide_banner', '-loglevel', 'error', '-nostats',
+            '-fflags', '+genpts+discardcorrupt', '-err_detect', 'ignore_err',
             '-progress', 'pipe:1',
-            '-i', src,
+            '-i', src_path,
+            '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
             '-vf', vf,
             '-c:v', 'libx264', '-preset', use_preset, '-crf', str(crf),
             '-profile:v', 'high', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-b:a', str(audio), '-ac', '2',
+            '-max_muxing_queue_size', '1024',
             '-movflags', '+faststart',
         ]
         if int(threads or 0) > 0:
@@ -2049,7 +2246,26 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
                     os.remove(target)
                 except OSError:
                     pass
-            raise RuntimeError('encode failed: ' + (tail_enc[-300:] or f'exit code {rc_enc}'))
+            return False, False, 'encode failed: ' + _clean_ffmpeg_err(tail_enc, rc_enc)
+        return True, False, ''
+
+    ok_media, remuxed, media_err = _transcode_or_remux(src, info_dict, dur_sec)
+    if not ok_media and not local_path:
+        # Automatic single clean re-download fallback when FFmpeg rejects a corrupted/malformed stream
+        log(f'↻ FFmpeg rejected stream for {vid} ({media_err.splitlines()[0][:120]}) — re-downloading once with fallback stream…')
+        _clear_vid_src()
+        fb_fmt = 'ba/b' if is_audio_only else f'bv*[height<={maxh}]+ba/b[height<={maxh}]/b'
+        fb_extra = ('--extractor-args', 'youtube:player_client=android_vr,tv,web_safari') if is_youtube else ()
+        fb_cmd = _build_dl_cmd(fb_fmt, active_proxy, extra_args=fb_extra)
+        rc_fb, tail_fb = _run_cancellable(fb_cmd, stop_event=stop_event, line_cb=_on_dl_line)
+        src = _find_downloaded_src(ws, vid, target_ext)
+        if rc_fb == 0 and os.path.isfile(src) and os.path.getsize(src) > 0:
+            info_dict, dur_sec = _read_info_json()
+            ok_media, remuxed, media_err = _transcode_or_remux(src, info_dict, dur_sec)
+        else:
+            media_err = f'{media_err} (fallback re-download failed: {(tail_fb or "").strip()[-160:] or f"exit code {rc_fb}"})'
+    if not ok_media:
+        raise RuntimeError(media_err)
 
     if not local_path and (subs_enabled or comments):
         if progress_cb:

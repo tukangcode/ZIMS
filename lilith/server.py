@@ -7,6 +7,7 @@ Run (Linux VPS):    python3 server.py --host 0.0.0.0 --port 8788 --no-browser
 Set VPS Login:      python3 server.py --init-auth admin YourStrongPassword
 """
 import argparse
+import base64
 import gc
 import hmac
 import http.cookies
@@ -951,7 +952,10 @@ def _safe_config_response(cfg):
     }
     ck = dict(cfg.get('cookies') or {'mode': 'none', 'file_path': '', 'browser': ''})
     ck['has_uploaded_file'] = os.path.isfile(os.path.join(P.ROOT, 'cookies.txt'))
-    return {'ai': ai, 'proxy': pr, 'auth': au, 'cookies': ck, 'providers': P.AI_PROVIDER_DEFAULTS}
+    sn = dict(cfg.get('sound') or P.DEFAULT_CONFIG['sound'])
+    sn['has_custom_done'] = bool(P.get_custom_sound_path('done'))
+    sn['has_custom_error'] = bool(P.get_custom_sound_path('error'))
+    return {'ai': ai, 'proxy': pr, 'auth': au, 'cookies': ck, 'sound': sn, 'providers': P.AI_PROVIDER_DEFAULTS}
 
 
 class H(BaseHTTPRequestHandler):
@@ -1120,6 +1124,26 @@ class H(BaseHTTPRequestHandler):
 
         elif path == '/api/config':
             self._json(_safe_config_response(P.load_config()))
+
+        elif path in ('/api/sound/done', '/api/sound/error'):
+            kind = path.rsplit('/', 1)[-1]
+            sp = P.get_custom_sound_path(kind)
+            if not sp or not os.path.isfile(sp):
+                self._json({'error': 'No custom sound set'}, 404)
+                return
+            ext = os.path.splitext(sp)[1].lower()
+            mime = P.SOUND_MIMES.get(ext, 'application/octet-stream')
+            with open(sp, 'rb') as fh:
+                data = fh.read()
+            self.send_response(200)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
 
         elif path == '/api/job':
             with JOB_LOCK:
@@ -1354,6 +1378,23 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/ytdlp/update':
             self._json(P.update_ytdlp())
 
+        elif path in ('/api/sound/done', '/api/sound/error'):
+            kind = path.rsplit('/', 1)[-1]
+            try:
+                fname = str(body.get('filename') or '').strip()
+                b64 = str(body.get('data_b64') or '').strip()
+                if ',' in b64 and b64.lower().startswith('data:'):
+                    b64 = b64.split(',', 1)[1]
+                if not fname or not b64:
+                    raise ValueError('Provide filename and base64 audio data')
+                raw = base64.b64decode(b64, validate=True)
+                saved = P.save_custom_sound(kind, fname, raw)
+                resp = _safe_config_response(saved)
+                resp['ok'] = True
+                self._json(resp)
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+
         elif path == '/api/cookies/upload':
             txt = str(body.get('content') or '')
             if not txt.strip():
@@ -1560,7 +1601,16 @@ class H(BaseHTTPRequestHandler):
             return
         u = urllib.parse.urlparse(self.path)
         path = u.path
-        if path.startswith('/api/zims/'):
+        if path in ('/api/sound/done', '/api/sound/error'):
+            kind = path.rsplit('/', 1)[-1]
+            try:
+                saved = P.delete_custom_sound(kind)
+                resp = _safe_config_response(saved)
+                resp['ok'] = True
+                self._json(resp)
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+        elif path.startswith('/api/zims/'):
             fname = os.path.basename(urllib.parse.unquote(path[len('/api/zims/'):]))
             fp = os.path.join(OUT_DIR, fname)
             if not fname.lower().endswith('.zim') or not os.path.isfile(fp):

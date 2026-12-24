@@ -278,5 +278,146 @@ class PauseAndDelay(unittest.TestCase):
         self.assertEqual(cancelled, [True])
 
 
+class FfmpegHardening(unittest.TestCase):
+    def test_clean_ffmpeg_err_strips_progress_noise(self):
+        raw = (
+            "[mp4 @ 0x123] Could not write header: Invalid argument\n"
+            "[out#0/mp4 @ 0x456] Nothing was written into output file.\n"
+            "frame=0\nfps=0.00\nstream_0_0_q=0.0\nbitrate=N/A\n"
+            "total_size=0\nout_time_us=N/A\nout_time_ms=N/A\nout_time=N/A\n"
+            "dup_frames=0\ndrop_frames=0\nspeed=N/A\nprogress=end\n"
+        )
+        cleaned = p._clean_ffmpeg_err(raw, rc=1)
+        self.assertIn("Could not write header: Invalid argument", cleaned)
+        self.assertNotIn("frame=0", cleaned)
+        self.assertNotIn("progress=end", cleaned)
+
+    def test_find_downloaded_src_ignores_partials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / 'src').mkdir()
+            (ws / 'src' / 'abc12345678.mp4.part').write_bytes(b'x' * 5000)
+            (ws / 'src' / 'abc12345678.info.json').write_text('{}')
+            (ws / 'src' / 'abc12345678.temp.mp4').write_bytes(b'x' * 9000)
+            (ws / 'src' / 'abc12345678.mkv').write_bytes(b'x' * 3000)
+            found = p._find_downloaded_src(str(ws), 'abc12345678', '.mp4')
+            self.assertTrue(found.endswith('abc12345678.mkv'))
+
+    def test_ffmpeg_stream_mapping_and_redownload_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p, 'WORKSPACES', tmp):
+            ws = Path(p.prepare_workspace('fftest'))
+            vid = 'zsilMuEze-E'
+            calls = []
+            dl_count = [0]
+
+            def fake_run(cmd, stop_event=None, line_cb=None):
+                calls.append(list(cmd))
+                if cmd[0] == p.YTDLP:
+                    dl_count[0] += 1
+                    (ws / 'src' / f'{vid}.mp4').write_bytes(b'v' * 4000)
+                    (ws / 'src' / f'{vid}.info.json').write_text(json.dumps({
+                        'id': vid, 'title': 'Wasabi', 'vcodec': 'avc1.4D401E',
+                        'acodec': 'mp4a.40.2', 'duration': 60,
+                    }))
+                    return 0, ''
+                # First download's remux + encode fail; second (fallback) download's remux succeeds
+                self.assertIn('-map', cmd)
+                self.assertIn('0:v:0', cmd)
+                self.assertIn('-sn', cmd)
+                self.assertIn('-dn', cmd)
+                out_path = cmd[-1]
+                if dl_count[0] == 1:
+                    return 1, '[mp4 @ 0x1] corrupt stream: Invalid argument\nframe=0\nprogress=end'
+                Path(out_path).write_bytes(b'ok' * 2000)
+                return 0, ''
+
+            with patch.object(p, '_run_cancellable', side_effect=fake_run):
+                res = p.fetch_video(vid, str(ws), maxh=360, speed_mode='smart_copy', log=lambda _: None)
+            self.assertEqual(dl_count[0], 2)
+            self.assertTrue(res['remuxed'])
+            self.assertTrue((ws / 'videos' / f'{vid}.mp4').is_file())
+            # Second download must use fallback YouTube player clients
+            ytdlp_calls = [c for c in calls if c[0] == p.YTDLP]
+            self.assertEqual(len(ytdlp_calls), 2)
+            self.assertIn('youtube:player_client=android_vr,tv,web_safari', ytdlp_calls[1])
+
+
+class SoundAlarm(unittest.TestCase):
+    def test_sound_storage_and_api_endpoints(self):
+        import base64
+        import http.client
+        from http.server import ThreadingHTTPServer
+        from lilith import server as ls
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = str(Path(tmp) / 'lilith_config.json')
+            with patch.object(p, 'ROOT', tmp), patch.object(p, 'CONFIG_PATH', cfg_path):
+                # Validation rejects bad extension and empty payload
+                with self.assertRaises(ValueError):
+                    p.save_custom_sound('done', 'bad.exe', b'1234')
+                with self.assertRaises(ValueError):
+                    p.save_custom_sound('done', 'empty.wav', b'')
+
+                httpd = ThreadingHTTPServer(('127.0.0.1', 0), ls.H)
+                port = httpd.server_address[1]
+                th = threading.Thread(target=httpd.serve_forever, daemon=True)
+                th.start()
+                try:
+                    def req(method, path, payload=None):
+                        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+                        headers = {'X-ZMK-Requested-With': '1'}
+                        body = None
+                        if payload is not None:
+                            headers['Content-Type'] = 'application/json'
+                            body = json.dumps(payload).encode('utf-8')
+                        conn.request(method, path, body=body, headers=headers)
+                        resp = conn.getresponse()
+                        data = resp.read()
+                        ctype = resp.getheader('Content-Type') or ''
+                        conn.close()
+                        return resp.status, ctype, data
+
+                    # Initially no custom sound
+                    st, _, _ = req('GET', '/api/sound/done')
+                    self.assertEqual(st, 404)
+
+                    # Save sound settings via /api/config
+                    st, _, raw = req('POST', '/api/config', {'sound': {'enabled': True, 'volume': 0.65, 'on_video_fail': False}})
+                    self.assertEqual(st, 200)
+                    d = json.loads(raw)
+                    self.assertEqual(d['sound']['volume'], 0.65)
+                    self.assertFalse(d['sound']['on_video_fail'])
+                    self.assertFalse(d['sound']['has_custom_done'])
+
+                    # Upload custom WAV alarm
+                    fake_wav = b'RIFF\x24\x00\x00\x00WAVEfmt ' + b'\x00' * 24
+                    st, _, raw = req('POST', '/api/sound/done', {
+                        'filename': 'chime.wav',
+                        'data_b64': 'data:audio/wav;base64,' + base64.b64encode(fake_wav).decode('ascii'),
+                    })
+                    self.assertEqual(st, 200)
+                    d = json.loads(raw)
+                    self.assertTrue(d['ok'])
+                    self.assertTrue(d['sound']['has_custom_done'])
+                    self.assertEqual(d['sound']['custom_done_name'], 'chime.wav')
+
+                    # Fetch uploaded sound
+                    st, ctype, body = req('GET', '/api/sound/done')
+                    self.assertEqual(st, 200)
+                    self.assertIn('audio/wav', ctype)
+                    self.assertEqual(body, fake_wav)
+
+                    # Reset custom sound via DELETE
+                    st, _, raw = req('DELETE', '/api/sound/done')
+                    self.assertEqual(st, 200)
+                    d = json.loads(raw)
+                    self.assertFalse(d['sound']['has_custom_done'])
+                    st, _, _ = req('GET', '/api/sound/done')
+                    self.assertEqual(st, 404)
+                finally:
+                    httpd.shutdown()
+                    httpd.server_close()
+
+
 if __name__=='__main__':
     unittest.main()
