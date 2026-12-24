@@ -8,6 +8,24 @@
 
 ## English
 
+### 2.3.3 Beta 2 · ZIMSparkt Community Testing Pre-Release (Beta / Experimental)
+
+- **Lilith — Full YouTube Playlist Capture (Beta):** Full support for `playlist?list=...`, `watch?v=...&list=...`, `youtu.be/...?list=...`, and bare `PL...` playlist IDs via `--yes-playlist`, plus the new **"Capture all playlist videos (ignore tab & page)"** checkbox in Web UI and `--all-playlist` in CLI/TUI.
+- **Lilith — Pause / Resume & Download Delay (Beta):** Pause and resume active downloads safely in Web UI (`/api/pause`, `/api/resume`) and configure a 0–120s inter-download delay with random jitter in Web UI, CLI (`--delay`), and TUI (*Download delay*).
+- **Lilith — Sound Alarm + Custom Audio (Beta):** Offline built-in Web Audio chimes for build completion, build errors, and individual video failures, plus custom audio upload (`.mp3`, `.wav`, `.ogg`, `.m4a`, `.webm`, `.flac`, `.aac`, max 5 MB) with volume slider, test, and reset controls. CLI and TUI also support `--alarm` / *Sound alarm* for terminal/system beeps.
+- **Lilith — FFmpeg Remux & Encode Hardening:** Explicit stream mapping (`-map 0:v:0 -map 0:a:0? -sn -dn`), corrupt-packet/PTS tolerance (`-fflags +genpts+discardcorrupt -err_detect ignore_err`), direct HTTPS DASH priority over HLS, stale partial cleanup, 1× automatic re-download fallback on rejected streams, and unfiltered FFmpeg error reporting.
+- **Luna — Method 5 & Proxy Fixes:** Fixed multi-`.cbz` filename collision and chapter ordering, fixed Markdown string-heading `TypeError`, fixed real `PySocks` SOCKS4/5 transport for Python 3.12+, bundled `PySocks` in Windows CI, added Method 2B `preview_only` / `page_urls` selection, and added `ZIMS_LOW_MEMORY=1` writer mode.
+- **TUI & Packaging Fixes:** Fixed CLI `hanime` theme and `doctor` checks, TUI `archive_menu` error handling, Windows `libzim` file-lock leaks during updates/recovery, and AppImage `--terminal` preview/background launch.
+- **Standalone Companion Tool — ZSpark (Experimental):** Universal ZIM `verify` / `inspect` / `extract` / `pack` / `repack` / `split` tool published as an independent repository with CLI, TUI, and lightweight Web UI: https://github.com/tukangcode/ZSpark
+
+### ZIMSparkt · Proxy, CAPTCHA, Theme & Comic Enhancements
+
+- SOCKS5 proxy support across the Luna crawler chain and the Lilith proxy pool: `socks4/socks4a/socks5/socks5h` URLs accepted everywhere, schemeless entries default to `http://`, and "Test Proxies" now performs a real SOCKS5 handshake probe. PySocks added to requirements.
+- New CAPTCHA solver integration: Cloudflare Turnstile (plus reCAPTCHA v2/v3 and hCaptcha) can be solved automatically via 2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, or any 2Captcha-compatible custom API. Configure in Luna's crawl settings with a connection test; solved tokens are posted back to the challenge and the crawl resumes automatically, with a per-job solve budget.
+- Hanime-style dark-pink theme added to Hub, Luna and Lilith (three-way toggle: Dark → Light → Hanime) and as a fifth Method 5 library style ("Hanime Manga Shelf").
+- Method 5 now accepts `.cbz`/`.zip` comic and doujin archives: page images are extracted into a built-in offline manga reader (prev/next buttons, keyboard arrows, click-to-advance) inside the ZIM, while the original archive stays downloadable.
+- UpgradeIn local solver integrated as the default CAPTCHA provider (CapSolver-compatible API, ~$0.75/1k Turnstile), and its local residential proxy endpoints (HTTP :8081 / SOCKS5 :1081, rotating or sticky per country/session) are surfaced in Luna's and Lilith's proxy settings. A `ROADMAP.md` collects the next round of improvements.
+
 ### 2.3.3 Beta 1 · Windows and Linux pre-release
 
 - Portable Windows ZIP, Linux source ZIP and x86-64 AppImage with SHA-256 checksums.
@@ -34,6 +52,8 @@
 
 ## Bahasa Indonesia
 
+- **2.3.3 Beta 2 (Pre-Release Uji Coba / Beta)** — **Lilith:** dukungan penuh playlist YouTube + opsi *"Capture all playlist videos"* (`--all-playlist`), tombol **Pause / Resume** (`/api/pause`, `/api/resume`), pengaturan **jeda antar download + jitter** (`--delay` di Web UI, CLI & TUI), **Sound Alarm + Custom Audio** (Web Audio offline bawaan + upload MP3/WAV/OGG/M4A hingga 5 MB, serta `--alarm` di CLI/TUI), dan hardening FFmpeg (`-map 0:v:0 -map 0:a:0? -sn -dn`, toleransi stream korup, auto re-download 1×, serta log error utuh). **Luna:** fix tabrakan file & urutan chapter multi-`.cbz`, fix crash heading Markdown, fix transport asli PySocks SOCKS4/5 (ter-bundle di Windows CI), preview & pilih halaman Method 2B, mode hemat RAM `ZIMS_LOW_MEMORY=1`, serta modul resolver 2Captcha *(experimental)*. **TUI/Packaging:** fix tema `hanime`, `doctor`, `archive_menu`, file-lock `libzim` di Windows, dan AppImage `--terminal`. Tool ZIM universal **ZSpark** kini tersedia sebagai repo standalone: https://github.com/tukangcode/ZSpark
+- **ZIMSparkt** — Dukungan proxy SOCKS5 (`socks4/4a/5/5h`) di perayap Luna dan pool proxy Lilith, termasuk probe handshake SOCKS5 saat "Test Proxies". Integrasi resolver CAPTCHA: tantangan Turnstile/reCAPTCHA/hCaptcha bisa dipecahkan otomatis via API (2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, atau API kompatibel kustom) dengan tombol uji koneksi dan batas biaya per tugas. Tema baru bergaya Hanime (pink gelap) di Hub, Luna, dan Lilith (toggle Dark → Light → Hanime), plus gaya pustaka Method 5 "Hanime Manga Shelf". Method 5 kini menerima arsip komik/doujin `.cbz` dan `.zip`: gambar halaman diekstrak menjadi pembaca manga offline built-in di dalam ZIM (tombol sebelumnya/berikutnya, panah keyboard, klik untuk maju), arsip asli tetap bisa diunduh.
 - **2.3.3** — Lilith mencoba kembali dengan ID kanal jika handle cocok persis. Kanal juga bisa dicari dari tautan video. Pilih satu halaman, batas tanggal inklusif atau semua hingga 10.000 entri per tab. Jumlah dan filter Video serta Shorts dipisah.
 - **2.3.2** — Kalkulator halaman manual, panduan kedalaman situs dan sampul PDF/EPUB opsional di empat katalog.
 - **2.3.1** — Komentar offline di halaman video, pembersihan cache opsional setelah verifikasi dan sampel HTML. Luna membaca robots.txt hanya untuk menemukan sitemap.
@@ -44,6 +64,7 @@
 
 ## Español
 
+- **2.3.3 Beta 2 (Preliminar / Beta)** — **Lilith:** captura completa de listas de YouTube (`--all-playlist`), **Pausa/Reanudar**, **retraso entre descargas + jitter** (`--delay`), **alarma sonora + audio personalizado** (`--alarm` en CLI/TUI) y endurecimiento de FFmpeg. **Luna:** correcciones de cómics `.cbz`/Markdown, proxy SOCKS4/5 real con `PySocks`, tema **Hanime**, vista previa de páginas en Method 2B y módulo 2Captcha *(experimental)*. Herramienta independiente **ZSpark**: https://github.com/tukangcode/ZSpark
 - **2.3.3** — Recuperación del canal por identificador exacto o enlace de vídeo. Selección por fecha o por pestaña completa, con filtros y recuentos separados.
 - **2.3.2** — Calculadora de páginas, guía de profundidad y miniaturas PDF/EPUB en los cuatro catálogos.
 - **2.3.1** — Comentarios junto al vídeo, limpieza opcional de caché y muestreo HTML. robots.txt se usa solo para localizar mapas.
@@ -54,6 +75,7 @@
 
 ## 简体中文
 
+- **2.3.3 Beta 2（测试预发布 / Beta）** — **Lilith：** 支持完整抓取 YouTube 播放列表（`--all-playlist`）、**暂停/继续**、**下载间隔 + 随机抖动**（`--delay`）、**声音提醒 + 自定义音频**（CLI/TUI 支持 `--alarm`）以及 FFmpeg 封装/转码加固。**Luna：** 修复多本 `.cbz` 漫画冲突与 Markdown 标题崩溃、真 `PySocks` SOCKS4/5 代理、**Hanime** 主题、Method 2B 页面预览选择以及实验性 2Captcha 模块。独立通用 ZIM 工具 **ZSpark**：https://github.com/tukangcode/ZSpark
 - **2.3.3** — 通过精确匹配用户名或视频链接查找频道。支持按日期或整个标签页获取，视频和 Shorts 分别统计和筛选。
 - **2.3.2** — 分页计算器、抓取深度指南和四种书库样式的 PDF/EPUB 封面缩略图。
 - **2.3.1** — 离线评论、可选缓存清理和 HTML 采样。robots.txt 仅用于发现站点地图。
@@ -64,6 +86,7 @@
 
 ## Русский
 
+- **2.3.3 Beta 2 (Предварительная сборка / Beta)** — **Lilith:** полный захват плейлистов YouTube (`--all-playlist`), **Пауза/Продолжение**, **задержка между загрузками + джиттер** (`--delay`), **звуковой сигнал + свой аудиофайл** (`--alarm` в CLI/TUI) и усиление FFmpeg. **Luna:** исправления комиксов `.cbz`/Markdown, настоящий `PySocks` SOCKS4/5 прокси, тема **Hanime**, предпросмотр страниц Method 2B и экспериментальный модуль 2Captcha. Отдельный универсальный инструмент **ZSpark**: https://github.com/tukangcode/ZSpark
 - **2.3.3** — Поиск канала по точному имени или ссылке на видео. Загрузка списка до выбранной даты или всей вкладки. Раздельные счётчики и фильтры видео и Shorts.
 - **2.3.2** — Калькулятор страниц, руководство по глубине обхода и обложки PDF/EPUB во всех четырёх каталогах.
 - **2.3.1** — Комментарии под видео, очистка кэша по выбору и выборка HTML. robots.txt используется только для поиска карт сайта.

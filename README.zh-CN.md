@@ -25,7 +25,7 @@
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-**[预发布版 · Windows + Linux · 2.3.3 Beta 1](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.1)** · [截图展示](SHOWCASE.md) · [Linux 故障排除](packaging/linux/README.md)
+**[最新预发布版 · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[更新日志](CHANGELOG.md#zh-cn)** · [截图展示](SHOWCASE.md) · [Linux 故障排除](packaging/linux/README.md)
 
 ZIMS 可将视频、音频、电子书和网站制作成 ZIM 文件，用 [Kiwix](https://kiwix.org/) 离线阅读。**源码版本 2.3.3** · [更新记录](CHANGELOG.md#zh-cn) · [上一版本](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
 
