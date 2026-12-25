@@ -68,6 +68,7 @@ jobs:
           call zims.cmd verify probe.zim || exit /b 1
           runtime\python.exe -B -X utf8 tests\routes.py || exit /b 1
           runtime\python.exe -B -X utf8 tests\services.py || exit /b 1
+          runtime\python.exe -B -X utf8 tests\test_large_zim_compat.py || exit /b 1
       - name: Launch the Windows control panel and verify its Hub
         working-directory: kit
         shell: pwsh

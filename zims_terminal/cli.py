@@ -131,6 +131,10 @@ def doctor():
     try:
         mobile.require_writer()
         print('  libzim.writer    OK')
+        from hub.libzim_compat import ensure_large_zim_support
+        compat = ensure_large_zim_support()
+        tag = 'OK' if compat.get('ok') else 'warn'
+        print(f'  libzim.large_zim {tag} ({compat.get("status")}: {compat.get("detail")})')
     except RuntimeError as exc:
         missing.append('libzim.writer')
         print(f'  {exc}')

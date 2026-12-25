@@ -42,6 +42,8 @@ jobs:
               print(folder, file=path)
       - name: Existing archive tests
         run: python tests/test_kit.py
+      - name: 64-bit large ZIM writer compatibility
+        run: python tests/test_large_zim_compat.py
       - name: Archive inspection and selective extraction
         run: python tests/test_zim_reader.py
       - name: Offline round trips for Lilith and Luna

@@ -2651,9 +2651,10 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
               creator_name='', publisher='', tags='_videos:yes;_pictures:yes;_ftindex:yes',
               progress_cb=None, stop_event=None, *, project_videos=None, project_settings=None,
               embed_project=True, checks=None):
-    from hub import zim_project
+    from hub import libzim_compat, zim_project
     from lilith import virtual
     from libzim.writer import Creator, FileProvider, Hint
+    libzim_compat.ensure_large_zim_support()
 
     if stop_event and stop_event.is_set():
         raise BuildCancelled('Build cancelled by user')
