@@ -1,7 +1,7 @@
 name: ZIMSparkt Windows
 on:
   push:
-    branches: [ZIMSparkt, Spark-before-christmas, before-christmas]
+    branches: [main, ZIMSparkt, Spark-before-christmas, before-christmas]
   workflow_dispatch:
 permissions:
   contents: read

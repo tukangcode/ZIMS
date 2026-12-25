@@ -8,6 +8,12 @@
 
 ## English
 
+### 2.4.0 · Stable Release (Windows x64, Linux AppImage & Termux ARM64)
+
+- **Critical Fix — >2 GiB ZIM Creation on Windows x64:** Fixed a 32-bit `ftell()`/`fseek()` overflow in `libzim`'s `BinaryFile` on Windows x64 (LLP64) that caused any ZIM archive larger than 2 GiB to fail validation with `"Zim file(s) is of bad size or corrupted."`. Added a dynamic, version-independent compatibility shim (`hub/libzim_compat.py`) wired into Lilith, Luna, and `zims doctor`, with automatic no-op on 64-bit Linux/macOS/Termux ARM64 and future patched upstream `libzim` builds.
+- **Luna Windows Handle Cleanup:** Release the native `libzim` writer cleanly in `finally:` before staging validation and cleanup in `luna/core/zim_builder.py`.
+- **Clean SemVer Consolidation (`v2.4.0`):** Merged `ZIMSparkt` (`2.3.3-beta.1` / `2.3.3-beta.2`) into `main` and unified `APP_VERSION = '2.4.0'` across Hub, Lilith, Luna, and Terra (replacing Terra's stale `2.0.0`).
+
 ### 2.3.3 Beta 2 · ZIMSparkt Community Testing Pre-Release (Beta / Experimental)
 
 - **Lilith — Full YouTube Playlist Capture (Beta):** Full support for `playlist?list=...`, `watch?v=...&list=...`, `youtu.be/...?list=...`, and bare `PL...` playlist IDs via `--yes-playlist`, plus the new **"Capture all playlist videos (ignore tab & page)"** checkbox in Web UI and `--all-playlist` in CLI/TUI.
@@ -52,6 +58,7 @@
 
 ## Bahasa Indonesia
 
+- **2.4.0 (Rilis Stabil · Windows x64, Linux AppImage & Termux ARM64)** — **Perbaikan Kritis Pembuatan ZIM >2 GiB di Windows x64:** Memperbaiki overflow 32-bit `ftell()`/`fseek()` di `BinaryFile` milik `libzim` pada Windows x64 yang menyebabkan arsip ZIM di atas 2 GiB gagal validasi (`"Zim file(s) is of bad size or corrupted."`). Menambahkan shim kompatibilitas dinamis lintas-versi (`hub/libzim_compat.py`) untuk Lilith, Luna, dan `zims doctor` (no-op otomatis di Linux/macOS/Termux ARM64 64-bit), membersihkan handle writer Luna di Windows, serta menggabungkan seluruh fitur `ZIMSparkt` ke `main` dengan penomoran versi SemVer seragam `2.4.0` di Hub, Lilith, Luna, dan Terra.
 - **2.3.3 Beta 2 (Pre-Release Uji Coba / Beta)** — **Lilith:** dukungan penuh playlist YouTube + opsi *"Capture all playlist videos"* (`--all-playlist`), tombol **Pause / Resume** (`/api/pause`, `/api/resume`), pengaturan **jeda antar download + jitter** (`--delay` di Web UI, CLI & TUI), **Sound Alarm + Custom Audio** (Web Audio offline bawaan + upload MP3/WAV/OGG/M4A hingga 5 MB, serta `--alarm` di CLI/TUI), dan hardening FFmpeg (`-map 0:v:0 -map 0:a:0? -sn -dn`, toleransi stream korup, auto re-download 1×, serta log error utuh). **Luna:** fix tabrakan file & urutan chapter multi-`.cbz`, fix crash heading Markdown, fix transport asli PySocks SOCKS4/5 (ter-bundle di Windows CI), preview & pilih halaman Method 2B, mode hemat RAM `ZIMS_LOW_MEMORY=1`, serta modul resolver 2Captcha *(experimental)*. **TUI/Packaging:** fix tema `hanime`, `doctor`, `archive_menu`, file-lock `libzim` di Windows, dan AppImage `--terminal`. Tool ZIM universal **ZSpark** kini tersedia sebagai repo standalone: https://github.com/tukangcode/ZSpark
 - **ZIMSparkt** — Dukungan proxy SOCKS5 (`socks4/4a/5/5h`) di perayap Luna dan pool proxy Lilith, termasuk probe handshake SOCKS5 saat "Test Proxies". Integrasi resolver CAPTCHA: tantangan Turnstile/reCAPTCHA/hCaptcha bisa dipecahkan otomatis via API (2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, atau API kompatibel kustom) dengan tombol uji koneksi dan batas biaya per tugas. Tema baru bergaya Hanime (pink gelap) di Hub, Luna, dan Lilith (toggle Dark → Light → Hanime), plus gaya pustaka Method 5 "Hanime Manga Shelf". Method 5 kini menerima arsip komik/doujin `.cbz` dan `.zip`: gambar halaman diekstrak menjadi pembaca manga offline built-in di dalam ZIM (tombol sebelumnya/berikutnya, panah keyboard, klik untuk maju), arsip asli tetap bisa diunduh.
 - **2.3.3** — Lilith mencoba kembali dengan ID kanal jika handle cocok persis. Kanal juga bisa dicari dari tautan video. Pilih satu halaman, batas tanggal inklusif atau semua hingga 10.000 entri per tab. Jumlah dan filter Video serta Shorts dipisah.
@@ -64,6 +71,7 @@
 
 ## Español
 
+- **2.4.0 (Versión estable · Windows x64, Linux AppImage y Termux ARM64)** — **Corrección crítica de ZIM >2 GiB en Windows x64:** Soluciona el desbordamiento de 32 bits en `ftell()`/`fseek()` de `libzim` que corrompía archivos ZIM de más de 2 GiB en Windows (`hub/libzim_compat.py` en Lilith, Luna y `zims doctor`), consolida `ZIMSparkt` en `main` y unifica la versión `2.4.0` en Hub, Lilith, Luna y Terra.
 - **2.3.3 Beta 2 (Preliminar / Beta)** — **Lilith:** captura completa de listas de YouTube (`--all-playlist`), **Pausa/Reanudar**, **retraso entre descargas + jitter** (`--delay`), **alarma sonora + audio personalizado** (`--alarm` en CLI/TUI) y endurecimiento de FFmpeg. **Luna:** correcciones de cómics `.cbz`/Markdown, proxy SOCKS4/5 real con `PySocks`, tema **Hanime**, vista previa de páginas en Method 2B y módulo 2Captcha *(experimental)*. Herramienta independiente **ZSpark**: https://github.com/tukangcode/ZSpark
 - **2.3.3** — Recuperación del canal por identificador exacto o enlace de vídeo. Selección por fecha o por pestaña completa, con filtros y recuentos separados.
 - **2.3.2** — Calculadora de páginas, guía de profundidad y miniaturas PDF/EPUB en los cuatro catálogos.
@@ -75,6 +83,7 @@
 
 ## 简体中文
 
+- **2.4.0（稳定版 · Windows x64、Linux AppImage 与 Termux ARM64）** — **关键修复：Windows x64 突破 2 GiB ZIM 体积限制：** 修复 `libzim` 在 Windows x64 下因 32 位 `ftell()`/`fseek()` 溢出导致超过 2 GiB 的 ZIM 归档校验失败的问题（`hub/libzim_compat.py`，覆盖 Lilith、Luna 和 `zims doctor`，在 64 位 Linux/macOS/Termux ARM64 自动无操作），合并 `ZIMSparkt` 至 `main` 并统一 Hub/Lilith/Luna/Terra 版本号为 `2.4.0`。
 - **2.3.3 Beta 2（测试预发布 / Beta）** — **Lilith：** 支持完整抓取 YouTube 播放列表（`--all-playlist`）、**暂停/继续**、**下载间隔 + 随机抖动**（`--delay`）、**声音提醒 + 自定义音频**（CLI/TUI 支持 `--alarm`）以及 FFmpeg 封装/转码加固。**Luna：** 修复多本 `.cbz` 漫画冲突与 Markdown 标题崩溃、真 `PySocks` SOCKS4/5 代理、**Hanime** 主题、Method 2B 页面预览选择以及实验性 2Captcha 模块。独立通用 ZIM 工具 **ZSpark**：https://github.com/tukangcode/ZSpark
 - **2.3.3** — 通过精确匹配用户名或视频链接查找频道。支持按日期或整个标签页获取，视频和 Shorts 分别统计和筛选。
 - **2.3.2** — 分页计算器、抓取深度指南和四种书库样式的 PDF/EPUB 封面缩略图。
@@ -86,6 +95,7 @@
 
 ## Русский
 
+- **2.4.0 (Стабильный релиз · Windows x64, Linux AppImage и Termux ARM64)** — **Критическое исправление создания ZIM >2 ГБ в Windows x64:** исправлено 32-битное переполнение `ftell()`/`fseek()` в `libzim` на Windows x64, из-за которого архивы больше 2 ГБ не проходили проверку (`hub/libzim_compat.py` в Lilith, Luna и `zims doctor`), ветка `ZIMSparkt` объединена в `main`, версии Hub, Lilith, Luna и Terra приведены к `2.4.0`.
 - **2.3.3 Beta 2 (Предварительная сборка / Beta)** — **Lilith:** полный захват плейлистов YouTube (`--all-playlist`), **Пауза/Продолжение**, **задержка между загрузками + джиттер** (`--delay`), **звуковой сигнал + свой аудиофайл** (`--alarm` в CLI/TUI) и усиление FFmpeg. **Luna:** исправления комиксов `.cbz`/Markdown, настоящий `PySocks` SOCKS4/5 прокси, тема **Hanime**, предпросмотр страниц Method 2B и экспериментальный модуль 2Captcha. Отдельный универсальный инструмент **ZSpark**: https://github.com/tukangcode/ZSpark
 - **2.3.3** — Поиск канала по точному имени или ссылке на видео. Загрузка списка до выбранной даты или всей вкладки. Раздельные счётчики и фильтры видео и Shorts.
 - **2.3.2** — Калькулятор страниц, руководство по глубине обхода и обложки PDF/EPUB во всех четырёх каталогах.

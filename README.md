@@ -27,13 +27,13 @@ A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-**[New Pre-release · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[Changelog](CHANGELOG.md)** · [Gallery](SHOWCASE.md) · [Linux troubleshooting](packaging/linux/README.md)
+**[Latest Release · Windows + Linux + Termux · v2.4.0](https://github.com/tukangcode/ZIMS/releases/tag/v2.4.0)** · **[Changelog](CHANGELOG.md)** · [Gallery](SHOWCASE.md) · [Linux troubleshooting](packaging/linux/README.md)
 
-> **New Pre-release (`v2.3.3-beta.2` · Beta / Experimental):** Full YouTube playlist capture (`--all-playlist`), Lilith **Pause/Resume**, **Download Delay + jitter**, **Sound Alarm + custom audio**, FFmpeg remux/encode hardening, real SOCKS4/5 proxies, `.cbz` comic reader + **Hanime** theme, experimental 2Captcha resolver, and standalone universal ZIM tool **[ZSpark](https://github.com/tukangcode/ZSpark)**. See the full list in **[CHANGELOG.md](CHANGELOG.md)** (and [ZIMSPARKT.md](ZIMSPARKT.md) for testing notes).
+> **New in `v2.4.0`:** Fixes **>2 GiB ZIM creation on Windows x64** across Lilith, Luna & CLI (tested up to 7.7+ GiB), merges all `ZIMSparkt` features into `main` (full YouTube playlist capture `--all-playlist`, Lilith **Pause/Resume**, **Download Delay + jitter**, **Sound Alarm + custom audio**, FFmpeg hardening, real SOCKS4/5 proxies, `.cbz` comic reader + **Hanime** theme, Terminal CLI/TUI, Termux ARM64), and pairs with standalone **[ZSpark](https://github.com/tukangcode/ZSpark)**. See **[CHANGELOG.md](CHANGELOG.md)**.
 
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
-> Status: **v2.3.3** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+> Status: **v2.4.0** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux & Termux: **supported**
 
 **[Terminal guide for Linux and Windows](TERMINAL.md)** · Experimental source feature. Start the interactive menu with `./zims` or `.\zims.cmd`, or pass a command such as `build books`, `verify` or `serve`.
 
@@ -41,9 +41,9 @@ A portable toolkit for building, verifying, reading, and sharing **ZIM** archive
 
 ## Quick start
 
-**Source version 2.3.3** · [Recent changes](CHANGELOG.md) · [Previous source (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
+**Source version 2.4.0** · [Recent changes](CHANGELOG.md) · [Previous source (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
 
-Check the version on [Releases](https://github.com/tukangcode/ZIMS/releases). If the bundle is older, follow the source installation instructions below for 2.3.3. GitHub’s source ZIP omits the portable runtime.
+Check the version on [Releases](https://github.com/tukangcode/ZIMS/releases). If the bundle is older, follow the source installation instructions below for 2.4.0. GitHub’s source ZIP omits the portable runtime.
 
 1. **Open the Hub.** On Windows, extract the entire portable bundle and run `ZIM_Maker_Kit.exe`. On Linux, install the dependencies listed below and run `sh run-linux.sh`. Choose your language in each studio. Click **Start** and **Open UI**.
 2. **Try a small archive.** In Lilith, paste a channel URL or `@handle`. Choose **Videos** or **Shorts**, then **One page** and **Fetch Videos**. Review the list before building. If a handle fails, paste one public video by the creator and enable **Channel from video link**.

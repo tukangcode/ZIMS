@@ -46,7 +46,7 @@ from engines.m4_elearning.elearning import build_from_course_source, build_from_
 from engines.m5_documents.documents import build_documents_library
 
 APP_NAME = 'Luna'
-APP_VERSION = '2.3.3'
+APP_VERSION = '2.4.0'
 DEFAULT_HOST = os.environ.get('LUNA_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LUNA_PORT', '8789'))
 

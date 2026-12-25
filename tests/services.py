@@ -22,7 +22,7 @@ if __name__=='__main__':
                 break
             except OSError:time.sleep(.2)
         else:raise RuntimeError("Cannot reach local Hub via loopback")
-        assert status['version']=='2.3.3'
+        assert status['version']=='2.4.0'
         for sid in ['lilith','luna','terra']:
             result=api('service/start',{'id':sid})
             print(sid,result,flush=True)

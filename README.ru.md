@@ -25,9 +25,9 @@
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-**[Новая предварительная версия · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[Список изменений](CHANGELOG.md#ru)** · [Галерея](SHOWCASE.md) · [Устранение неполадок Linux](packaging/linux/README.md)
+**[Последний релиз · Windows + Linux + Termux · v2.4.0](https://github.com/tukangcode/ZIMS/releases/tag/v2.4.0)** · **[Список изменений](CHANGELOG.md#ru)** · [Галерея](SHOWCASE.md) · [Устранение неполадок Linux](packaging/linux/README.md)
 
-ZIMS создаёт архивы ZIM из видео, аудио, книг и сайтов для чтения без интернета в [Kiwix](https://kiwix.org/). **Версия исходного кода 2.3.3** · [История изменений](CHANGELOG.md#ru) · [Предыдущая версия](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
+ZIMS создаёт архивы ZIM из видео, аудио, книг и сайтов для чтения без интернета в [Kiwix](https://kiwix.org/). **Версия исходного кода 2.4.0** · [История изменений](CHANGELOG.md#ru) · [Предыдущая версия](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
 
 ## Установка
 

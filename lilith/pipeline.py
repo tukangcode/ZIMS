@@ -89,7 +89,7 @@ def _ytdlp_ffmpeg_args():
     return []
 
 
-APP_VERSION = '2.3.3'
+APP_VERSION = '2.4.0'
 
 # Ready-click quality presets (default: fast veryfast preset + clean bitrate balance)
 PRESETS = {

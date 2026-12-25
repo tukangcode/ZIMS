@@ -1,7 +1,7 @@
 name: ZIMSparkt Termux
 on:
   push:
-    branches: [ZIMSparkt, Spark-before-christmas, before-christmas, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0]
+    branches: [main, ZIMSparkt, Spark-before-christmas, before-christmas, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0]
   pull_request:
     branches: [main, feature/terminal]
   workflow_dispatch:

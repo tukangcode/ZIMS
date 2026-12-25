@@ -39,7 +39,7 @@ except ImportError:
     from tls_cert import ensure_cert
 
 APP_NAME = 'Terra (Official Kiwix-Serve)'
-APP_VERSION = '2.0.0'
+APP_VERSION = '2.4.0'
 LIBRARY_XML_PATH = os.path.join(C.ROOT, 'library.xml')
 _SCAN_SKIP_DIRS = {'workspace', '.venv', 'certs', '_internal', 'bin', '__pycache__', '.git'}
 STREAM_CHUNK = 262144
