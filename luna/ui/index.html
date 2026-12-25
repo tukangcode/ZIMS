@@ -3,9 +3,8 @@
 <head>
 <script>
   try {
-    if (localStorage.getItem('zmk_luna_theme') === 'light') {
-      document.documentElement.dataset.theme = 'light';
-    }
+    const t = localStorage.getItem('zmk_luna_theme');
+    if (t === 'light' || t === 'hanime') document.documentElement.dataset.theme = t;
   } catch {}
 </script>
 <meta charset="utf-8">
@@ -15,6 +14,7 @@
   :root{--bg:#0b0d14;--bg2:#121624;--panel:#171c2c;--panel2:#1f263b;--line:#29334d;--line2:#39466a;
         --txt:#eef2fa;--mut:#8e9ab5;--acc:#7c6cf6;--acc2:#4ecdc4;--ok:#38c172;--warn:#f0a830;--err:#ef5350;--r:12px}
   [data-theme="light"]{--bg:#f4f6fb;--bg2:#fff;--panel:#fff;--panel2:#eff2f9;--line:#dce2ef;--line2:#c1cbe0;--txt:#161b29;--mut:#5b657d}
+  [data-theme="hanime"]{--bg:#0e0d15;--bg2:#15131f;--panel:#1c1929;--panel2:#241f33;--line:#322b45;--line2:#453b5e;--txt:#f7eff8;--mut:#b0a2c2;--acc:#e84d8a;--acc2:#b06cf6;--ok:#3ecf8e;--warn:#f5b53f;--err:#f2555a}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh}
   .top{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 20px;background:var(--bg2);border-bottom:1px solid var(--line)}
@@ -98,7 +98,7 @@
     <button class="ghost sm" id="btnAuthCfg">🔓 Login</button>
     <button class="sec sm" id="btnAiCfg">✨ AI</button>
     <button class="ghost sm" id="btnStopPrevTop" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
-    <button class="ghost sm" id="btnTheme">Theme</button>
+    <button class="ghost sm" id="btnTheme" title="Cycle Dark / Light / Hanime theme">Theme</button>
     <button class="ghost sm hidden" id="btnLogout">Logout</button>
     <button class="ghost sm" id="btnQuit">Stop Luna</button>
   </div>
@@ -305,15 +305,15 @@
   <!-- METHOD 5: PDF & EPUB DOCUMENT LIBRARY -->
   <section class="view" id="view-m5">
     <div class="panel">
-      <div class="ph"><h2>Method 5 — PDF &amp; EPUB Offline Library → Searchable ZIM</h2><span class="pill ok">Full-Text PDF + EPUB Reader</span></div>
-      <p class="sub">Packages folders of <code>.pdf</code> books, <code>.epub</code> e-books, Markdown, and TXT manuals into a single searchable ZIM (extracts PDF text for offline Kiwix &amp; Terra global search + keeps original downloadable PDFs).</p>
+      <div class="ph"><h2>Method 5 — PDF, EPUB &amp; Comic Offline Library → Searchable ZIM</h2><span class="pill ok">Full-Text PDF + EPUB + CBZ Reader</span></div>
+      <p class="sub">Packages folders of <code>.pdf</code> books, <code>.epub</code> e-books, <code>.cbz</code>/<code>.zip</code> comic &amp; doujin archives, Markdown, and TXT manuals into a single searchable ZIM. CBZ/ZIP page images become a built-in manga reader (prev/next, keyboard arrows) that browses like a manga site in Kiwix &amp; Terra.</p>
       <div class="g2">
         <div>
-          <div class="f"><label>Option A: Local Books / PDFs / EPUBs Folder</label><input type="text" id="m5Folder" placeholder="C:\OfflineBooks  or  /srv/books"></div>
+          <div class="f"><label>Option A: Local Books / PDFs / EPUBs / CBZ Folder</label><input type="text" id="m5Folder" placeholder="C:\OfflineBooks  or  /srv/books"></div>
           <div class="drop" id="m5Drop">
-            <b>Option B: Drop .pdf, .epub, .md, or .txt files here</b>
+            <b>Option B: Drop .pdf, .epub, .cbz, .zip, .md, or .txt files here</b>
             <div class="sub">or click to browse (stream-uploaded cleanly — safe for large books!)</div>
-            <input type="file" id="m5Files" multiple accept=".pdf,.epub,.md,.markdown,.txt" class="hidden">
+            <input type="file" id="m5Files" multiple accept=".pdf,.epub,.cbz,.zip,.md,.markdown,.txt" class="hidden">
           </div>
           <div id="m5FileList" class="sub" style="margin-top:8px">No uploaded documents queued yet.</div>
         </div>
@@ -322,6 +322,7 @@
             <label for="m5Theme">Library UI Style</label>
             <select id="m5Theme">
               <option value="kindle" selected>📚 Kindle Bookshelf (Amazon-style cover cards &amp; dark/amber)</option>
+              <option value="hanime">🌸 Hanime Manga Shelf (dark pink anime-site vibe — great for doujin)</option>
               <option value="openlibrary">🏛 Open Library Classic (Shelf sidebar &amp; catalog rows)</option>
               <option value="gutenberg">§ Project Gutenberg (Typographic A–Z index, ultra-light)</option>
               <option value="minimal">▤ Simple Minimal UI (Clean distraction-free grid)</option>
@@ -396,12 +397,29 @@
     <div class="f"><label>Polite Delay (seconds)</label><input type="number" id="crDelay" step="0.1" value="0.8" min="0" max="30"></div>
     <div class="f"><label>Request Timeout (s)</label><input type="number" id="crTimeout" value="20" min="5" max="120"></div>
   </div>
-  <div class="f"><label>Proxy or Proxy Chain (optional — http://host:port, comma/newline separated; retries rotate down the chain)</label><input type="text" id="crProxy" placeholder="http://user:pass@1.2.3.4:8080, http://5.6.7.8:3128"></div>
+  <div class="f"><label>Proxy or Proxy Chain (optional — http://, https://, socks4://, socks5://, socks5h://; comma/newline separated; retries rotate down the chain. SOCKS needs PySocks — already in requirements.txt. Local UpgradeIn preset: HTTP 149.41.200.200:8081 · SOCKS5 149.41.200.200:1081)</label><input type="text" id="crProxy" placeholder="http://user:pass@1.2.3.4:8080, socks5://user:pass@5.6.7.8:1080, 149.41.200.200:1081 (UpgradeIn local)"></div>
   <div class="f"><label>User-Agent</label><input type="text" id="crUa"></div>
   <div class="f"><label>Experimental Challenge Plugin</label><select id="crChallengePlugin">
     <option value="disabled">Stop on challenge (default)</option>
     <option value="session_handoff">Pause for operator retry</option>
+    <option value="captcha_solver">Auto-solve CAPTCHA via API (Turnstile / reCAPTCHA)</option>
   </select></div>
+  <div class="g2" style="gap:10px">
+    <div class="f"><label>CAPTCHA Solver Provider</label><select id="crCaptchaProv">
+      <option value="upgradein">UpgradeIn Local — CapSolver-compatible, $0.75/1k Turnstile (default, best value)</option>
+      <option value="capsolver">CapSolver — AI-first, ~$1.00–1.20/1k Turnstile (fastest cloud option)</option>
+      <option value="2captcha">2Captcha — hybrid human+AI, ~$1.45/1k Turnstile (most established)</option>
+      <option value="yescaptcha">YesCaptcha — AI, ~$0.80/1k Turnstile (cheapest per solve)</option>
+      <option value="capmonster">CapMonster Cloud — AI, ~$1.30/1k Turnstile</option>
+      <option value="custom">Custom — your own 2Captcha-compatible endpoint</option>
+    </select></div>
+    <div class="f"><label>Solver API Key <span id="crCapKeyH" style="color:var(--ok)"></span></label><input type="password" id="crCapKey" placeholder="Key from your solver dashboard"></div>
+  </div>
+  <div class="f" style="margin-top:10px"><label>Solver Base URL <span style="color:var(--mut);font-weight:400">(Custom provider only — or an HTTPS mirror of a plain-HTTP solver)</span></label><input type="text" id="crCapBase" placeholder="https://your-solver.example.com — leave empty for built-in providers"></div>
+  <div class="row" style="margin-bottom:12px">
+    <label style="display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--txt);margin:0"><input type="checkbox" id="crCapAuto" checked> <b>Auto-solve</b> challenges via the solver API</label>
+    <button class="sec sm" type="button" id="btnTestCaptcha">🧪 Test Solver Connection</button>
+  </div>
   <div class="rb"><span class="sub">robots.txt is read for sitemap discovery only. Crawl only sites you have permission to archive. Challenges stop the crawl or wait for a manual retry.</span>
     <div class="row"><button class="ghost sm" onclick="closeM('#crawlModal')">Cancel</button><button class="pri sm" id="btnSaveCrawl">Save</button></div>
   </div>
@@ -466,7 +484,9 @@ $$('.tab').forEach(b=>b.onclick=()=>{
 });
 $('#btnTheme').onclick = () => {
   const root = document.documentElement;
-  root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  const order = ['dark', 'light', 'hanime'];
+  const cur = root.dataset.theme || 'dark';
+  root.dataset.theme = order[(order.indexOf(cur) + 1) % order.length];
   try { localStorage.setItem('zmk_luna_theme', root.dataset.theme); } catch {}
 };
 $('#btnLogout').onclick=async()=>{await fetch('/api/auth/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});location.href='/login';};
@@ -779,6 +799,9 @@ async function loadCfg(){
   $('#crDelay').value=d.crawl.delay_sec; $('#crTimeout').value=d.crawl.timeout_sec;
   $('#crProxy').value=d.crawl.proxy||''; $('#crUa').value=d.crawl.user_agent||'';
   $('#crChallengePlugin').value=d.crawl.challenge_plugin||'disabled';
+  const cap=d.captcha||{};
+  $('#crCaptchaProv').value=cap.provider||'upgradein'; $('#crCapKey').value=cap.has_api_key?'__KEEP__':''; $('#crCapBase').value=cap.base_url||'';
+  $('#crCapKeyH').textContent=cap.has_api_key?'(saved)':''; $('#crCapAuto').checked=cap.auto_solve!==false;
   $('#auOn').checked=d.auth.enabled; $('#auUser').value=d.auth.username; $('#auHrs').value=String(d.auth.session_hours||24);
   const on=d.auth.enabled&&d.auth.has_password;
   $('#btnAuthCfg').textContent=(on?'🔒 ':'🔓 ')+ZimsUI.t('Login');
@@ -798,8 +821,14 @@ $('#btnTestAi').onclick=async()=>{
 };
 $('#btnSaveCrawl').onclick=async()=>{
   const dv=$('#crDelay').value.trim(), tv=$('#crTimeout').value.trim();
-  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),challenge_plugin:$('#crChallengePlugin').value}})});
-  toast('Crawl settings saved'); closeM('#crawlModal');
+  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crawl:{delay_sec:dv===''?0.8:Number(dv),timeout_sec:tv===''?20:Number(tv),proxy:$('#crProxy').value.trim(),user_agent:$('#crUa').value.trim(),challenge_plugin:$('#crChallengePlugin').value},captcha:{provider:$('#crCaptchaProv').value,api_key:$('#crCapKey').value.trim(),auto_solve:$('#crCapAuto').checked,base_url:$('#crCapBase').value.trim()}})});
+  const d=await r.json(); if(d.error) return toast(d.error);
+  toast('Crawl & captcha settings saved'); closeM('#crawlModal');
+};
+$('#btnTestCaptcha').onclick=async()=>{
+  const r=await fetch('/api/captcha/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({captcha:{provider:$('#crCaptchaProv').value,api_key:$('#crCapKey').value.trim(),base_url:$('#crCapBase').value.trim()}})});
+  const d=await r.json();
+  toast(d.ok?'✓ '+(d.message||'Solver API connected'):'✗ '+(d.error||d.message||'Solver test failed'));
 };
 $('#btnSaveAuth').onclick=async()=>{
   if($('#auP1').value && $('#auP1').value!==$('#auP2').value) return toast('Passwords do not match');

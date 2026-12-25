@@ -62,6 +62,23 @@
   --acc-s: rgba(244,244,245,0.1); --link: #e4e4e7;
 }
 
+/* ===== Theme 5: Hanime (anime video-site look — deep dark + hot pink) ===== */
+[data-ui="hanime"][data-mode="dark"] {
+  --bg: #0e0d15; --bg2: #15131f; --panel: #1c1929; --line: #2e2a40;
+  --txt: #f5eef7; --mut: #a79bb8; --acc: #e84d8a; --acc-ink: #1c0a13;
+  --acc-s: rgba(232,77,138,0.16); --link: #f272a8;
+}
+[data-ui="hanime"][data-mode="light"] {
+  --bg: #fdf6fa; --bg2: #ffffff; --panel: #ffffff; --line: #eed8e6;
+  --txt: #2b1e2a; --mut: #7d6478; --acc: #d6337b; --acc-ink: #ffffff;
+  --acc-s: rgba(214,51,123,0.10); --link: #b02464;
+}
+[data-ui="hanime"] .topbar { border-bottom: 1px solid var(--line); }
+[data-ui="hanime"] .hero { background: linear-gradient(135deg, var(--panel), var(--bg2)); }
+[data-ui="hanime"] .chip[aria-pressed="true"],
+[data-ui="hanime"] .side-item[aria-pressed="true"] { box-shadow: 0 0 0 1px var(--acc); }
+[data-ui="hanime"] img { border-radius: 8px; }
+
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--txt);

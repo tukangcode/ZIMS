@@ -62,6 +62,8 @@ MIMES = {
     '.woff2': 'font/woff2',
     '.ttf':  'font/ttf',
     '.pdf':  'application/pdf',
+    '.cbz':  'application/vnd.comicbook+zip',
+    '.zip':  'application/zip',
     '.mp4':  'video/mp4',
     '.webm': 'video/webm',
     '.mp3':  'audio/mpeg',
@@ -116,6 +118,15 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
                              progress_cb=None, stop_event=None):
     """Package all files inside ws_dir into a Kiwix-ready .zim file."""
     from libzim.writer import Creator, FileProvider, Hint
+    try:
+        from hub.libzim_compat import ensure_large_zim_support
+    except ImportError:
+        import sys
+        _repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if _repo_root not in sys.path:
+            sys.path.insert(0, _repo_root)
+        from hub.libzim_compat import ensure_large_zim_support
+    ensure_large_zim_support()
 
     if stop_event and stop_event.is_set():
         raise JobCancelled('Cancelled by user')
@@ -162,6 +173,8 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
             def get_filename(self): return self._p
     
         creator = Creator(pending)
+        if os.environ.get('ZIMS_LOW_MEMORY') == '1':
+            creator.config_nbworkers(1)
         creator.config_verbose(False)
         creator.config_clustersize(1024 * 1024)
         lang3 = (language or 'eng').strip()[:3] or 'eng'
@@ -169,39 +182,42 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
     
         total = len(files)
         count = 0
-        with creator:
-            if illu_bytes:
-                try:
-                    creator.add_illustration(illu_bytes, 48)
-                except TypeError:
-                    creator.add_illustration(48, illu_bytes)
-            creator.add_metadata('Title', title or name)
-            creator.add_metadata('Name', name)
-            creator.add_metadata('Language', lang3)
-            creator.add_metadata('Date', datetime.date.today().isoformat())
-            creator.add_metadata('Publisher', publisher or 'Luna')
-            if creator_name:
-                creator.add_metadata('Creator', creator_name)
-            if description:
-                creator.add_metadata('Description', description)
-            ft_tag = 'yes' if enable_ftindex else 'no'
-            creator.add_metadata('Tags', f'_pictures:yes;_ftindex:{ft_tag}')
+        try:
+            with creator:
+                if illu_bytes:
+                    try:
+                        creator.add_illustration(illu_bytes, 48)
+                    except TypeError:
+                        creator.add_illustration(48, illu_bytes)
+                creator.add_metadata('Title', title or name)
+                creator.add_metadata('Name', name)
+                creator.add_metadata('Language', lang3)
+                creator.add_metadata('Date', datetime.date.today().isoformat())
+                creator.add_metadata('Publisher', publisher or 'Luna')
+                if creator_name:
+                    creator.add_metadata('Creator', creator_name)
+                if description:
+                    creator.add_metadata('Description', description)
+                ft_tag = 'yes' if enable_ftindex else 'no'
+                creator.add_metadata('Tags', f'_pictures:yes;_ftindex:{ft_tag}')
 
-            for rel, full in files:
-                if stop_event and stop_event.is_set():
-                    raise JobCancelled('Cancelled during ZIM packaging')
-                ext = os.path.splitext(rel)[1].lower()
-                mime = MIMES.get(ext, 'application/octet-stream')
-                is_html = ext in ('.html', '.htm')
-                is_front = (rel == main_path) or (is_html and rel.startswith(('articles/', 'lessons/', 'wiki/', 'books/', 'site/')))
-                fallback_t = title if rel == main_path else os.path.splitext(os.path.basename(rel))[0].replace('_', ' ')
-                item_title = title if rel == main_path else (_extract_html_title(full, fallback_t) if is_html else fallback_t)
-                creator.add_item(FileItem(full, mime, rel, item_title, is_front))
-                count += 1
-                if progress_cb:
-                    progress_cb(count, total)
+                for rel, full in files:
+                    if stop_event and stop_event.is_set():
+                        raise JobCancelled('Cancelled during ZIM packaging')
+                    ext = os.path.splitext(rel)[1].lower()
+                    mime = MIMES.get(ext, 'application/octet-stream')
+                    is_html = ext in ('.html', '.htm')
+                    is_front = (rel == main_path) or (is_html and rel.startswith(('articles/', 'lessons/', 'wiki/', 'books/', 'site/')))
+                    fallback_t = title if rel == main_path else os.path.splitext(os.path.basename(rel))[0].replace('_', ' ')
+                    item_title = title if rel == main_path else (_extract_html_title(full, fallback_t) if is_html else fallback_t)
+                    creator.add_item(FileItem(full, mime, rel, item_title, is_front))
+                    count += 1
+                    if progress_cb:
+                        progress_cb(count, total)
 
-            creator.set_mainpath(main_path)
+                creator.set_mainpath(main_path)
+        finally:
+            del creator
         if stop_event and stop_event.is_set():
             raise JobCancelled('Build cancelled')
         archive = Archive(pending)

@@ -1,10 +1,12 @@
 """Source adapter regression tests; no remote services or libzim required."""
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lilith import pipeline as p
 from lilith.plugins import multisite as m
 
@@ -132,3 +134,7 @@ class SourcePlugin(unittest.TestCase):
             self.assertFalse(server.LIST_JOB)
             server._list_page({'url':'https://youtube.com/@sample'})
             self.assertEqual(listing.call_args.kwargs['source_plugin'],'auto')
+
+
+if __name__ == '__main__':
+    unittest.main()

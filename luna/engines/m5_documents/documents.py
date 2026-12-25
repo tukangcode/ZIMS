@@ -1,9 +1,11 @@
 """
-engines/m5_documents/documents.py — Method 5: PDF & EPUB Offline Library -> Searchable ZIM.
+engines/m5_documents/documents.py — Method 5: PDF, EPUB & Comic Archive Offline Library -> Searchable ZIM.
   - Extracts text from PDFs (via pypdf) so every page is full-text searchable in Kiwix & Terra,
     while bundling the original PDF with an embedded offline reader & direct download button.
   - Parses EPUB 2/3 ebooks cleanly (pure stdlib zipfile + XML + lxml, Zip-Slip safe),
     localizing embedded chapter images and rendering a clean chapter-by-chapter offline reader.
+  - Converts CBZ/ZIP comic & doujin archives into a page-by-page manga reader inside the ZIM
+    (keyboard/click navigation, fit-to-width pages) so they browse like a manga site offline.
   - Also supports Markdown & TXT reference manuals in the same folder!
 """
 import base64
@@ -25,12 +27,15 @@ from core.html_cleaner import crosslink_pages, parse_document
 from core.zim_builder import JobCancelled, package_workspace_to_zim
 from engines.m1_html_stitcher.stitcher import render_wiki_article_html
 
-DOC_EXTS = {'.pdf', '.epub', '.md', '.markdown', '.txt'}
+DOC_EXTS = {'.pdf', '.epub', '.cbz', '.zip', '.md', '.markdown', '.txt'}
+COMIC_EXTS = {'.cbz', '.zip'}
+COMIC_IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'}
 DOC_UI_THEMES = {
     'kindle':      {'mark': '📚', 'default_mode': 'dark',  'label': 'Kindle Bookshelf'},
     'openlibrary': {'mark': '🏛', 'default_mode': 'light', 'label': 'Open Library'},
     'gutenberg':   {'mark': '§',  'default_mode': 'light', 'label': 'Project Gutenberg'},
     'minimal':     {'mark': '▤',  'default_mode': 'light', 'label': 'Minimal Library'},
+    'hanime':      {'mark': '🌸', 'default_mode': 'dark',  'label': 'Hanime Manga Shelf'},
 }
 
 
@@ -330,6 +335,137 @@ def title_set(cur, fallback):
     return bool(cur and cur != fallback)
 
 
+def _natural_key(name):
+    """Digit-aware sort key so page 2 sorts before page 10 inside archives."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', str(name))]
+
+
+def _parse_comic_archive(archive_path, assets_dir, rel_asset_prefix='../assets/', max_pages=300, asset_prefix=None):
+    """Convert a CBZ/ZIP comic archive into a manga-reader page inside the ZIM workspace.
+
+    Extracts page images (Zip-Slip safe: per-archive unique naming), sorts
+    them naturally by archive path (preserving chapter folders), and renders a
+    self-contained reader — one page visible at a time with prev/next buttons,
+    a page counter, keyboard arrows and click-to-advance — that works fully
+    offline in Kiwix/Terra, like browsing a manga site. Returns a dict
+    compatible with the EPUB branch of M5.
+    """
+    esc = html_mod.escape
+    os.makedirs(assets_dir, exist_ok=True)
+    fallback_title = os.path.splitext(os.path.basename(archive_path))[0].replace('_', ' ').replace('-', ' ').strip()
+    title = fallback_title or 'Comic Archive'
+    if asset_prefix:
+        prefix = slugify(asset_prefix, 40)
+    else:
+        path_sig = hashlib.sha1(os.path.abspath(archive_path).encode('utf-8', errors='replace')).hexdigest()[:8]
+        prefix = f'{slugify(fallback_title or "comic", 28)}_{path_sig}'
+
+    pages_meta = []  # (zip entry name, rel src for the reader HTML)
+    first_extracted = None
+    with zipfile.ZipFile(archive_path, 'r') as zf:
+        images = []
+        for i in zf.infolist():
+            if i.is_dir():
+                continue
+            norm_name = i.filename.replace('\\', '/').lstrip('/')
+            base = posixpath.basename(norm_name)
+            if norm_name.startswith('__MACOSX/') or base.startswith('._'):
+                continue
+            if os.path.splitext(base)[1].lower() in COMIC_IMAGE_EXTS:
+                images.append((norm_name, i))
+        images.sort(key=lambda pair: _natural_key(pair[0]))
+        for idx, (_norm_name, info) in enumerate(images[:max_pages], 1):
+            ext = os.path.splitext(info.filename)[1].lower()
+            fname = f'comic_{prefix}_{idx:04d}{ext}'
+            dst = os.path.join(assets_dir, fname)
+            try:
+                with zf.open(info) as src, open(dst, 'wb') as out:
+                    shutil.copyfileobj(src, out, 1024 * 256)
+            except Exception:
+                continue  # skip unreadable entry, keep the rest of the book
+            if first_extracted is None:
+                first_extracted = dst
+            pages_meta.append((info.filename, rel_asset_prefix + fname))
+
+    if not pages_meta:
+        # Fallback: archive without page images — list its raw entries instead.
+        body = '<p>No page images found in this archive. Raw entries:</p><ul>'
+        with zipfile.ZipFile(archive_path, 'r') as zf:
+            for name in zf.namelist()[:100]:
+                body += f'<li>{esc(name)}</li>'
+        body += '</ul>'
+        return {'title': title[:160], 'author': '', 'body_html': body, 'headings': [],
+                'excerpt': 'Comic archive (no page images detected)',
+                'plain_text': title, 'pages': 0, 'cover_source': None}
+
+    n = len(pages_meta)
+    figs = []
+    for p, (src_name, rel_src) in enumerate(pages_meta, 1):
+        shown = ' style="display:block"' if p == 1 else ''
+        load = 'eager' if p == 1 else 'lazy'
+        figs.append(
+            f'<figure class="cr-page" data-p="{p}"{shown}>'
+            f'<img src="{esc(rel_src)}" alt="{esc(title)} — page {p}" loading="{load}">'
+            f'<figcaption>Page {p} of {n}</figcaption></figure>')
+
+    reader_html = f"""<style>
+.cr-wrap{{max-width:900px;margin:0 auto}}
+.cr-bar{{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap}}
+.cr-btn{{padding:7px 14px;border-radius:8px;border:1px solid var(--line,#2a2a3a);background:var(--panel2,#1d2130);color:var(--txt,#eef1f7);cursor:pointer;font:600 13px inherit}}
+.cr-btn:hover{{border-color:#e0559a}}
+.cr-count{{font-size:12.5px;color:var(--mut,#8e97ad);font-weight:600}}
+.cr-page{{display:none;margin:0 0 14px;text-align:center}}
+.cr-page img{{max-width:100%;height:auto;border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.35);cursor:pointer}}
+.cr-page figcaption{{font-size:11.5px;color:var(--mut,#8e97ad);margin-top:6px}}
+.cr-hint{{font-size:11.5px;color:var(--mut,#8e97ad);text-align:center;margin:4px 0 10px}}
+</style>
+<div class="cr-wrap" id="crWrap">
+  <div class="cr-bar">
+    <button class="cr-btn" type="button" data-cr="prev">&#8249; Prev</button>
+    <span class="cr-count" id="crCount">1 / {n}</span>
+    <button class="cr-btn" type="button" data-cr="next">Next &#8250;</button>
+  </div>
+  <p class="cr-hint">Arrow keys, click a page, or use the buttons to flip — works fully offline in the ZIM.</p>
+  {''.join(figs)}
+  <div class="cr-bar">
+    <button class="cr-btn" type="button" data-cr="prev">&#8249; Prev</button>
+    <span class="cr-count">{n} page{'s' if n != 1 else ''}</span>
+    <button class="cr-btn" type="button" data-cr="next">Next &#8250;</button>
+  </div>
+</div>
+<script>
+(function(){{
+  var pages=[].slice.call(document.querySelectorAll('.cr-page')),cur=0;
+  function show(i){{
+    i=Math.max(0,Math.min(pages.length-1,i));
+    if(i===cur)return;
+    pages[cur].style.display='none';cur=i;pages[cur].style.display='block';
+    var c=document.getElementById('crCount');if(c)c.textContent=(cur+1)+' / '+pages.length;
+    pages[cur].scrollIntoView({{block:'start',behavior:'smooth'}});
+  }}
+  [].forEach.call(document.querySelectorAll('[data-cr]'),function(b){{
+    b.onclick=function(){{show(b.getAttribute('data-cr')==='prev'?cur-1:cur+1);}};
+  }});
+  pages.forEach(function(f,i){{var im=f.querySelector('img');if(im)im.onclick=function(){{show(i+1);}};}});
+  document.addEventListener('keydown',function(e){{
+    if(e.key==='ArrowRight'||e.key===' '){{e.preventDefault();show(cur+1);}}
+    if(e.key==='ArrowLeft'){{e.preventDefault();show(cur-1);}}
+  }});
+}})();
+</script>"""
+
+    return {
+        'title': title[:160],
+        'author': '',
+        'body_html': reader_html,
+        'headings': [],
+        'excerpt': f'{n} pages · comic archive ({os.path.basename(archive_path)})',
+        'plain_text': f'{title} — comic archive with {n} pages',
+        'pages': n,
+        'cover_source': first_extracted,
+    }
+
+
 def _collect_doc_inputs(folder_path=None, uploaded_files=None):
     items = []
     if folder_path and os.path.isdir(folder_path):
@@ -377,9 +513,9 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
 
     inputs = _collect_doc_inputs(folder_path, uploaded_files)
     if not inputs:
-        raise RuntimeError('No .pdf, .epub, .md, or .txt documents found.')
+        raise RuntimeError('No .pdf, .epub, .cbz, .zip, .md, or .txt documents found.')
 
-    log(f'Method 5 (PDF & EPUB Library): indexing {len(inputs)} document(s)…')
+    log(f'Method 5 (Document & Comic Library): indexing {len(inputs)} document(s)…')
     pages = []
     used_slugs = set()
     categories = []
@@ -468,6 +604,25 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                 'excerpt': ep['excerpt'], 'plain_text': ep['plain_text'],
                 'orig_url': '', 'categories': cats, 'summary': '', 'related': [], 'backlinks': [],
             })
+        elif ext in COMIC_EXTS:
+            comic = _parse_comic_archive(work_src, assets_dir, rel_asset_prefix='../assets/', asset_prefix=pslug)
+            if not cats:
+                cats = ['Comics & Doujinshi']
+            dst_comic = pslug + ('.cbz' if ext == '.cbz' else '.zip')
+            shutil.copy2(work_src, os.path.join(books_dir, dst_comic))
+            pages.append({
+                'slug': pslug, 'source_name': fname, 'title': comic['title'],
+                'author': '',
+                'format': 'CBZ' if ext == '.cbz' else 'ZIP',
+                'pages_count': int(comic.get('pages') or 0),
+                'chapters': 0,
+                'size_mb': round(os.path.getsize(work_src) / 1048576.0, 2),
+                'download_href': f'books/{dst_comic}',
+                'body_html': comic['body_html'], 'headings': [],
+                'excerpt': comic['excerpt'], 'plain_text': comic['plain_text'],
+                'orig_url': '', 'categories': cats, 'summary': '',
+                'related': [], 'backlinks': [],
+            })
         else:
             raw_b = raw_bytes if raw_bytes is not None else open(work_src, 'rb').read()
             parsed = parse_document(raw_b, fname, assets_dir, reader_mode=True, rel_asset_prefix='../assets/')
@@ -486,8 +641,14 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                 'orig_url': '', 'categories': cats, 'summary': '', 'related': [], 'backlinks': [],
             })
 
-        if thumbnails and ext in ('.pdf', '.epub'):
-            source = work_src if ext == '.pdf' else ep.get('cover_source')
+        if thumbnails:
+            source = None
+            if ext == '.pdf':
+                source = work_src
+            elif ext == '.epub':
+                source = ep.get('cover_source')
+            elif ext in COMIC_EXTS:
+                source = comic.get('cover_source')
             if source:
                 name = f'cover-{idx}.jpg'
                 try:
@@ -514,7 +675,7 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
         try:
             ai_res = ai_stitch_and_organize(
                 [{'slug': p['slug'], 'title': p['title'], 'excerpt': p['excerpt'],
-                  'headings': [h['text'] for h in p['headings'][:6]]} for p in pages],
+                  'headings': [h['text'] if isinstance(h, dict) else str(h) for h in (p.get('headings') or [])[:6]]} for p in pages],
                 ai_cfg=ai_cfg, mode='wiki', log=log,
             )
             for c in (ai_res.get('categories') or []):
@@ -546,7 +707,7 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
 
     manifest = {
         'title': title or slug,
-        'subtitle': f'{len(pages)} offline documents (PDF / EPUB / Guides)',
+        'subtitle': f'{len(pages)} offline documents (PDF / EPUB / Comics / Guides)',
         'ui_theme': ui_theme,
         'categories': categories,
         'pages': [
@@ -560,7 +721,7 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                 'download_href': p.get('download_href', ''),
                 'summary': p['summary'], 'excerpt': p['excerpt'],
                 'categories': p['categories'],
-                'headings': [h['text'] for h in p['headings'][:10]],
+                'headings': [h['text'] if isinstance(h, dict) else str(h) for h in (p.get('headings') or [])[:10]],
                 'backlinks_count': len(p['backlinks']),
             }
             for p in pages

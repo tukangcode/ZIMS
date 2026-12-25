@@ -8,7 +8,7 @@ Gracias a quienes mantienen estos proyectos y nos ayudan a convertir sitios web,
   <tr>
     <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Descargas</sub></td>
     <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Audio y vídeo</sub></td>
-    <td align="center" width="140"><a href="https://github.com/openzim/libzim">📘<br><b>libzim</b></a><br><sub>Lectura y escritura ZIM</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim"><img src="assets/libzim-book.svg" width="40" alt="libzim"><br><b>libzim</b></a><br><sub>Lectura y escritura ZIM</sub></td>
     <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Lectura sin conexión</sub></td>
     <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>Formato y herramientas ZIM</sub></td>
   </tr>

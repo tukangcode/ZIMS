@@ -73,7 +73,7 @@ In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouT
 - Lilith: enter target counts for Videos and Shorts in the page calculator. For 125 videos at 50 per tab, fetch pages 1–3 with Append & Dedupe, then keep 25 from page 3.
 - Luna: count clicks from the seed to choose depth. Optional sampling estimates HTML only. Book thumbnails use embedded EPUB images and PDF first pages (PyMuPDF, bundled on Windows, optional via `pip install pymupdf` elsewhere). Turn off Book thumbnails to skip rendering.
 - Lilith displays archived comments below the video player. After a verified ZIM, keep online media cache, clean after a cancellable 30-second countdown, or clean immediately. Original local files and failed downloads are retained.
-- Challenge handling: **Stop on challenge** (default) or **Pause for operator retry**. Resolve access with the site operator, then click **Retry paused request** once or **Cancel**. No browser cookies are imported and no CAPTCHA is solved. Use an authorized WARC/WACZ capture for browser-session content.
+- Challenge handling: **Stop on challenge** (default), **Pause for operator retry**, or **Auto-solve CAPTCHA via API**. Solver mode detects Turnstile / reCAPTCHA / hCaptcha challenges, solves them through 2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, UpgradeIn, or a custom 2Captcha-compatible endpoint, posts the token back, and resumes the crawl automatically within a per-job solve budget. No browser cookies are imported. Use an authorized WARC/WACZ capture for browser-session content.
 - The HTTP crawler does not execute JavaScript or SPA APIs. WARC/WACZ conversion does not yet support full replay, revisit records, redirects, or partial responses.
 
 ## Why I made this tool

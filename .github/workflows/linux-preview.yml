@@ -1,7 +1,7 @@
-name: Linux preview
+name: ZIMSparkt Linux preview
 on:
   push:
-    branches: [build/linux-appimage]
+    branches: [ZIMSparkt, Spark-before-christmas, build/linux-appimage, before-christmas]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,8 +32,22 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: bash packaging/linux/build.sh
       - run: timeout 360 bash packaging/linux/check.sh ./dist/*.AppImage
+      - name: Check AppImage terminal and archive
+        run: |
+          mkdir probe-books
+          echo "ZIMSparkt" > probe-books/test.txt
+          ./dist/*.AppImage --terminal doctor
+          ./dist/*.AppImage --terminal build books probe-books -o probe.zim
+          ./dist/*.AppImage --terminal verify probe.zim
+          python3 tests/packaged_update.py ./dist/*.AppImage --terminal
+          cp ZIMSPARKT.md dist/
+          cd dist
+          mv ./*.AppImage ZIMSparkt-x86_64.AppImage
+          mv ./*.zip ZIMSparkt-Linux-source.zip
+          sha256sum ZIMSparkt-x86_64.AppImage ZIMSparkt-Linux-source.zip > SHA256SUMS-Linux.txt
+          stat -c '%n %s bytes' *.AppImage *.zip
       - uses: actions/upload-artifact@v6
         with:
-          name: ZIMS-Linux-x86_64
+          name: ZIMSparkt-Linux-x86_64
           path: dist/
           if-no-files-found: error

@@ -13,7 +13,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from libzim.reader import Archive
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'luna'))
+_REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_REPO))
+sys.path.insert(0, str(_REPO / 'luna'))
 from core import config
 from core.crawl_net import CrawlClient, ChallengeError
 from engines.m2_warc_mirror import warc_mirror as mirror

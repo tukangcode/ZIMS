@@ -1,0 +1,80 @@
+name: Terminal
+on:
+  push:
+    branches: [ZIMSparkt, Spark-before-christmas, experiment/zim-roundtrip, before-christmas, feature/terminal, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ZIMS / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install Python dependencies and test FFmpeg
+        run: python -m pip install -r requirements.txt imageio-ffmpeg
+      - name: Put the FFmpeg executable on PATH
+        shell: python
+        run: |
+          import os, pathlib, shutil, imageio_ffmpeg
+          folder = pathlib.Path(os.environ['RUNNER_TEMP']) / 'media-tools'
+          folder.mkdir()
+          shutil.copy(imageio_ffmpeg.get_ffmpeg_exe(), folder / ('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg'))
+          with open(os.environ['GITHUB_PATH'], 'a', encoding='utf-8') as path:
+              print(folder, file=path)
+      - name: Existing archive tests
+        run: python tests/test_kit.py
+      - name: 64-bit large ZIM writer compatibility
+        run: python tests/test_large_zim_compat.py
+      - name: Archive inspection and selective extraction
+        run: python tests/test_zim_reader.py
+      - name: Offline round trips for Lilith and Luna
+        run: python tests/zim_roundtrip_probe.py
+      - name: Lilith project recovery
+        run: python tests/test_lilith_recovery.py
+      - name: Embedded Lilith project metadata
+        run: python tests/test_zim_project.py
+      - name: Linked Lilith workspaces and streaming repack
+        run: python tests/test_lilith_virtual.py
+      - name: Incremental Lilith updates
+        run: python tests/test_lilith_updates.py
+      - name: Edit and update a recovered ZIM in Chrome
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install playwright
+          if ! command -v google-chrome; then python -m playwright install chromium --only-shell; fi
+          python tests/lilith_editor_smoke.py
+      - name: Existing import tests
+        run: python tests/imports.py
+      - name: CLI, launchers, keyboard navigation and offline builds
+        run: python tests/test_terminal.py
+      - name: Mobile feature regressions
+        run: python tests/test_mobile.py
+      - name: SOCKS5 proxies, themes and comic archive builds
+        run: python tests/test_proxy_captcha_comic.py
+      - name: Check a running local Terra catalog on Linux
+        if: runner.os == 'Linux'
+        env:
+          ZIMS_TEST_KIWIX: '1'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends kiwix-tools
+          python tests/test_terminal.py Terminal.test_kiwix_reader

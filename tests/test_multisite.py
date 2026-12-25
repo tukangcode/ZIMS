@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -9,6 +10,7 @@ from pathlib import Path
 from threading import Thread
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from libzim.reader import Archive
 from lilith import pipeline as p
 
@@ -70,3 +72,7 @@ class Multisite(unittest.TestCase):
                     self.assertTrue(Archive(out['path']).has_entry_by_path(f'videos/{vid}.m4a'))
                 finally:
                     server.shutdown()
+
+
+if __name__ == '__main__':
+    unittest.main()

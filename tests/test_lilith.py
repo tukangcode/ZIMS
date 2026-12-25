@@ -114,6 +114,65 @@ class Listing(unittest.TestCase):
         with patch.object(p,'_run_cancellable',side_effect=run):
             self.assertEqual(p.list_videos('@x/videos',limit=50)['count'],50)
 
+    def test_playlist_urls_bulk_and_watch_with_list(self):
+        self.assertEqual(p._channel_sources('PL6B3937A5D230E335','auto')[1],
+                         [('playlist','https://www.youtube.com/playlist?list=PL6B3937A5D230E335')])
+        def run_all(cmd,stop_event,line_cb):
+            self.assertIn('--yes-playlist',cmd)
+            self.assertNotIn('--no-playlist',cmd)
+            self.assertIn('1:10001',cmd)
+            for i in range(3):
+                line_cb(json.dumps(dict(id=f'vid0000000{i}',title=f'Item {i}',
+                                        playlist_title='Open Movies',playlist_channel='Blender')))
+            return 0,''
+        for u in [
+            'https://www.youtube.com/playlist?list=PL6B3937A5D230E335',
+            'https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL6B3937A5D230E335',
+            'https://youtu.be/aqz-KE-bpKQ?list=PL6B3937A5D230E335',
+            'PL6B3937A5D230E335',
+        ]:
+            with patch.object(p,'_run_cancellable',side_effect=run_all):
+                d=p.list_videos(u,scope='all')
+                self.assertEqual(d['count'],3)
+                self.assertEqual(d['tab_counts'],dict(playlist=3))
+                self.assertEqual(d['playlist_title'],'Open Movies')
+        # Date filter on playlists must NOT pass --break-on-reject (playlists aren't date-sorted).
+        def run_since(cmd,stop_event,line_cb):
+            self.assertIn('--yes-playlist',cmd)
+            self.assertIn('--dateafter',cmd)
+            self.assertNotIn('--break-on-reject',cmd)
+            line_cb(json.dumps(dict(id='a'*11,upload_date='20250101')))
+            line_cb(json.dumps(dict(id='b'*11,upload_date='20261220')))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run_since):
+            d=p.list_videos('https://www.youtube.com/playlist?list=PL6B3937A5D230E335',
+                            scope='since',since='2026-12-01')
+            self.assertEqual([v['id'] for v in d['videos']],['b'*11])
+        # Plain single video URL (without list=) still uses --no-playlist and rejects bulk.
+        def run_single(cmd,stop_event,line_cb):
+            self.assertIn('--no-playlist',cmd)
+            self.assertNotIn('--yes-playlist',cmd)
+            line_cb(json.dumps(dict(id='aqz-KE-bpKQ',title='Single')))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run_single):
+            self.assertEqual(p.list_videos('https://youtu.be/aqz-KE-bpKQ')['count'],1)
+        with self.assertRaises(ValueError):
+            p.list_videos('https://youtu.be/aqz-KE-bpKQ',scope='all')
+        # playlist_all ignores channel tab, page, limit and from_video settings.
+        def run_pl_all(cmd,stop_event,line_cb):
+            self.assertIn('--yes-playlist',cmd)
+            self.assertIn('1:10001',cmd)
+            for i in range(125):
+                line_cb(json.dumps(dict(id=f'pl{str(i).zfill(9)}',title=f'Video {i}',playlist_title='Big List')))
+            return 0,''
+        with patch.object(p,'_run_cancellable',side_effect=run_pl_all):
+            d=p.list_videos('https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PL6B3937A5D230E335',
+                            mode='shorts',page=4,limit=10,scope='page',from_video=True,playlist_all=True)
+            self.assertEqual(d['count'],125)
+            self.assertEqual(d['playlist_title'],'Big List')
+        with self.assertRaises(ValueError):
+            p.list_videos('https://www.youtube.com/@demo',playlist_all=True)
+
 
 class Extras(unittest.TestCase):
     def test_opt_in_and_repackage(self):
@@ -150,6 +209,214 @@ class Extras(unittest.TestCase):
                     self.assertEqual(rows[0]['text'],'<script>')
                 self.assertFalse(archive.has_entry_by_path('v/stale.html'))
                 del archive
+
+
+class PauseAndDelay(unittest.TestCase):
+    def test_clamp_delay_and_cancel_sleep(self):
+        from lilith import server as ls
+        self.assertEqual(ls._clamp_delay(None), 0.0)
+        self.assertEqual(ls._clamp_delay(''), 0.0)
+        self.assertEqual(ls._clamp_delay(float('nan')), 0.0)
+        self.assertEqual(ls._clamp_delay(-5), 0.0)
+        self.assertEqual(ls._clamp_delay(5.5), 5.5)
+        self.assertEqual(ls._clamp_delay(999), 120.0)
+
+        ls.STOP_EVENT.clear()
+        ls.PAUSE_EVENT.clear()
+        ls.STOP_EVENT.set()
+        try:
+            with self.assertRaises(p.BuildCancelled):
+                ls._sleep_between_downloads(5.0, jitter=False, vid='v1', vtitle='Test')
+        finally:
+            ls.STOP_EVENT.clear()
+
+    def test_pause_resume_and_cancel_while_paused(self):
+        import time
+        from lilith import server as ls
+        ls.STOP_EVENT.clear()
+        ls.PAUSE_EVENT.clear()
+        with ls.JOB_LOCK:
+            ls.JOB.clear()
+            ls.JOB.update(ls._fresh_job())
+            ls.JOB.update(state='running', phase='downloading')
+
+        ls.PAUSE_EVENT.set()
+        done = threading.Event()
+        def worker():
+            ls._wait_if_paused('v1', 'Demo')
+            done.set()
+        t = threading.Thread(target=worker, daemon=True)
+        t.start()
+        for _ in range(40):
+            with ls.JOB_LOCK:
+                if ls.JOB['state'] == 'paused':
+                    break
+            time.sleep(0.02)
+        with ls.JOB_LOCK:
+            self.assertEqual(ls.JOB['state'], 'paused')
+        ls.PAUSE_EVENT.clear()
+        t.join(timeout=3)
+        self.assertTrue(done.is_set())
+        with ls.JOB_LOCK:
+            self.assertEqual(ls.JOB['state'], 'running')
+
+        # Cancelling while paused must wake up and raise BuildCancelled.
+        ls.PAUSE_EVENT.set()
+        cancelled = []
+        def worker_cancel():
+            try:
+                ls._wait_if_paused('v2', 'Demo2')
+            except p.BuildCancelled:
+                cancelled.append(True)
+        t2 = threading.Thread(target=worker_cancel, daemon=True)
+        t2.start()
+        time.sleep(0.05)
+        ls.STOP_EVENT.set()
+        t2.join(timeout=3)
+        ls.STOP_EVENT.clear()
+        ls.PAUSE_EVENT.clear()
+        self.assertEqual(cancelled, [True])
+
+
+class FfmpegHardening(unittest.TestCase):
+    def test_clean_ffmpeg_err_strips_progress_noise(self):
+        raw = (
+            "[mp4 @ 0x123] Could not write header: Invalid argument\n"
+            "[out#0/mp4 @ 0x456] Nothing was written into output file.\n"
+            "frame=0\nfps=0.00\nstream_0_0_q=0.0\nbitrate=N/A\n"
+            "total_size=0\nout_time_us=N/A\nout_time_ms=N/A\nout_time=N/A\n"
+            "dup_frames=0\ndrop_frames=0\nspeed=N/A\nprogress=end\n"
+        )
+        cleaned = p._clean_ffmpeg_err(raw, rc=1)
+        self.assertIn("Could not write header: Invalid argument", cleaned)
+        self.assertNotIn("frame=0", cleaned)
+        self.assertNotIn("progress=end", cleaned)
+
+    def test_find_downloaded_src_ignores_partials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / 'src').mkdir()
+            (ws / 'src' / 'abc12345678.mp4.part').write_bytes(b'x' * 5000)
+            (ws / 'src' / 'abc12345678.info.json').write_text('{}')
+            (ws / 'src' / 'abc12345678.temp.mp4').write_bytes(b'x' * 9000)
+            (ws / 'src' / 'abc12345678.mkv').write_bytes(b'x' * 3000)
+            found = p._find_downloaded_src(str(ws), 'abc12345678', '.mp4')
+            self.assertTrue(found.endswith('abc12345678.mkv'))
+
+    def test_ffmpeg_stream_mapping_and_redownload_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(p, 'WORKSPACES', tmp):
+            ws = Path(p.prepare_workspace('fftest'))
+            vid = 'zsilMuEze-E'
+            calls = []
+            dl_count = [0]
+
+            def fake_run(cmd, stop_event=None, line_cb=None):
+                calls.append(list(cmd))
+                if cmd[0] == p.YTDLP:
+                    dl_count[0] += 1
+                    (ws / 'src' / f'{vid}.mp4').write_bytes(b'v' * 4000)
+                    (ws / 'src' / f'{vid}.info.json').write_text(json.dumps({
+                        'id': vid, 'title': 'Wasabi', 'vcodec': 'avc1.4D401E',
+                        'acodec': 'mp4a.40.2', 'duration': 60,
+                    }))
+                    return 0, ''
+                # First download's remux + encode fail; second (fallback) download's remux succeeds
+                self.assertIn('-map', cmd)
+                self.assertIn('0:v:0', cmd)
+                self.assertIn('-sn', cmd)
+                self.assertIn('-dn', cmd)
+                out_path = cmd[-1]
+                if dl_count[0] == 1:
+                    return 1, '[mp4 @ 0x1] corrupt stream: Invalid argument\nframe=0\nprogress=end'
+                Path(out_path).write_bytes(b'ok' * 2000)
+                return 0, ''
+
+            with patch.object(p, '_run_cancellable', side_effect=fake_run):
+                res = p.fetch_video(vid, str(ws), maxh=360, speed_mode='smart_copy', log=lambda _: None)
+            self.assertEqual(dl_count[0], 2)
+            self.assertTrue(res['remuxed'])
+            self.assertTrue((ws / 'videos' / f'{vid}.mp4').is_file())
+            # Second download must use fallback YouTube player clients
+            ytdlp_calls = [c for c in calls if c[0] == p.YTDLP]
+            self.assertEqual(len(ytdlp_calls), 2)
+            self.assertIn('youtube:player_client=android_vr,tv,web_safari', ytdlp_calls[1])
+
+
+class SoundAlarm(unittest.TestCase):
+    def test_sound_storage_and_api_endpoints(self):
+        import base64
+        import http.client
+        from http.server import ThreadingHTTPServer
+        from lilith import server as ls
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = str(Path(tmp) / 'lilith_config.json')
+            with patch.object(p, 'ROOT', tmp), patch.object(p, 'CONFIG_PATH', cfg_path):
+                # Validation rejects bad extension and empty payload
+                with self.assertRaises(ValueError):
+                    p.save_custom_sound('done', 'bad.exe', b'1234')
+                with self.assertRaises(ValueError):
+                    p.save_custom_sound('done', 'empty.wav', b'')
+
+                httpd = ThreadingHTTPServer(('127.0.0.1', 0), ls.H)
+                port = httpd.server_address[1]
+                th = threading.Thread(target=httpd.serve_forever, daemon=True)
+                th.start()
+                try:
+                    def req(method, path, payload=None):
+                        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+                        headers = {'X-ZMK-Requested-With': '1'}
+                        body = None
+                        if payload is not None:
+                            headers['Content-Type'] = 'application/json'
+                            body = json.dumps(payload).encode('utf-8')
+                        conn.request(method, path, body=body, headers=headers)
+                        resp = conn.getresponse()
+                        data = resp.read()
+                        ctype = resp.getheader('Content-Type') or ''
+                        conn.close()
+                        return resp.status, ctype, data
+
+                    # Initially no custom sound
+                    st, _, _ = req('GET', '/api/sound/done')
+                    self.assertEqual(st, 404)
+
+                    # Save sound settings via /api/config
+                    st, _, raw = req('POST', '/api/config', {'sound': {'enabled': True, 'volume': 0.65, 'on_video_fail': False}})
+                    self.assertEqual(st, 200)
+                    d = json.loads(raw)
+                    self.assertEqual(d['sound']['volume'], 0.65)
+                    self.assertFalse(d['sound']['on_video_fail'])
+                    self.assertFalse(d['sound']['has_custom_done'])
+
+                    # Upload custom WAV alarm
+                    fake_wav = b'RIFF\x24\x00\x00\x00WAVEfmt ' + b'\x00' * 24
+                    st, _, raw = req('POST', '/api/sound/done', {
+                        'filename': 'chime.wav',
+                        'data_b64': 'data:audio/wav;base64,' + base64.b64encode(fake_wav).decode('ascii'),
+                    })
+                    self.assertEqual(st, 200)
+                    d = json.loads(raw)
+                    self.assertTrue(d['ok'])
+                    self.assertTrue(d['sound']['has_custom_done'])
+                    self.assertEqual(d['sound']['custom_done_name'], 'chime.wav')
+
+                    # Fetch uploaded sound
+                    st, ctype, body = req('GET', '/api/sound/done')
+                    self.assertEqual(st, 200)
+                    self.assertIn('audio/wav', ctype)
+                    self.assertEqual(body, fake_wav)
+
+                    # Reset custom sound via DELETE
+                    st, _, raw = req('DELETE', '/api/sound/done')
+                    self.assertEqual(st, 200)
+                    d = json.loads(raw)
+                    self.assertFalse(d['sound']['has_custom_done'])
+                    st, _, _ = req('GET', '/api/sound/done')
+                    self.assertEqual(st, 404)
+                finally:
+                    httpd.shutdown()
+                    httpd.server_close()
 
 
 if __name__=='__main__':

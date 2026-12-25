@@ -46,6 +46,30 @@
     --acc2-soft: rgba(93, 76, 230, 0.10);
     --shadow: 0 6px 20px rgba(20, 26, 45, 0.08);
   }
+  /* Hanime-style anime video-site theme: deep dark plum + hot pink accents */
+  [data-theme="hanime"] {
+    --bg: #0e0d15;
+    --bg2: #15131f;
+    --panel: #1c1929;
+    --panel2: #241f33;
+    --line: #322b45;
+    --line2: #453b5e;
+    --txt: #f7eff8;
+    --mut: #b0a2c2;
+    --mut2: #7e7194;
+    --acc: #e84d8a;
+    --acc-h: #f7639e;
+    --acc-soft: rgba(232, 77, 138, 0.16);
+    --acc2: #b06cf6;
+    --acc2-soft: rgba(176, 108, 246, 0.16);
+    --ok: #3ecf8e;
+    --ok-soft: rgba(62, 207, 142, 0.14);
+    --warn: #f5b53f;
+    --warn-soft: rgba(245, 181, 63, 0.14);
+    --err: #f2555a;
+    --err-soft: rgba(242, 85, 90, 0.15);
+    --shadow: 0 10px 30px rgba(10, 5, 20, 0.45);
+  }
 
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--txt);
@@ -351,6 +375,14 @@
     background: var(--panel); border: 1px solid var(--line2); border-radius: 14px;
     padding: 18px 20px; box-shadow: var(--shadow);
   }
+  #updateDialog { width: min(640px, 95vw); color: var(--txt); margin: auto; }
+  #updateDialog::backdrop { background: rgba(0,0,0,.65); }
+  #updateDialog [hidden] { display: none !important; }
+  #updateDialog .table-wrap { max-height: 32vh; margin: 12px 0; }
+  #updateDialog td:last-child { overflow-wrap: anywhere; }
+  #updateDialog .sub { overflow-wrap: anywhere; }
+  #updateDialog label { margin: 10px 0 6px; }
+  #updateCounts { display: flex; flex-wrap: wrap; gap: 6px; }
   .empty-state { text-align: center; padding: 36px 16px; color: var(--mut); }
   .hidden { display: none !important; }
 </style>
@@ -391,11 +423,12 @@
       <span class="hpill" id="hDisk" title="Free disk space in output folder">Disk</span>
     </div>
     <button class="btn-ghost btn-sm" id="btnOpenCookiesModal" title="Configure YouTube Cookies &amp; Update yt-dlp">🍪 Cookies / yt-dlp</button>
+    <button class="btn-ghost btn-sm" id="btnOpenSoundModal" title="Configure Sound Alarm notifications &amp; custom audio">🔔 Alarm</button>
     <button class="btn-ghost btn-sm" id="btnOpenProxyModal" title="Configure Proxy / Proxy Pool for YouTube downloads">🌐 Proxy</button>
     <button class="btn-ghost btn-sm" id="btnOpenAuthModal" title="Configure Secure Login Page">🔒 Login</button>
     <button class="btn-acc2 btn-sm" id="btnOpenAiModal" title="Configure AI Categorization provider &amp; model">✨ AI</button>
     <select id="btnLang" aria-label="Language / Bahasa / Idioma / 语言 / Язык"></select>
-    <button class="btn-ghost btn-sm" id="btnTheme" title="Toggle Dark / Light theme">Theme</button>
+    <button class="btn-ghost btn-sm" id="btnTheme" title="Cycle Dark / Light / Hanime theme">Theme</button>
     <button class="btn-ghost btn-sm" id="btnStopKiwix" title="Stop served preview ZIMs and release file locks">⏹ Stop Preview</button>
     <button class="btn-ghost btn-sm" id="btnOpenOut" title="Open output folder (or view server folder on Linux VPS)">Folder</button>
     <button class="btn-ghost btn-sm hidden" id="btnLogout" title="Sign out of Lilith">Logout</button>
@@ -446,7 +479,10 @@
           <label id="limitControl">Per tab<select id="pageLimit"><option>10</option><option>25</option><option selected>50</option><option>100</option></select></label>
           <label id="numberControl">Page<input type="number" id="sourcePage" min="1" max="100" value="1" required style="width:76px"></label>
         </div>
-        <label id="resolveControl"><input type="checkbox" id="fromVideo"> Channel from video link</label>
+        <div class="row" style="flex-wrap:wrap;gap:14px;margin:4px 0">
+          <label id="playlistAllControl"><input type="checkbox" id="allPlaylist"> Capture all playlist videos (ignore tab &amp; page)</label>
+          <label id="resolveControl"><input type="checkbox" id="fromVideo"> Channel from video link</label>
+        </div>
         <p id="rangeHelp" class="sub hidden">Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.</p>
         <p id="sourceHelp" data-live style="color:var(--mut);font-size:12px">Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.</p>
         <details id="pagePlanner" style="margin:12px 0">
@@ -717,6 +753,9 @@
           <div class="field">
             <label>ZIM Filename Slug *</label>
             <input type="text" id="mSlug" placeholder="my_video_archive">
+            <small id="projectVersion" hidden></small>
+            <small>Each ZIM includes a project ID, revision, encoder settings, source types and media checksums. Anyone with the archive can read them.</small>
+            <small id="recoveryHint" hidden>Recovered project. Keep this slug to reuse cached files. Quality and extras settings apply to new media.</small>
           </div>
           <div class="field">
             <label>Display Title *</label>
@@ -790,6 +829,28 @@
               <option value="3">3 threads</option>
               <option value="4">4 threads</option>
             </select>
+          </div>
+        </div>
+
+        <div class="grid2" style="gap:10px;margin-top:8px">
+          <div class="field">
+            <label>Delay Between Downloads (anti-rate-limit)</label>
+            <div class="row" style="gap:8px;align-items:center">
+              <select id="encDelayPreset" style="flex:1">
+                <option value="0" selected>0s — No delay (fastest)</option>
+                <option value="2">2s — Light pause (Shorts / audio)</option>
+                <option value="5">5s — Balanced (long playlists)</option>
+                <option value="10">10s — Careful (strict rate limits)</option>
+                <option value="custom">Custom seconds…</option>
+              </select>
+              <input type="number" id="encDelaySec" value="0" min="0" max="120" step="0.5" style="width:82px" title="Seconds to wait after each online download (0–120)">
+            </div>
+          </div>
+          <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px">
+            <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+              <input type="checkbox" id="encDelayJitter" checked>
+              <span>+ random jitter (0–3s extra, avoids bot-like timing)</span>
+            </label>
           </div>
         </div>
 
@@ -875,6 +936,8 @@
           <span><b>✨ Auto-categorize uncategorized videos with AI during build</b> (uses full downloaded YouTube descriptions &amp; tags)</span>
         </label>
         <div class="row" style="gap:8px">
+          <span class="pill" id="buildSoundPill">🔔 Alarm ON</span>
+          <button class="btn-ghost btn-xs" type="button" id="btnBuildSoundCfg">Sound Alarm →</button>
           <span class="pill" id="buildProxyPill">Direct IP</span>
           <button class="btn-ghost btn-xs" type="button" id="btnBuildProxyCfg">Proxy Pool →</button>
           <button class="btn-ghost btn-xs" type="button" id="btnBuildAiCfg">Configure AI →</button>
@@ -887,6 +950,8 @@
       <div class="row-between" style="margin-bottom:14px">
         <div class="row">
           <button class="btn-pri" id="btnBuild">▶ Start Build ZIM</button>
+          <button class="btn-sec" id="btnPause" hidden>⏸ Pause</button>
+          <button class="btn-pri" id="btnResume" hidden>▶ Resume</button>
           <button class="btn-err" id="btnCancel" disabled>■ Cancel Build</button>
           <button class="btn-sec" id="btnRetryFailed" disabled>↻ Retry Failed</button>
           <button class="btn-ghost" id="btnRepackage" title="Rebuild manifest, categories &amp; ZIM from already-downloaded videos in this workspace">Repackage ZIM Only</button>
@@ -958,6 +1023,7 @@
           <button class="btn-ghost btn-sm" id="btnLibOpenOut">Open Output Folder</button>
         </div>
       </div>
+      <p class="sub">Check updates against a folder or channel. For manual edits, link to the original media or copy it with Edit ZIM.</p>
       <div id="zimListWrap"></div>
     </div>
 
@@ -973,6 +1039,33 @@
 </div>
 
 <div class="toasts" id="toasts"></div>
+
+<dialog id="updateDialog" class="modal" aria-labelledby="updateHeading">
+  <div class="panel-h">
+    <h2 id="updateHeading">Check for updates</h2>
+    <button id="closeUpdate" type="button" class="btn-ghost btn-xs" aria-label="Close">✕</button>
+  </div>
+  <p id="updateName" class="sub"></p>
+  <label for="updateSource">Media folder, URL or @channel</label>
+  <div style="display:flex;gap:8px">
+    <input type="text" id="updateSource" autocomplete="off" placeholder="Folder on this computer or a channel URL">
+    <button type="button" class="btn-sec" id="previewUpdate">Scan</button>
+  </div>
+  <p class="sub" id="updateStatus" role="status">Online checks compare IDs and titles for up to 50 items per tab.</p>
+  <div id="updatePreview" hidden>
+    <div id="updateCounts"></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Status</th><th>Media</th></tr></thead>
+      <tbody id="updateRows"></tbody>
+    </table></div>
+    <label hidden><input type="checkbox" id="replaceChanged"> Replace changed local files</label>
+    <label hidden><input type="checkbox" id="replaceUnverified"> Replace unverified local matches without an original input checksum</label>
+    <label hidden><input type="checkbox" id="refreshTitles"> Use new online titles for matching IDs</label>
+    <p class="sub" id="updateCaution" hidden>Replacing media regenerates its poster and drops its previous captions and comments.</p>
+    <p class="sub">New items are added automatically. Items absent from the scan stay in the archive. The original ZIM stays in place.</p>
+    <button type="button" class="btn-pri" id="applyUpdate" disabled>Build updated ZIM</button>
+  </div>
+</dialog>
 
 <!-- ==================== AI CONFIGURATION MODAL ==================== -->
 <div class="modal-bg hidden" id="aiModalBg">
@@ -1184,6 +1277,7 @@
       <textarea id="pxPool" style="min-height:115px" placeholder="http://user:pass@1.2.3.4:8080&#10;socks5://user:pass@5.6.7.8:1080&#10;12.34.56.78:8080:user:pass&#10;98.76.54.32:3128"></textarea>
       <div style="font-size:11px;color:var(--mut);margin-top:4px">
         Accepts <code>http://...</code>, <code>socks5://...</code>, <code>ip:port</code>, or <code>ip:port:user:pass</code>. Passwords are masked in logs.
+        Local preset (UpgradeIn): <code>149.41.200.200:8081</code> HTTP / <code>149.41.200.200:1081</code> SOCKS5 — rotating residential IPs across 195+ countries; append <code>pass_session-ABC_country-ID</code> for a sticky IP (e.g. <code>socks5://user:pass_session-abc_country-id@149.41.200.200:1081</code>).
       </div>
     </div>
     <div id="pxTestOut" class="hidden" style="max-height:130px;overflow:auto;margin-bottom:10px;padding:8px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font:12px/1.5 ui-monospace,Consolas,monospace"></div>
@@ -1193,6 +1287,73 @@
         <button class="btn-ghost btn-sm" id="btnCancelProxyModal">Cancel</button>
         <button class="btn-pri btn-sm" id="btnSaveProxy">Save Proxy Settings</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SOUND ALARM MODAL ==================== -->
+<div class="modal-bg hidden" id="soundModalBg">
+  <div class="modal">
+    <div class="panel-h">
+      <h2>🔔 Sound Alarm &amp; Custom Audio</h2>
+      <button class="btn-ghost btn-xs" id="btnCloseSoundModal">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--mut);margin:0 0 12px">
+      Play an audio notification when a build finishes or when something goes wrong. Uses built-in offline chimes by default, or upload your own MP3 / WAV / OGG / M4A (max 5 MB).
+    </p>
+    <div style="margin-bottom:12px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <div class="row-between" style="margin-bottom:8px">
+        <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;color:var(--txt)">
+          <input type="checkbox" id="sndEnabled" checked> <b>Enable Sound Alarm</b>
+        </label>
+        <div class="row" style="gap:8px;align-items:center">
+          <span style="font-size:12px;color:var(--mut)">Volume</span>
+          <input type="range" id="sndVolume" min="0" max="100" value="80" style="width:110px">
+          <span id="sndVolumeLbl" style="font-size:12px;min-width:34px;text-align:right">80%</span>
+        </div>
+      </div>
+      <div class="row" style="gap:14px;flex-wrap:wrap;font-size:12.5px">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="sndOnDone" checked> Build / ZIM finished
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="sndOnError" checked> Build failed / error
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+          <input type="checkbox" id="sndOnVideoFail" checked> Single video failed
+        </label>
+      </div>
+    </div>
+
+    <div class="field" style="padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <div class="row-between" style="margin-bottom:6px">
+        <label style="margin:0"><b>✓ Completion Alarm Sound</b></label>
+        <span class="pill" id="sndDoneStatus">Built-in Chime</span>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input type="file" id="sndDoneFile" accept=".mp3,.wav,.ogg,.m4a,.webm,.flac,.aac,audio/*" style="flex:1;min-width:170px">
+        <button class="btn-sec btn-xs" type="button" id="btnUploadSndDone">Upload</button>
+        <button class="btn-ok btn-xs" type="button" id="btnTestSndDone">▶ Test</button>
+        <button class="btn-ghost btn-xs hidden" type="button" id="btnResetSndDone">Reset Default</button>
+      </div>
+    </div>
+
+    <div class="field" style="padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:9px">
+      <div class="row-between" style="margin-bottom:6px">
+        <label style="margin:0"><b>⚠ Error / Failure Alarm Sound</b></label>
+        <span class="pill" id="sndErrorStatus">Built-in Alert</span>
+      </div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        <input type="file" id="sndErrorFile" accept=".mp3,.wav,.ogg,.m4a,.webm,.flac,.aac,audio/*" style="flex:1;min-width:170px">
+        <button class="btn-sec btn-xs" type="button" id="btnUploadSndError">Upload</button>
+        <button class="btn-err btn-xs" type="button" id="btnTestSndError">▶ Test</button>
+        <button class="btn-ghost btn-xs hidden" type="button" id="btnResetSndError">Reset Default</button>
+      </div>
+    </div>
+
+    <div class="row-between" style="margin-top:14px">
+      <button class="btn-ghost btn-sm" id="btnCancelSoundModal">Cancel</button>
+      <button class="btn-pri btn-sm" id="btnSaveSound">Save Alarm Settings</button>
     </div>
   </div>
 </div>
@@ -1269,6 +1430,8 @@
   /* ================= App State ================= */
   const STATE = {
     importMode: 'append',
+    recovery: null,
+    recovering: null,
     quality: '720p',
     template: 'youtube',
     videos: [],       // {id, url, title, duration, channel, desc, yt_tags, tags:[], selected:true}
@@ -1279,6 +1442,10 @@
     aiConfig: {},
     proxyConfig: {},
     authConfig: {},
+    soundConfig: { enabled: true, on_done: true, on_error: true, on_video_fail: true, volume: 0.8 },
+    lastJobState: null,
+    lastFailedCount: 0,
+    lastFailBeepAt: 0,
     pollTimer: null,
     activePopover: null,
   };
@@ -1342,11 +1509,20 @@
 
   const savedTheme = localStorage.getItem('lilith_theme') || 'dark';
   document.documentElement.setAttribute('data-theme', savedTheme);
+  const THEME_ORDER = ['dark', 'light', 'hanime'];
+  const THEME_LABEL = { dark: 'Dark', light: 'Light', hanime: '🌸 Hanime' };
+  const paintThemeBtn = () => {
+    const cur = document.documentElement.getAttribute('data-theme');
+    $('#btnTheme').textContent = 'Theme: ' + (THEME_LABEL[cur] || cur);
+    $('#btnTheme').title = 'Cycle Dark / Light / Hanime theme';
+  };
+  paintThemeBtn();
   $('#btnTheme').onclick = () => {
     const cur = document.documentElement.getAttribute('data-theme');
-    const nxt = cur === 'dark' ? 'light' : 'dark';
+    const nxt = THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length] || 'light';
     document.documentElement.setAttribute('data-theme', nxt);
     localStorage.setItem('lilith_theme', nxt);
+    paintThemeBtn();
   };
 
   async function openServerFolder() {
@@ -1462,16 +1638,18 @@ async function initInfo() {
         $('#hDisk').textContent = `Disk: ${gb.toFixed(1)} GB free`;
         $('#hDisk').className = 'hpill ' + (gb < 3 ? 'bad' : 'ok');
       }
-      selectQuality('720p');
-      selectTemplate('youtube');
+      // A workspace may already have restored its own encoder fields.
+      if (!STATE.recovery && STATE.quality !== 'custom') selectQuality(STATE.quality);
     } catch (e) {}
     loadAiConfig();
     refreshLibrary();
     try {
       const r = await fetch('/api/job');
       const j = await r.json();
+      STATE.lastJobState = j.state || 'idle';
+      STATE.lastFailedCount = Number(j.failed || 0);
       renderJob(j);
-      if (j.state === 'running') startPoll();
+      if (j.state === 'running' || j.state === 'paused') startPoll();
     } catch (e) {}
   }
 
@@ -1485,7 +1663,12 @@ async function initInfo() {
 
   function mergeVideos(incoming, opts = {}) {
     const replace = STATE.importMode === 'replace' || opts.forceReplace;
-    if (replace) { STATE.videos = []; rowPage=0; }
+    if (replace) {
+      if (!opts.forceReplace) $('#projectVersion').hidden = true;
+      if (STATE.recovery && !opts.forceReplace) leaveRecovery();
+      STATE.videos = [];
+      rowPage = 0;
+    }
     const byId = new Map(STATE.videos.map(v => [v.id, v]));
     let added = 0, dupes = 0;
 
@@ -1506,7 +1689,9 @@ async function initInfo() {
       } else {
         const item = {
           id,
-          url: raw.url || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : ''),
+          recovered: !!(opts.recovered && raw.recovered),
+          source_kind: raw.source_kind || 'unknown',
+          url: (opts.recovered && raw.recovered) ? '' : raw.url || (/^[A-Za-z0-9_-]{11}$/.test(id) ? `https://www.youtube.com/watch?v=${id}` : ''),
           source_tab:raw.source_tab||'',upload_date:raw.upload_date||'',
           local_path: raw.local_path || '',
           title: (raw.title || '').trim(),
@@ -1551,7 +1736,7 @@ async function initInfo() {
     return { added, dupes };
   }
 
-  $('#btnClearUrl').onclick = () => { $('#srcUrl').value = ''; $('#sourcePage').value=1; $('#sourceResult').textContent=''; $('#showFetched').hidden=true; };
+  $('#btnClearUrl').onclick = () => { $('#srcUrl').value = ''; $('#sourcePage').value=1; $('#allPlaylist').checked=false; lastWasPlaylist=false; updateSourceAdapter(); $('#sourceResult').textContent=''; $('#showFetched').hidden=true; };
   $('#btnClearPaste').onclick = () => { $('#pasteBox').value = ''; };
   $('#btnGoCurate').onclick = () => switchTab('curate');
   $('#btnGoBuild').onclick = () => switchTab('build');
@@ -1563,25 +1748,58 @@ async function initInfo() {
     if (!r.ok || d.error) throw new Error(d.error || r.statusText);
     return d;
   };
+  function isPlaylistSource(raw) {
+    const s = (raw || '').trim();
+    if (!s) return false;
+    if (/^(?:PL|UU|LL|FL|OLAK5uy_|RDCLAK5uy_)[\w-]{10,120}$/.test(s)) return true;
+    try {
+      const u = new URL(/^https?:\/\//i.test(s) ? s : 'https://' + s);
+      const h = u.hostname.toLowerCase();
+      if (!(h === 'youtube.com' || h === 'youtu.be' || h === 'www.youtu.be' || h.endsWith('.youtube.com'))) return false;
+      const lid = (u.searchParams.get('list') || '').trim();
+      return /^[A-Za-z0-9_-]{2,128}$/.test(lid);
+    } catch { return false; }
+  }
+  let lastWasPlaylist = false;
   function updateSourceAdapter(resetTab=false) {
     const multi = $('#sourcePlugin').value === 'multisite';
-    $('#tabControl').classList.toggle('hidden', multi);
-    for(const id of ['rangeControl','resolveControl']) $('#'+id).classList.toggle('hidden',multi);
-    if(multi){$('#fetchRange').value='page';$('#fromVideo').checked=false;}
-    const range=$('#fetchRange').value;
-    $('#pagePlanner').hidden=multi||range!=='page';
-    for(const id of ['numberControl','limitControl','sourceHelp']) $('#'+id).classList.toggle('hidden',range!=='page');
-    $('#dateControl').classList.toggle('hidden',range!=='since');
-    $('#rangeHelp').classList.toggle('hidden',range==='page');
+    if (multi) { $('#fetchRange').value='page'; $('#fromVideo').checked=false; $('#allPlaylist').checked=false; }
+    const plAll = !multi && $('#allPlaylist').checked;
+    if (plAll) $('#fromVideo').checked = false;
+    $('#playlistAllControl').classList.toggle('hidden', multi);
+    $('#tabControl').classList.toggle('hidden', multi || plAll);
+    for(const id of ['rangeControl','resolveControl']) $('#'+id).classList.toggle('hidden', multi || plAll);
+    const range = plAll ? 'all' : $('#fetchRange').value;
+    $('#pagePlanner').hidden = multi || plAll || range !== 'page';
+    for(const id of ['numberControl','limitControl']) $('#'+id).classList.toggle('hidden', plAll || range !== 'page');
+    $('#sourceHelp').classList.toggle('hidden', !plAll && range !== 'page');
+    $('#dateControl').classList.toggle('hidden', plAll || range !== 'since');
+    $('#rangeHelp').classList.toggle('hidden', plAll || range === 'page');
     if(resetTab) $('#channelTab').value = 'auto';
-    $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts';
-    $('#sourceHelp').textContent = ZimsUI.t(multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' : 'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.');
+    $('#srcUrl').placeholder = multi ? 'https://vimeo.com/… or a supported media URL' : 'https://www.youtube.com/@channel/shorts  or  .../playlist?list=...';
+    $('#sourceHelp').textContent = ZimsUI.t(
+      multi ? 'Experimental: fully extracts a bounded page of non-live media. Site support varies; select Audio Only for podcasts.' :
+      plAll ? 'Playlist mode: captures every available video in this playlist (up to 10,000), ignoring channel tab and page settings.' :
+      'Auto respects /videos and /shorts links. Increase the page number to fetch more. Use Append to keep previous pages.'
+    );
   }
   $('#fetchRange').onchange=()=>updateSourceAdapter();
+  $('#allPlaylist').onchange=()=>updateSourceAdapter();
   $('#sourcePlugin').onchange = () => updateSourceAdapter(true);
   document.addEventListener('zims-language',()=>updateSourceAdapter());
   updateSourceAdapter();
-  for(const id of ['srcUrl','channelTab','pageLimit','sourcePlugin']){
+  $('#srcUrl').addEventListener('input', () => {
+    $('#sourcePage').value = 1;
+    if ($('#sourcePlugin').value !== 'multisite') {
+      const isPl = isPlaylistSource($('#srcUrl').value);
+      if (isPl !== lastWasPlaylist) {
+        $('#allPlaylist').checked = isPl;
+        lastWasPlaylist = isPl;
+        updateSourceAdapter();
+      }
+    }
+  });
+  for(const id of ['channelTab','pageLimit','sourcePlugin']){
     $('#'+id).addEventListener('input',()=>{$('#sourcePage').value=1;});
   }
   $('#cancelList').onclick=()=>{
@@ -1590,12 +1808,14 @@ async function initInfo() {
   $('#btnFetchUrl').onclick = async () => {
     const url = $('#srcUrl').value.trim();
     if (!url) return toast('Enter a channel, playlist or video URL','warn');
-    const scope=$('#fetchRange').value;
-    if(activeList || (scope==='page' && !$('#sourcePage').reportValidity()) || (scope==='since' && !$('#sinceDate').reportValidity())) return;
-    const page=scope==='page'?Number($('#sourcePage').value):1, limit=Number($('#pageLimit').value);
+    const playlistAll = $('#sourcePlugin').value !== 'multisite' && $('#allPlaylist').checked;
+    const scope = playlistAll ? 'all' : $('#fetchRange').value;
+    if(activeList || (!playlistAll && scope==='page' && !$('#sourcePage').reportValidity()) || (!playlistAll && scope==='since' && !$('#sinceDate').reportValidity())) return;
+    const page = (!playlistAll && scope==='page') ? Number($('#sourcePage').value) : 1;
+    const limit = playlistAll ? 100 : Number($('#pageLimit').value);
     const job={request_id:crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(),cancel:false};
     activeList=job;
-    const controls=['btnFetchUrl','fetchRange','sinceDate','fromVideo','planVideos','planShorts','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
+    const controls=['btnFetchUrl','fetchRange','sinceDate','fromVideo','allPlaylist','planVideos','planShorts','btnClearUrl','srcUrl','channelTab','sourcePage','pageLimit','sourcePlugin'];
     controls.forEach(id=>$('#'+id).disabled=true);
     $('#cancelList').hidden=false;
     $('#listState').className='pill run';
@@ -1621,7 +1841,7 @@ async function initInfo() {
       } catch {} finally {polling=false;}
     },600);
     try {
-      const d=await listingPost('list',{url,page,limit,scope,since:$('#sinceDate').value,from_video:$('#fromVideo').checked,mode:$('#channelTab').value,source_plugin:$('#sourcePlugin').value,request_id:job.request_id});
+      const d=await listingPost('list',{url,page,limit,scope,since:playlistAll?'':$('#sinceDate').value,from_video:playlistAll?false:$('#fromVideo').checked,mode:playlistAll?'auto':$('#channelTab').value,source_plugin:$('#sourcePlugin').value,playlist_all:playlistAll,request_id:job.request_id});
       if(d.cancelled || job.cancel){
         summary.textContent='';
         $('#listState').textContent=ZimsUI.t('Cancelled');
@@ -1629,11 +1849,11 @@ async function initInfo() {
         return;
       }
       if(!d.videos?.length) throw new Error('No videos found');
-      const {added,dupes}=mergeVideos(d.videos,{channel:d.channel});
+      const {added,dupes}=mergeVideos(d.videos,{channel:d.channel,title:d.playlist_title||''});
       $('#listState').className='pill ok';
       $('#listState').textContent='+'+added+' · '+dupes+' '+ZimsUI.t('duplicates');
       const heading=document.createElement('strong');
-      heading.textContent=(d.channel||'Media source')+' · '+d.count+' '+ZimsUI.t('videos');
+      heading.textContent=(d.playlist_title||d.channel||'Media source')+' · '+d.count+' '+ZimsUI.t('videos');
       const list=document.createElement('ol');
       for(const v of d.videos.slice(0,4)){
         const li=document.createElement('li');
@@ -1867,6 +2087,8 @@ async function initInfo() {
       const tr = document.createElement('tr');
       if (STATE.failedIds.has(v.id)) tr.className = 'row-fail';
 
+      const kind = v.source_kind === 'youtube' ? 'YouTube' : v.source_kind;
+      const sourceLabel = kind && kind !== 'unknown' ? ' · ' + esc(kind) : '';
       const tagsHtml = v.tags.map(t =>
         `<span class="tag">${esc(t)}<button type="button" data-rmtag="${esc(t)}" data-vid="${esc(v.id)}" title="Remove">×</button></span>`
       ).join('') + `<button type="button" class="tag-add" data-addtag="${esc(v.id)}">+ tag</button>`;
@@ -1876,7 +2098,7 @@ async function initInfo() {
         <td style="color:var(--mut);font-size:12px">${idx + 1}</td>
         <td>
           <div class="v-title">${esc(v.title || '(untitled — click Fetch Missing Info)')}
-            <a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>
+            ${v.recovered ? `<span class="pill">${STATE.recovery?.linked ? 'Linked' : 'Recovered'}${sourceLabel}</span>` : `<a class="yt-link" href="${esc(v.url)}" target="_blank" title="Open original source">↗</a>`}
           </div>
           ${['videos','shorts'].includes(v.source_tab)?`<span class="pill">${v.source_tab==='shorts'?'Shorts':'Videos'}${/^\d{8}$/.test(v.upload_date)?' · '+v.upload_date.replace(/(\d{4})(\d{2})(\d{2})/,'$1-$2-$3'):''}</span>`:''}
           ${v.channel ? `<div class="v-sub">${esc(v.channel)}</div>` : ''}
@@ -1975,6 +2197,8 @@ async function initInfo() {
   $('#btnClearList').onclick = () => {
     if (!STATE.videos.length) return;
     if (!confirm(`Clear all ${STATE.videos.length} videos from the current list?`)) return;
+    $('#projectVersion').hidden = true;
+    if (STATE.recovery) leaveRecovery();
     STATE.videos = [];
     STATE.failedIds.clear();
     renderTable(); renderCategories();
@@ -1986,7 +2210,7 @@ async function initInfo() {
 
   // Fetch missing metadata for imported URLs
   $('#btnFetchMeta').onclick = async () => {
-    const missing = STATE.videos.filter(v => !v.local_path && (!v.title || v.duration == null)).map(metadataKey).slice(0,200);
+    const missing = STATE.videos.filter(v => !v.recovered && !v.local_path && (!v.title || v.duration == null)).map(metadataKey).slice(0,200);
     if (!missing.length) return toast('All videos already have titles & durations!', 'ok');
     $('#btnFetchMeta').disabled = true;
     $('#btnFetchMeta').textContent = `Fetching (${missing.length})…`;
@@ -2271,12 +2495,187 @@ async function initInfo() {
       STATE.aiConfig = d.ai || {};
       STATE.proxyConfig = d.proxy || {};
       STATE.authConfig = d.auth || {};
+      STATE.soundConfig = Object.assign({ enabled: true, on_done: true, on_error: true, on_video_fail: true, volume: 0.8 }, d.sound || {});
       if (d.providers) STATE.aiProviders = d.providers;
       syncAiModalUI();
       syncProxyUI();
       syncAuthUI();
+      syncSoundUI();
     } catch (e) {}
   }
+
+  /* ================= Sound Alarm Engine (Web Audio + Custom Audio) ================= */
+  let _audioCtx = null;
+  let _activeAudioEl = null;
+
+  function unlockAudioContext() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!_audioCtx) _audioCtx = new AC();
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      return _audioCtx;
+    } catch (_) { return null; }
+  }
+
+  function playBuiltinAlarm(kind, volume = 0.8) {
+    const ctx = unlockAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + 0.02;
+    const vol = Math.max(0.02, Math.min(1.0, Number(volume) || 0.8));
+    const tone = (freq, start, dur, type = 'sine', gainPeak = 0.28) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.001, gainPeak * vol), start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    };
+    if (kind === 'done') {
+      // Pleasant ascending chime: C5 -> E5 -> G5 -> C6
+      tone(523.25, now + 0.00, 0.22, 'triangle', 0.30);
+      tone(659.25, now + 0.14, 0.22, 'triangle', 0.30);
+      tone(783.99, now + 0.28, 0.24, 'triangle', 0.32);
+      tone(1046.50, now + 0.42, 0.55, 'sine', 0.36);
+    } else {
+      // Clear dual alert tone for error / failure: A4 -> F4 (x2)
+      tone(440.0, now + 0.00, 0.18, 'sawtooth', 0.20);
+      tone(349.23, now + 0.20, 0.24, 'sawtooth', 0.22);
+      tone(440.0, now + 0.52, 0.18, 'sawtooth', 0.20);
+      tone(349.23, now + 0.72, 0.32, 'sawtooth', 0.22);
+    }
+  }
+
+  function playAlarm(kind, opts = {}) {
+    const s = STATE.soundConfig || {};
+    if (!opts.force && !s.enabled) return;
+    const vol = opts.volume !== undefined ? opts.volume : (s.volume ?? 0.8);
+    if (vol <= 0 && !opts.force) return;
+    const hasCustom = kind === 'done' ? !!s.has_custom_done : !!s.has_custom_error;
+    if (hasCustom) {
+      try {
+        if (_activeAudioEl) {
+          _activeAudioEl.pause();
+          _activeAudioEl = null;
+        }
+        const el = new Audio('/api/sound/' + kind + '?t=' + Date.now());
+        el.volume = Math.max(0.0, Math.min(1.0, Number(vol) || 0.8));
+        _activeAudioEl = el;
+        el.play().catch(() => playBuiltinAlarm(kind, vol));
+        return;
+      } catch (_) {}
+    }
+    playBuiltinAlarm(kind, vol);
+  }
+
+  function syncSoundUI() {
+    const s = STATE.soundConfig || {};
+    const on = s.enabled !== false;
+    const volPct = Math.round(Math.max(0, Math.min(1, Number(s.volume ?? 0.8))) * 100);
+    $('#sndEnabled').checked = on;
+    $('#sndOnDone').checked = s.on_done !== false;
+    $('#sndOnError').checked = s.on_error !== false;
+    $('#sndOnVideoFail').checked = s.on_video_fail !== false;
+    $('#sndVolume').value = String(volPct);
+    $('#sndVolumeLbl').textContent = volPct + '%';
+
+    const doneSt = $('#sndDoneStatus');
+    doneSt.textContent = s.has_custom_done ? ('Custom: ' + (s.custom_done_name || s.custom_done || 'audio')) : 'Built-in Chime';
+    doneSt.className = 'pill ' + (s.has_custom_done ? 'ok' : '');
+    $('#btnResetSndDone').classList.toggle('hidden', !s.has_custom_done);
+
+    const errSt = $('#sndErrorStatus');
+    errSt.textContent = s.has_custom_error ? ('Custom: ' + (s.custom_error_name || s.custom_error || 'audio')) : 'Built-in Alert';
+    errSt.className = 'pill ' + (s.has_custom_error ? 'ok' : '');
+    $('#btnResetSndError').classList.toggle('hidden', !s.has_custom_error);
+
+    const hdrBtn = $('#btnOpenSoundModal');
+    if (hdrBtn) {
+      hdrBtn.textContent = (on ? '🔔 ' : '🔕 ') + ZimsUI.t('Alarm');
+      hdrBtn.style.borderColor = on ? 'var(--ok)' : '';
+      hdrBtn.style.color = on ? 'var(--ok)' : '';
+    }
+    const bp = $('#buildSoundPill');
+    if (bp) {
+      bp.textContent = on ? '🔔 Alarm ON' : '🔕 Alarm OFF';
+      bp.className = 'pill ' + (on ? 'ok' : '');
+    }
+  }
+
+  const openSoundModal = () => { syncSoundUI(); $('#soundModalBg').classList.remove('hidden'); };
+  const closeSoundModal = () => $('#soundModalBg').classList.add('hidden');
+  $('#btnOpenSoundModal').onclick = $('#btnBuildSoundCfg').onclick = openSoundModal;
+  $('#btnCloseSoundModal').onclick = $('#btnCancelSoundModal').onclick = closeSoundModal;
+  $('#soundModalBg').onclick = e => { if (e.target === $('#soundModalBg')) closeSoundModal(); };
+  $('#sndVolume').oninput = () => { $('#sndVolumeLbl').textContent = $('#sndVolume').value + '%'; };
+
+  $('#btnTestSndDone').onclick = () => playAlarm('done', { force: true, volume: Number($('#sndVolume').value || 80) / 100 });
+  $('#btnTestSndError').onclick = () => playAlarm('error', { force: true, volume: Number($('#sndVolume').value || 80) / 100 });
+
+  async function uploadCustomSound(kind, fileInputId) {
+    const f = $(fileInputId).files[0];
+    if (!f) return toast('Choose an audio file first (MP3, WAV, OGG, M4A)', 'warn');
+    if (f.size > 5 * 1024 * 1024) return toast('Audio file exceeds 5 MB limit', 'err');
+    const dataUrl = await new Promise((resolve, reject) => {
+      const rd = new FileReader();
+      rd.onload = () => resolve(String(rd.result || ''));
+      rd.onerror = () => reject(new Error('Could not read audio file'));
+      rd.readAsDataURL(f);
+    });
+    const r = await fetch('/api/sound/' + kind, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ filename: f.name, data_b64: dataUrl }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return toast(d.error || 'Upload failed', 'err');
+    STATE.soundConfig = Object.assign({}, STATE.soundConfig, d.sound || {});
+    $(fileInputId).value = '';
+    syncSoundUI();
+    toast(`🔔 Custom ${kind} sound uploaded: ${f.name}`, 'ok');
+    playAlarm(kind, { force: true, volume: Number($('#sndVolume').value || 80) / 100 });
+  }
+
+  async function resetCustomSound(kind) {
+    const r = await fetch('/api/sound/' + kind, { method: 'DELETE' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) return toast(d.error || 'Reset failed', 'err');
+    STATE.soundConfig = Object.assign({}, STATE.soundConfig, d.sound || {});
+    syncSoundUI();
+    toast(`Reset ${kind} alarm to built-in sound`, 'info');
+  }
+
+  $('#btnUploadSndDone').onclick = () => uploadCustomSound('done', '#sndDoneFile').catch(e => toast(e.message, 'err'));
+  $('#btnUploadSndError').onclick = () => uploadCustomSound('error', '#sndErrorFile').catch(e => toast(e.message, 'err'));
+  $('#btnResetSndDone').onclick = () => resetCustomSound('done');
+  $('#btnResetSndError').onclick = () => resetCustomSound('error');
+
+  $('#btnSaveSound').onclick = async () => {
+    try {
+      const r = await fetch('/api/config', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          sound: {
+            enabled: $('#sndEnabled').checked,
+            on_done: $('#sndOnDone').checked,
+            on_error: $('#sndOnError').checked,
+            on_video_fail: $('#sndOnVideoFail').checked,
+            volume: Number($('#sndVolume').value || 80) / 100,
+          },
+        }),
+      });
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      STATE.soundConfig = Object.assign({}, STATE.soundConfig, d.sound || {});
+      syncSoundUI();
+      closeSoundModal();
+      toast(STATE.soundConfig.enabled ? '🔔 Sound alarm settings saved!' : '🔕 Sound alarm muted', 'ok');
+    } catch (e) { toast('Save failed: ' + e.message, 'err'); }
+  };
 
   function syncProxyUI() {
     const p = STATE.proxyConfig || {};
@@ -2582,6 +2981,7 @@ async function initInfo() {
     const isAudio = STATE.quality === 'audio';
     return {
       name: slug,
+      recovered_slug: STATE.recovery?.slug,
       title,
       channel: $('#mCreator').value.trim(),
       template: STATE.template,
@@ -2605,6 +3005,8 @@ async function initInfo() {
         metadata_enabled: $('#encMetadata').checked,
         comments_enabled: $('#encComments').checked,
         cleanup_mode: $('#encCleanupMode').value,
+        delay_sec: Math.max(0, Math.min(120, Number($('#encDelaySec').value || 0))),
+        delay_jitter: $('#encDelayJitter').checked,
       },
       ai: {
         enabled: $('#buildAiAuto').checked,
@@ -2612,7 +3014,8 @@ async function initInfo() {
       },
       metadata: {
         language: $('#mLang').value.trim() || 'eng',
-        creator: $('#mCreator').value.trim(),
+        creator: STATE.recovery && $('#mCreator').value.trim() === STATE.recovery.channel
+          ? STATE.recovery.creator : $('#mCreator').value.trim(),
         publisher: $('#mPub').value.trim() || 'Lilith',
         description: $('#mDesc').value.trim(),
       },
@@ -2621,6 +3024,7 @@ async function initInfo() {
 
   async function startBuild(videoList) {
     if (!videoList.length) return toast('Select at least one video first', 'warn');
+    unlockAudioContext();
     const payload = collectBuildPayload(videoList);
     $('#resultBox').classList.add('hidden');
     const r = await fetch('/api/build', {
@@ -2635,9 +3039,33 @@ async function initInfo() {
 
   $('#btnBuild').onclick = () => startBuild(STATE.videos.filter(v => v.selected));
   $('#btnRetryFailed').onclick = () => {
+    if (STATE.recovery) return startBuild(STATE.videos.filter(v => v.selected));
     const list = STATE.videos.filter(v => STATE.failedIds.has(v.id));
     if (!list.length) return toast('No failed videos to retry', 'info');
     startBuild(list);
+  };
+  $('#encDelayPreset').onchange = () => {
+    const v = $('#encDelayPreset').value;
+    if (v !== 'custom') $('#encDelaySec').value = v;
+  };
+  $('#encDelaySec').oninput = () => {
+    const v = String($('#encDelaySec').value).trim();
+    $('#encDelayPreset').value = ['0', '2', '5', '10'].includes(v) ? v : 'custom';
+  };
+  $('#btnPause').onclick = async () => {
+    $('#btnPause').disabled = true;
+    const r = await fetch('/api/pause', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (d.error) { $('#btnPause').disabled = false; return toast(d.error, 'warn'); }
+    toast('Pausing after current item…', 'info');
+  };
+  $('#btnResume').onclick = async () => {
+    $('#btnResume').disabled = true;
+    const r = await fetch('/api/resume', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (d.error) { $('#btnResume').disabled = false; return toast(d.error, 'warn'); }
+    toast('Resuming build…', 'ok');
+    startPoll();
   };
   $('#btnCancel').onclick = async () => {
     $('#btnCancel').disabled = true;
@@ -2647,9 +3075,11 @@ async function initInfo() {
   $('#btnRepackage').onclick = async () => {
     const slug = slugify($('#mSlug').value.trim() || $('#mTitle').value.trim());
     if (!slug) return toast('Enter the ZIM Filename Slug of an existing workspace', 'warn');
+    unlockAudioContext();
     const sel = STATE.videos.filter(v => v.selected);
     const payload = collectBuildPayload(sel);
     payload.slug = slug;
+    if (!sel.length && STATE.recovery) return toast('Select at least one item', 'warn');
     if (!sel.length) payload.videos = null; // use workspace's existing plan/videos
     $('#resultBox').classList.add('hidden');
     const r = await fetch('/api/repackage', {
@@ -2682,30 +3112,68 @@ async function initInfo() {
       const r = await fetch('/api/job');
       const j = await r.json();
       renderJob(j);
-      if (j.state !== 'running') {
+      if (j.state !== 'running' && j.state !== 'paused') {
         clearInterval(STATE.pollTimer);
         STATE.pollTimer = null;
         if (j.state === 'done') refreshLibrary();
+        if (STATE.recovering) {
+          const expected = STATE.recovering;
+          STATE.recovering = null;
+          if (j.result?.recovered && j.result.source === expected) {
+            try { await openWorkspace(j.result.slug); }
+            catch (e) { toast(e.message, 'err'); }
+          }
+        }
       }
     } catch (e) {}
   }
 
   function renderJob(j) {
+    // Sound alarm notifications on state transitions & individual video failures
+    const prevState = STATE.lastJobState;
+    const prevFail = Number(STATE.lastFailedCount || 0);
+    const curFail = Number(j.failed || 0);
+    const snd = STATE.soundConfig || {};
+    if (prevState !== null && snd.enabled !== false) {
+      const wasActive = prevState === 'running' || prevState === 'paused';
+      if (wasActive && j.state === 'done' && snd.on_done !== false) {
+        playAlarm('done');
+        toast('🔔 Build finished!', 'ok');
+      } else if (wasActive && j.state === 'error' && snd.on_error !== false) {
+        playAlarm('error');
+        toast('⚠ Build encountered an error!', 'err');
+      } else if (j.state === 'running' && curFail > prevFail && snd.on_video_fail !== false) {
+        const nowMs = Date.now();
+        if (nowMs - STATE.lastFailBeepAt > 3000) {
+          STATE.lastFailBeepAt = nowMs;
+          playAlarm('error');
+        }
+      }
+    }
+    STATE.lastJobState = j.state || 'idle';
+    STATE.lastFailedCount = curFail;
+
     const running = j.state === 'running';
-    $('#btnBuild').disabled = running;
-    $('#btnRepackage').disabled = running;
+    const paused = j.state === 'paused';
+    const active = running || paused;
+    $('#btnBuild').disabled = active;
+    $('#btnRepackage').disabled = active;
+    $('#btnPause').hidden = !running;
+    $('#btnPause').disabled = !running;
+    $('#btnResume').hidden = !paused;
+    $('#btnResume').disabled = !paused;
     const cleanup=j.cleanup;
-    $('#btnCancel').disabled = !running || (cleanup?.state === 'deleting');
+    $('#btnCancel').disabled = !active || (cleanup?.state === 'deleting');
     $('#btnCancel').textContent = cleanup?.state === 'waiting' ? ZimsUI.t('Keep cache') : ZimsUI.t('Cancel Build');
 
     STATE.failedIds = new Set(j.failed_ids || []);
-    $('#btnRetryFailed').disabled = running || STATE.failedIds.size === 0;
+    $('#btnRetryFailed').disabled = active || STATE.failedIds.size === 0;
 
     // Header dot & pill
-    $('#jobDot').className = 'dot ' + (running ? 'run' : j.state === 'done' ? 'ok' : j.state === 'error' ? 'err' : '');
-    const stText = running ? `Running · ${j.phase}` : j.state.toUpperCase();
+    $('#jobDot').className = 'dot ' + (running ? 'run' : paused ? 'warn' : j.state === 'done' ? 'ok' : j.state === 'error' ? 'err' : '');
+    const stText = running ? `Running · ${j.phase}` : paused ? 'PAUSED' : j.state.toUpperCase();
     $('#jobStatePill').textContent = stText;
-    $('#jobStatePill').className = 'pill ' + (running ? 'run' : j.state === 'done' ? 'ok' : (j.state === 'error' || j.state === 'cancelled') ? 'err' : '');
+    $('#jobStatePill').className = 'pill ' + (running ? 'run' : paused ? 'warn' : j.state === 'done' ? 'ok' : (j.state === 'error' || j.state === 'cancelled') ? 'err' : '');
 
     // Stepper
     const order = ['preparing', 'downloading', 'manifest', 'zim', 'done'];
@@ -2752,14 +3220,19 @@ async function initInfo() {
 
     // Result banner
     const rb = $('#resultBox');
-    if ((j.state === 'done' || j.phase === 'cleanup') && j.result) {
+    if (j.result?.recovered) {
+      rb.className = 'result-box';
+      rb.textContent = j.result.virtual
+        ? `Linked ${j.result.videos} items (${fmtBytes(j.result.linked_bytes)}) in ${j.result.slug}. Keep ${j.result.source} in place.`
+        : `Recovered ${j.result.videos} items into ${j.result.slug}. Open it from Saved Workspaces.`;
+    } else if ((j.state === 'done' || j.phase === 'cleanup') && j.result) {
       rb.className = 'result-box';
       rb.innerHTML = `
         <div class="row-between">
           <div>
             <b style="color:var(--ok);font-size:14.5px">✓ ZIM Ready: ${esc(j.result.filename)}</b>
             <div style="font-size:12.5px;color:var(--mut);margin-top:3px">
-              ${fmtBytes(j.result.size)} · ${j.result.videos} videos · ${j.result.categories || 0} categories · ${j.result.items} ZIM items
+              ${fmtBytes(j.result.size)} · ${j.result.videos} videos · ${j.result.categories || 0} categories · ${j.result.items} ZIM items${j.result.revision ? ' · Revision ' + j.result.revision : ''}
             </div>
           </div>
           <div class="row">
@@ -2813,10 +3286,13 @@ async function initInfo() {
               <td>${fmtBytes(z.size)}</td>
               <td style="color:var(--mut)">${new Date(z.mtime * 1000).toLocaleString()}</td>
               <td style="text-align:right;white-space:nowrap">
+                <button class="btn-acc2 btn-xs" type="button" data-update="${esc(z.filename)}">Check updates</button>
+                <button class="btn-acc2 btn-xs" type="button" data-virtual="${esc(z.filename)}" title="Keep original media in this ZIM and edit in a smaller workspace">Edit linked</button>
+                <button class="btn-sec btn-xs" type="button" data-recover="${esc(z.filename)}" title="Copy media into an independent workspace">Edit ZIM</button>
                 <a href="/preview/${encodeURIComponent(z.filename)}/" target="_blank" style="text-decoration:none"><button class="btn-ok btn-xs" type="button">▶ Preview</button></a>
                 <a href="/api/download/${encodeURIComponent(z.filename)}" style="text-decoration:none"><button class="btn-sec btn-xs" type="button">⬇ Download</button></a>
                 <button class="btn-ghost btn-xs" type="button" data-copypath="${esc(z.path)}">Copy Path</button>
-                <button class="btn-ghost btn-xs" type="button" data-delzim="${esc(z.filename)}" style="color:var(--err)">Delete</button>
+                <button class="btn-ghost btn-xs" type="button" data-delzim="${esc(z.filename)}" data-users="${wss.filter(w => w.linked_source === z.filename).length}" style="color:var(--err)">Delete</button>
               </td>
             </tr>`).join('')}
           </tbody></table></div>`;
@@ -2827,12 +3303,12 @@ async function initInfo() {
         ww.innerHTML = '<div class="empty-state">No cached workspaces yet.</div>';
       } else {
         ww.innerHTML = `<div class="table-wrap"><table>
-          <thead><tr><th>Workspace</th><th>Videos Cached</th><th>Disk Usage</th><th>Categories</th><th style="text-align:right">Actions</th></tr></thead>
+          <thead><tr><th>Workspace</th><th>Media</th><th>Media storage</th><th>Categories</th><th style="text-align:right">Actions</th></tr></thead>
           <tbody>${wss.map(w => `
             <tr>
               <td><b>${esc(w.title)}</b><div class="v-sub">slug: ${esc(w.slug)}</div></td>
               <td>${w.video_count}</td>
-              <td>${fmtBytes(w.size)}</td>
+              <td>${fmtBytes(w.size)} local${w.linked_source ? `<div class="v-sub">${fmtBytes(w.linked_bytes)} linked · ${esc(w.linked_source)}</div>` : ''}</td>
               <td>${(w.chipOrder || []).map(c => `<span class="tag">${esc(c)}</span>`).join('') || '<span style="color:var(--mut)">—</span>'}</td>
               <td style="text-align:right;white-space:nowrap">
                 <button class="btn-acc2 btn-xs" type="button" data-loadws="${esc(w.slug)}">Load into Editor</button>
@@ -2844,13 +3320,128 @@ async function initInfo() {
     } catch (e) {}
   }
 
+  const updateDialog = $('#updateDialog');
+  const updateInput = $('#updateSource');
+  const updateOptions = {changed:'replaceChanged', unverified:'replaceUnverified', title:'refreshTitles'};
+  let updatePlan = null, pendingScan = null;
+  function resetUpdate() {
+    updatePlan = null;
+    $('#updatePreview').hidden = true;
+    $('#applyUpdate').disabled = true;
+    $('#updateStatus').textContent = 'Online checks compare IDs and titles for up to 50 items per tab.';
+    for (const id of Object.values(updateOptions)) $('#' + id).checked = false;
+  }
+  function updateSelection() {
+    if (!updatePlan) return;
+    const counts = updatePlan.counts;
+    let selected = counts.new;
+    for (const [key, id] of Object.entries(updateOptions)) {
+      const box = $('#' + id);
+      box.parentElement.hidden = !counts[key];
+      if (box.checked) selected += counts[key];
+    }
+    $('#updateCaution').hidden = !($('#replaceChanged').checked || $('#replaceUnverified').checked);
+    $('#applyUpdate').disabled = !selected;
+    $('#applyUpdate').textContent = selected ? `Build updated ZIM · ${selected} change${selected === 1 ? '' : 's'}` : 'No changes selected';
+  }
+  for (const id of Object.values(updateOptions)) $('#' + id).onchange = updateSelection;
+  updateInput.oninput = resetUpdate;
+  $('#closeUpdate').onclick = () => updateDialog.close();
+  updateDialog.onclose = () => {
+    if (pendingScan) listingPost('list-progress', { request_id:pendingScan, cancel:true }).catch(() => {});
+    pendingScan = null;
+    updateInput.disabled = $('#previewUpdate').disabled = false;
+    resetUpdate();
+  };
+  $('#previewUpdate').onclick = async () => {
+    resetUpdate();
+    const source = updateInput.value.trim();
+    if (!source) return updateInput.focus();
+    const request = 'update-' + Date.now() + '-' + Math.random();
+    pendingScan = request;
+    updateInput.disabled = $('#previewUpdate').disabled = true;
+    $('#updateStatus').textContent = 'Checking the archive and comparing sources…';
+    try {
+      const data = await listingPost('update-preview', { filename:updateDialog.dataset.file, source, request_id:request });
+      if (pendingScan !== request || data.cancelled) return;
+      updatePlan = data;
+      $('#updateStatus').textContent = [
+        data.online ? 'Compared listing IDs and titles. Existing streams were not downloaded.' : 'Compared local file checksums and IDs.',
+        ...data.warnings
+      ].join(' ');
+      $('#updateCounts').innerHTML = Object.entries(data.counts).filter(([,n]) => n)
+        .map(([key,n]) => `<span class="pill">${n} ${key === 'title' ? 'retitled' : esc(key)}</span>`).join('');
+      $('#updateRows').innerHTML = data.items.map(row => {
+        const detail = row.match ? 'Same as ' + row.match : row.previous ? 'Previously ' + row.previous : row.id;
+        return `<tr><td>${esc(row.status)}</td><td>${esc(row.title)}<div class="v-sub">${esc(detail)}</div></td></tr>`;
+      }).join('');
+      $('#updatePreview').hidden = false;
+      updateSelection();
+    } catch (err) {
+      if (pendingScan === request) $('#updateStatus').textContent = err.message;
+    } finally {
+      if (pendingScan === request) {
+        pendingScan = null;
+        updateInput.disabled = $('#previewUpdate').disabled = false;
+      }
+    }
+  };
+  $('#applyUpdate').onclick = async () => {
+    if (!updatePlan) return;
+    $('#applyUpdate').disabled = true;
+    try {
+      await listingPost('update', {
+        filename:updateDialog.dataset.file, source:updateInput.value.trim(), token:updatePlan.token,
+        replace_changed:$('#replaceChanged').checked, replace_unverified:$('#replaceUnverified').checked,
+        refresh_titles:$('#refreshTitles').checked
+      });
+      updateDialog.close();
+      $('#resultBox').classList.add('hidden');
+      switchTab('build');
+      startPoll();
+    } catch (err) {
+      $('#updateStatus').textContent = err.message;
+      updateSelection();
+    }
+  };
+
   $('#zimListWrap').addEventListener('click', async e => {
+    const update = e.target.closest('[data-update]');
+    if (update) {
+      resetUpdate();
+      updateInput.value = '';
+      updateDialog.dataset.file = update.dataset.update;
+      $('#updateName').textContent = update.dataset.update;
+      updateDialog.showModal();
+      updateInput.focus();
+      return;
+    }
+    const edit = e.target.closest('[data-recover], [data-virtual]');
+    if (edit) {
+      const virtual = edit.hasAttribute('data-virtual');
+      const filename = virtual ? edit.dataset.virtual : edit.dataset.recover;
+      const message = virtual
+        ? `Link media from ${filename} and replace the editor list? Keep this ZIM in place. Rebuilding needs space for a new ZIM.`
+        : `Copy media from ${filename} into a new workspace and replace the current editor list? The original ZIM stays unchanged.`;
+      if (!confirm(message)) return;
+      edit.disabled = true;
+      try {
+        await listingPost('recover', { filename, virtual });
+        STATE.recovering = filename;
+        switchTab('build');
+        startPoll();
+      } catch (err) { toast(err.message, 'err'); }
+      finally { edit.disabled = false; }
+      return;
+    }
     const cp = e.target.closest('[data-copypath]');
     if (cp) { navigator.clipboard.writeText(cp.dataset.copypath); toast('Path copied', 'ok'); return; }
     const del = e.target.closest('[data-delzim]');
     if (del) {
       const fn = del.dataset.delzim;
-      if (!confirm(`Delete ${fn}?`)) return;
+      const users = Number(del.dataset.users);
+      const warning = users ? ` This will break ${users} linked workspace(s).` : '';
+      if (!confirm(`Delete ${fn}?${warning}`)) return;
       const r = await fetch('/api/zims/' + encodeURIComponent(fn), { method: 'DELETE' });
       const d = await r.json();
       if (d.error) toast(d.error, 'err');
@@ -2858,23 +3449,65 @@ async function initInfo() {
     }
   });
 
+  function leaveRecovery() {
+    STATE.recovery = null;
+    $('#mSlug').readOnly = false;
+    $('#mSlug').value = '';
+    $('#recoveryHint').hidden = true;
+    $('#projectVersion').hidden = true;
+  }
+
+  async function openWorkspace(slug) {
+    const r = await fetch('/api/workspaces/' + encodeURIComponent(slug));
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || r.statusText);
+    const meta = d.metadata || {};
+    const channel = d.channel || meta.creator || '';
+    STATE.recovery = d.recovered ? { slug, channel, creator:meta.creator || channel, linked:d.linked_source } : null;
+    $('#mSlug').readOnly = !!d.recovered;
+    $('#recoveryHint').hidden = !d.recovered;
+    $('#recoveryHint').textContent = d.linked_source
+      ? `Linked to ${d.linked_source}. Keep the original in place. The new ZIM will be independent.`
+      : 'Recovered project. Keep this slug to reuse cached files. Quality and extras settings apply to new media.';
+    $('#projectVersion').hidden = !d.project;
+    if (d.project) {
+      $('#projectVersion').textContent = `Loaded ZIMSProject v${d.project.schema} · Revision ${d.project.revision}`;
+      const settings = d.project.settings;
+      if (settings.preset) selectQuality(settings.preset);
+      const fields = {speed_mode:'encSpeedMode', crf:'encCrf', maxh:'encMaxh', fps:'encFps',
+                      audio:'encAudio', ff_preset:'encSpeed'};
+      for (const [key, field] of Object.entries(fields)) {
+        if (settings[key] != null) $('#' + field).value = settings[key];
+      }
+      updateEstimate();
+    }
+    $('#mSlug').value = d.slug;
+    $('#mTitle').value = d.title || d.slug;
+    $('#mCreator').value = channel;
+    $('#mLang').value = meta.language || 'eng';
+    $('#mPub').value = meta.publisher || 'Lilith';
+    $('#mDesc').value = meta.description || '';
+    if (d.recovered) {
+      $('#importMode [data-mode="append"]').click();
+      $('#encCleanupMode').value = 'keep';
+      $('#buildAiAuto').checked = false;
+      $('#encSubsOn').checked = $('#encComments').checked = $('#encMetadata').checked = false;
+      syncCaptions();
+    }
+    selectTemplate(d.template);
+    STATE.categories = (d.chipOrder || []).map(name => ({ name, keywords: [] }));
+    STATE.failedIds.clear();
+    $('#btnResetFilters').click();
+    mergeVideos(d.videos, { forceReplace: true, chipOrder: d.chipOrder, recovered: d.recovered });
+    toast(`Loaded workspace "${d.slug}" (${d.videos.length} videos)`, 'ok');
+    switchTab('curate');
+  }
+
   $('#wsListWrap').addEventListener('click', async e => {
     const lw = e.target.closest('[data-loadws]');
     if (lw) {
-      const r = await fetch('/api/workspaces/' + encodeURIComponent(lw.dataset.loadws));
-      const d = await r.json();
-      if (d.error) return toast(d.error, 'err');
-      $('#mSlug').value = d.slug;
-      $('#mTitle').value = d.title || d.slug;
-      $('#mCreator').value = d.channel || d.metadata?.creator || '';
-      if (d.metadata?.language) $('#mLang').value = d.metadata.language;
-      if (d.metadata?.publisher) $('#mPub').value = d.metadata.publisher;
-      if (d.metadata?.description) $('#mDesc').value = d.metadata.description;
-      if (d.template) selectTemplate(d.template);
-      STATE.categories = (d.chipOrder || []).map(name => ({ name, keywords: [] }));
-      mergeVideos(d.videos, { forceReplace: true, chipOrder: d.chipOrder });
-      toast(`Loaded workspace "${d.slug}" (${d.videos.length} videos)`, 'ok');
-      switchTab('curate');
+      try { await openWorkspace(lw.dataset.loadws); }
+      catch (err) { toast(err.message, 'err'); }
       return;
     }
     const rp = e.target.closest('[data-repackws]');
@@ -2971,6 +3604,8 @@ async function initInfo() {
   // Init
   renderCategories();
   renderTable();
+  selectQuality(STATE.quality);
+  selectTemplate(STATE.template);
   initInfo();
 })();
 </script>

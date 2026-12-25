@@ -7,11 +7,13 @@ Run (Linux VPS):    python3 server.py --host 0.0.0.0 --port 8788 --no-browser
 Set VPS Login:      python3 server.py --init-auth admin YourStrongPassword
 """
 import argparse
+import base64
 import gc
 import hmac
 import http.cookies
 import json
 import os
+import random
 import secrets
 import shutil
 import socket
@@ -27,10 +29,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from zims_ui import render_ui
 
 
-try:
-    from . import pipeline as P
-except ImportError:
-    import pipeline as P
+from hub import zim_project
+from lilith import pipeline as P, recovery, updates
 
 if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
     _meipass = getattr(sys, '_MEIPASS', None)
@@ -38,7 +38,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
         os.add_dll_directory(_meipass)
 
 APP_NAME = 'Lilith'
-APP_VERSION = '2.3.3'
+APP_VERSION = P.APP_VERSION
 DEFAULT_HOST = os.environ.get('LILITH_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LILITH_PORT', '8788'))
 OUT_DIR = P.OUT_DIR
@@ -255,6 +255,7 @@ def _fresh_job():
 JOB = _fresh_job()
 JOB_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
+PAUSE_EVENT = threading.Event()
 LAST_ZIM = {'filename': None, 'path': None}
 SERVER_REF = {'httpd': None}
 
@@ -264,7 +265,7 @@ LIST_LOCK = threading.Lock()
 LIST_JOB = {}
 
 
-def _list_page(body, estimate=False):
+def _list_page(body, estimate=False, update_path=None):
     token = str(body.get('request_id') or '')[:80]
     stop = threading.Event()
     with LIST_LOCK:
@@ -275,13 +276,16 @@ def _list_page(body, estimate=False):
         with LIST_LOCK:
             LIST_JOB.update(tab=tab, count=count, total=total, preview=preview)
     try:
+        if update_path is not None:
+            return updates.scan(update_path, body['source'], stop).report
         if estimate:
             return P.estimate_youtube_library(body.get("url",""),mode=body.get("mode","auto"),cap=body.get("cap",100),quality=body.get("quality","720p"),stop_event=stop,progress=progress)
         return P.list_videos(body.get('url',''), mode=body.get('mode','auto'),
                              scope=body.get('scope','page'),since=body.get('since',''),from_video=body.get('from_video') is True,
                              page=body.get('page',1),limit=body.get('limit',50),
                              progress=progress,stop_event=stop,
-                             source_plugin=body.get('source_plugin','auto'))
+                             source_plugin=body.get('source_plugin','auto'),
+                             playlist_all=body.get('playlist_all') is True)
     finally:
         with LIST_LOCK:
             LIST_JOB.clear()
@@ -432,8 +436,122 @@ def _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts):
         return videos, chip_order
 
 
+def _update_job(archive, body):
+    def progress(done, total):
+        writing = done == total
+        with JOB_LOCK:
+            JOB.update(total=total, done=done, ok=done, phase='zim' if writing else 'downloading',
+                       overall_pct=90 if writing else 10 + 75 * done / total,
+                       current=dict(id='', title='Writing new edition' if writing else 'Applying updates',
+                                    stage='update', pct=100 * done / total, detail=f'{done}/{total}'))
+
+    try:
+        _log('Rechecking media against the update preview…')
+        plan = updates.scan(archive, body['source'], STOP_EVENT)
+        if plan.report['token'] != body['token']:
+            raise ValueError('The archive or input list changed. Preview updates again.')
+        with JOB_LOCK:
+            JOB['skipped'] = plan.report['counts']['duplicate'] + plan.report['counts']['unchanged']
+        result = updates.apply(plan, replace_changed=body.get('replace_changed') is True,
+                               replace_unverified=body.get('replace_unverified') is True,
+                               refresh_titles=body.get('refresh_titles') is True,
+                               stop=STOP_EVENT, log=_log, progress=progress)
+        if not result:
+            raise ValueError('No updates selected. The original is unchanged.')
+        LAST_ZIM.update(filename=result['filename'], path=result['path'])
+        _log(f"Saved {result['filename']}. The original ZIM is unchanged.", 'ok')
+        with JOB_LOCK:
+            JOB.update(state='done', phase='done', overall_pct=100, result=result,
+                       current={}, eta_sec=0, elapsed=time.time() - JOB['started_at'])
+    except P.BuildCancelled:
+        with JOB_LOCK:
+            JOB.update(state='cancelled', phase='', error='Update cancelled')
+    except Exception as exc:
+        _log(f'Update failed: {exc}', 'err')
+        with JOB_LOCK:
+            JOB.update(state='error', phase='', error=str(exc))
+
+
+def _recover_job(source, virtual=False):
+    def progress(done, total):
+        with JOB_LOCK:
+            pct = 100.0 * done / max(total, 1)
+            JOB.update(overall_pct=round(pct, 1),
+                       current=dict(id='', title='Linking media' if virtual else 'Restoring media', stage='recover', pct=pct,
+                                    detail=f'{done / 1048576:.1f} / {total / 1048576:.1f} MiB'))
+
+    try:
+        _log('Checking Lilith catalog and archive checksum…')
+        result = recovery.restore(source, STOP_EVENT, progress, virtual=virtual)
+        _log(f"Restored {result['videos']} items into {result['slug']}. Original ZIM unchanged.", 'ok')
+        with JOB_LOCK:
+            JOB.update(state='done', phase='done', overall_pct=100, total=result['videos'],
+                       done=result['videos'], result=dict(result, recovered=True))
+    except P.BuildCancelled:
+        with JOB_LOCK:
+            JOB.update(state='cancelled', phase='', error='Recovery cancelled')
+    except Exception as exc:
+        _log(f'Recovery failed: {exc}', 'err')
+        with JOB_LOCK:
+            JOB.update(state='error', phase='', error=str(exc))
+
+
+def _clamp_delay(val):
+    try:
+        n = float(val or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if n != n:  # NaN
+        return 0.0
+    return max(0.0, min(120.0, n))
+
+
+def _wait_if_paused(vid='', vtitle=''):
+    if not PAUSE_EVENT.is_set():
+        return
+    with JOB_LOCK:
+        prev_state = JOB.get('state', 'running')
+        prev_phase = JOB.get('phase', 'downloading')
+        JOB.update(state='paused', phase='paused',
+                   current={'id': vid, 'title': vtitle, 'stage': 'paused', 'pct': 0.0,
+                            'detail': 'Paused by user'})
+    _log('⏸ Build paused. Click Resume to continue or Cancel to stop.', level='warn')
+    while PAUSE_EVENT.is_set():
+        if STOP_EVENT.wait(0.2):
+            PAUSE_EVENT.clear()
+            raise P.BuildCancelled('Build cancelled by user')
+    with JOB_LOCK:
+        if JOB.get('state') == 'paused':
+            JOB.update(state=prev_state, phase=prev_phase)
+    _log('▶ Build resumed.')
+
+
+def _sleep_between_downloads(delay_sec, jitter=True, vid='', vtitle=''):
+    wait = float(delay_sec)
+    if wait <= 0:
+        return
+    if jitter:
+        wait += random.uniform(0.0, min(3.0, wait * 0.4))
+    _log(f'⏳ Waiting {wait:.1f}s before next download…')
+    end = time.monotonic() + wait
+    while True:
+        _wait_if_paused(vid, vtitle)
+        rem = end - time.monotonic()
+        if rem <= 0:
+            break
+        with JOB_LOCK:
+            JOB['current'] = {
+                'id': vid, 'title': vtitle, 'stage': 'delay',
+                'pct': round(100.0 * (wait - rem) / max(wait, 0.01), 1),
+                'detail': f'Waiting {rem:.0f}s before next download…',
+            }
+        if STOP_EVENT.wait(min(0.25, rem)):
+            raise P.BuildCancelled('Build cancelled by user')
+
+
 def _build_job(payload):
     STOP_EVENT.clear()
+    PAUSE_EVENT.clear()
     try:
         name = (payload.get('name') or 'archive').strip()
         slug = P.slugify(name)
@@ -475,10 +593,16 @@ def _build_job(payload):
         subs_enabled = bool(enc.get('subs_enabled', False)) and not audio_only
         subs_langs = str(enc.get('subs_langs') or 'en.*,id.*')
         clean_ws = bool(enc.get('clean_workspace', False))
+        delay_sec = _clamp_delay(enc.get('delay_sec', 0))
+        delay_jitter = bool(enc.get('delay_jitter', True))
 
+        ws = os.path.join(P.WORKSPACES, slug)
+        checks = zim_project.FileChecks()
+        recovered = recovery.validate_selection(ws, videos, payload, STOP_EVENT, checks=checks)
         ws = P.prepare_workspace(slug, template_id=template_id)
-        P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
-                              chip_order=chip_order, metadata=meta, template_id=template_id)
+        if not recovered:
+            P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
+                                  chip_order=chip_order, metadata=meta, template_id=template_id)
 
         px_info = f' · proxy={proxy_pool.mode}({len(proxy_pool.pool)})' if proxy_pool.active() else ''
         _log(f'Project: {title} ({slug}) · {len(videos)} videos · {maxh}p · mode={speed_mode} · template={template_id}{px_info}')
@@ -492,6 +616,7 @@ def _build_job(payload):
             vid = v['id']
             vtitle = v.get('title') or vid
             vdur = v.get('duration')
+            _wait_if_paused(vid, vtitle)
 
             with JOB_LOCK:
                 JOB['current'] = {'id': vid, 'title': vtitle, 'stage': 'download', 'pct': 0.0, 'detail': 'queued…'}
@@ -502,25 +627,33 @@ def _build_job(payload):
                     JOB['current'] = {'id': _vid, 'title': _vtitle, 'stage': stage, 'pct': float(pct), 'detail': detail}
                     _recalc_overall()
 
+            did_online_download = False
             try:
-                res = P.fetch_video(
-                    vid, ws,
-                    title=vtitle,
-                    subs_enabled=subs_enabled,
-                    comments=bool(enc.get('comments_enabled')),
-                    metadata=bool(enc.get('metadata_enabled') or ai_opts.get('enabled')),
-                    subs_langs=subs_langs,
-                    crf=crf, preset=ff_preset, maxh=maxh, fps=fps, audio=audio,
-                    speed_mode=speed_mode, threads=threads,
-                    proxy_pool=proxy_pool,
-                    duration_hint=vdur,
-                    source_url=v.get('url', ''),
-                    local_path=v.get('local_path', ''),
-                    audio_only=audio_only,
-                    log=lambda m: _log(m),
-                    progress_cb=_prog,
-                    stop_event=STOP_EVENT,
-                )
+                if vid in recovered:
+                    size = recovered[vid].get('size')
+                    if size is None:  # Workspaces created before virtual recovery.
+                        size = os.path.getsize(os.path.join(ws, recovered[vid]['files'][0]))
+                    res = dict(skipped=True, size=size)
+                else:
+                    res = P.fetch_video(
+                        vid, ws,
+                        title=vtitle,
+                        subs_enabled=subs_enabled,
+                        comments=bool(enc.get('comments_enabled')),
+                        metadata=bool(enc.get('metadata_enabled') or ai_opts.get('enabled')),
+                        subs_langs=subs_langs,
+                        crf=crf, preset=ff_preset, maxh=maxh, fps=fps, audio=audio,
+                        speed_mode=speed_mode, threads=threads,
+                        proxy_pool=proxy_pool,
+                        duration_hint=vdur,
+                        source_url=v.get('url', ''),
+                        local_path=v.get('local_path', ''),
+                        audio_only=audio_only,
+                        log=lambda m: _log(m),
+                        progress_cb=_prog,
+                        stop_event=STOP_EVENT,
+                    )
+                    did_online_download = (not res.get('skipped')) and (not v.get('local_path'))
                 with JOB_LOCK:
                     if res.get('skipped'):
                         JOB['skipped'] += 1
@@ -543,13 +676,25 @@ def _build_job(payload):
                 JOB['current'] = {'id': vid, 'title': vtitle, 'stage': 'done', 'pct': 100.0, 'detail': ''}
                 _recalc_overall()
 
-        videos, chip_order = _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts)
-        P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
-                              chip_order=chip_order, metadata=meta, template_id=template_id)
+            _wait_if_paused(vid, vtitle)
+            if idx < len(videos) and delay_sec > 0 and did_online_download:
+                _sleep_between_downloads(delay_sec, delay_jitter, vid, vtitle)
 
-        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, clean_ws=clean_ws, options=dict(enc,subs_enabled=subs_enabled))
+        if recovered and JOB['failed']:
+            raise ValueError('New media failed. Retry the full selection to keep the recovered library intact.')
+        videos, chip_order = _run_ai_on_workspace_if_enabled(ws, videos, chip_order, ai_opts)
+        if not recovered:
+            P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
+                                  chip_order=chip_order, metadata=meta, template_id=template_id)
+
+        settings = dict(preset='audio' if audio_only else preset_key, speed_mode=speed_mode,
+                        crf=crf, maxh=maxh, fps=fps, audio=audio, ff_preset=ff_preset)
+        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id,
+                                 clean_ws=clean_ws, options=dict(enc, subs_enabled=subs_enabled),
+                                 project_settings=settings, checks=checks)
 
     except P.BuildCancelled:
+        PAUSE_EVENT.clear()
         _log('Build cancelled. Already downloaded videos remain cached in workspace.', level='warn')
         with JOB_LOCK:
             JOB.update(state='cancelled', phase='', error='Cancelled by user')
@@ -578,6 +723,10 @@ def _repackage_job(payload):
         videos = payload.get('videos') if payload.get('videos') is not None else plan.get('videos')
         chip_order = payload.get('chipOrder') if payload.get('chipOrder') is not None else plan.get('chipOrder', [])
         meta = payload.get('metadata') or plan.get('metadata') or {}
+        checks = zim_project.FileChecks()
+        recovered = recovery.validate_selection(ws, videos or [], payload, STOP_EVENT, checks=checks)
+        if recovered and not videos:
+            raise ValueError('No items selected for this recovered project')
         ai_opts = payload.get('ai') or {}
 
         with JOB_LOCK:
@@ -586,11 +735,13 @@ def _repackage_job(payload):
 
         if videos:
             videos, chip_order = _run_ai_on_workspace_if_enabled(ws, [dict(v) for v in videos], list(chip_order or []), ai_opts)
-            P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
-                                  chip_order=chip_order, metadata=meta, template_id=template_id)
+            if not recovered:
+                P.save_workspace_plan(ws, title=title, channel=channel, videos_spec=videos,
+                                      chip_order=chip_order, metadata=meta, template_id=template_id)
 
         _log(f'Repackaging workspace "{slug}" with template "{template_id}" (no downloads)…')
-        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id, options=payload.get('encoding'))
+        _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id,
+                                 options=payload.get('encoding'), checks=checks)
     except P.BuildCancelled:
         _log('Repackage cancelled.', level='warn')
         with JOB_LOCK:
@@ -601,7 +752,8 @@ def _repackage_job(payload):
             JOB.update(state='error', error=str(e))
 
 
-def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube', clean_ws=False, options=None):
+def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube',
+                             clean_ws=False, options=None, project_settings=None, checks=None):
     with JOB_LOCK:
         JOB['phase'] = 'manifest'
         JOB['current'] = {'id': '', 'title': 'Building thumbnails & manifest…', 'stage': 'manifest', 'pct': 0.0, 'detail': ''}
@@ -614,8 +766,16 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
             JOB['current'] = {'id': '', 'title': f'Manifest ({i}/{n})', 'stage': 'manifest', 'pct': pct, 'detail': f'{i}/{n} videos'}
             _recalc_overall()
 
+    recovered = P.load_recovery(ws).get('records', {})
+    if recovered:
+        if template_id not in P.TEMPLATES:
+            raise ValueError('Unsupported Lilith template')
+        saved = (P.load_workspace_plan(ws) or {}).get('metadata') or {}
+        meta = {**saved, **meta}
     man = P.build_manifest(ws, title=title, channel=channel, videos_spec=videos,
                            chip_order=chip_order, template_id=template_id, progress_cb=_man_prog, options=options)
+    if recovered and man['count'] != len(videos):
+        raise ValueError('Some selected files are missing. Use Start Build ZIM to import new media.')
     if man['count'] == 0:
         raise RuntimeError('0 videos available on disk to package into ZIM.')
     _log(f'Manifest ready: {man["count"]} videos · {len(man["chipOrder"])} categories · template={template_id}')
@@ -628,6 +788,15 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
     zim_filename = slug + '.zim'
     zim_path = os.path.join(OUT_DIR, zim_filename)
     _close_archive(zim_path)
+    if recovered and os.path.lexists(zim_path):
+        from hub.zim_reader import inspect_archive, open_archive
+        previous = zim_project.load_state(ws)
+        if os.path.islink(zim_path) or not previous or not os.path.isfile(zim_path):
+            raise ValueError('Another file occupies the edited output. Move it first.')
+        report, _ = inspect_archive(open_archive(zim_path))
+        existing = report.get('project') or {}
+        if any(previous[k] != existing.get(k) for k in ('project_id', 'revision_id')):
+            raise ValueError('Output is not the last revision of this workspace. Move it first.')
     _log(f'Packaging ZIM -> {zim_filename}…')
 
     def _zim_prog(i, n):
@@ -646,21 +815,25 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
         title=title, name=slug,
         language=language, description=description,
         creator_name=creator_name, publisher=publisher,
+        **({'tags': meta['tags']} if recovered and 'tags' in meta else {}),
+        project_videos=videos, project_settings=project_settings, checks=checks,
         progress_cb=_zim_prog, stop_event=STOP_EVENT,
     )
+    if recovered:
+        P.save_workspace_plan(ws, title, channel, videos, chip_order, meta, template_id)
     LAST_ZIM['filename'] = zim_filename
     LAST_ZIM['path'] = zim_path
 
     result = {
         'filename': zim_filename, 'path': zim_path, 'size': res['size'],
-        'videos': man['count'], 'items': res['items'],
+        'videos': man['count'], 'items': res['items'], 'revision': res.get('revision'),
         'categories': len(man['chipOrder']), 'template': template_id,
     }
     mode = (options or {}).get('cleanup_mode') or ('now' if clean_ws or (options or {}).get('clean_workspace') else 'keep')
     if mode not in ('keep','countdown','now'):
         mode = 'keep'
     online_ids = [v['id'] for v in man['videos']
-                  if P._YT_ID_RE.fullmatch(v['id']) or v['id'].startswith('g_')]
+                  if v['id'] not in recovered and (P._YT_ID_RE.fullmatch(v['id']) or v['id'].startswith('g_'))]
     if mode != 'keep' and online_ids:
         _log('ZIM verified. Cleanup removes packaged online media cache and metadata; rebuilding requires downloading again.', level='warn')
         deadline = time.monotonic() + (30 if mode == 'countdown' else 0)
@@ -779,7 +952,10 @@ def _safe_config_response(cfg):
     }
     ck = dict(cfg.get('cookies') or {'mode': 'none', 'file_path': '', 'browser': ''})
     ck['has_uploaded_file'] = os.path.isfile(os.path.join(P.ROOT, 'cookies.txt'))
-    return {'ai': ai, 'proxy': pr, 'auth': au, 'cookies': ck, 'providers': P.AI_PROVIDER_DEFAULTS}
+    sn = dict(cfg.get('sound') or P.DEFAULT_CONFIG['sound'])
+    sn['has_custom_done'] = bool(P.get_custom_sound_path('done'))
+    sn['has_custom_error'] = bool(P.get_custom_sound_path('error'))
+    return {'ai': ai, 'proxy': pr, 'auth': au, 'cookies': ck, 'sound': sn, 'providers': P.AI_PROVIDER_DEFAULTS}
 
 
 class H(BaseHTTPRequestHandler):
@@ -949,6 +1125,26 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/config':
             self._json(_safe_config_response(P.load_config()))
 
+        elif path in ('/api/sound/done', '/api/sound/error'):
+            kind = path.rsplit('/', 1)[-1]
+            sp = P.get_custom_sound_path(kind)
+            if not sp or not os.path.isfile(sp):
+                self._json({'error': 'No custom sound set'}, 404)
+                return
+            ext = os.path.splitext(sp)[1].lower()
+            mime = P.SOUND_MIMES.get(ext, 'application/octet-stream')
+            with open(sp, 'rb') as fh:
+                data = fh.read()
+            self.send_response(200)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
+
         elif path == '/api/job':
             with JOB_LOCK:
                 if JOB['state'] == 'running' and JOB['started_at']:
@@ -968,6 +1164,13 @@ class H(BaseHTTPRequestHandler):
                 self._json({'error': 'Workspace not found'}, 404)
                 return
             plan = P.load_workspace_plan(ws) or {}
+            try:
+                state = P.load_recovery(ws)
+                project = zim_project.load_state(ws)
+                sources = {item['id']: item['source'] for item in project['items']} if project else {}
+            except (OSError, ValueError) as exc:
+                self._json({'error': str(exc)}, 400)
+                return
             vids = plan.get('videos') or []
             if not vids:
                 vdir = os.path.join(ws, 'videos')
@@ -983,6 +1186,10 @@ class H(BaseHTTPRequestHandler):
                         })
             else:
                 for v in vids:
+                    if v['id'] in state.get('records', {}):
+                        v.update(recovered=True, url='', local_path='',
+                                 source_kind=sources.get(v['id'], 'unknown'))
+                        continue
                     v.setdefault('url', f'https://www.youtube.com/watch?v={v["id"]}' if P._YT_ID_RE.fullmatch(v['id']) else '')
                     mp = os.path.join(ws, 'meta', v['id'] + '.json')
                     if os.path.exists(mp):
@@ -1000,7 +1207,9 @@ class H(BaseHTTPRequestHandler):
                 'slug': slug, 'title': plan.get('title') or slug,
                 'channel': plan.get('channel') or '', 'template': plan.get('template') or 'youtube',
                 'chipOrder': plan.get('chipOrder') or [], 'metadata': plan.get('metadata') or {},
-                'videos': vids,
+                'videos': vids, 'recovered': bool(state),
+                'linked_source': state['source'] if 'virtual' in state else None,
+                'project': zim_project.summary(project) if project else None,
             })
 
         elif path.startswith('/api/download/'):
@@ -1169,6 +1378,23 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/ytdlp/update':
             self._json(P.update_ytdlp())
 
+        elif path in ('/api/sound/done', '/api/sound/error'):
+            kind = path.rsplit('/', 1)[-1]
+            try:
+                fname = str(body.get('filename') or '').strip()
+                b64 = str(body.get('data_b64') or '').strip()
+                if ',' in b64 and b64.lower().startswith('data:'):
+                    b64 = b64.split(',', 1)[1]
+                if not fname or not b64:
+                    raise ValueError('Provide filename and base64 audio data')
+                raw = base64.b64decode(b64, validate=True)
+                saved = P.save_custom_sound(kind, fname, raw)
+                resp = _safe_config_response(saved)
+                resp['ok'] = True
+                self._json(resp)
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+
         elif path == '/api/cookies/upload':
             txt = str(body.get('content') or '')
             if not txt.strip():
@@ -1223,11 +1449,62 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json({'error': str(e)}, 400)
 
+        elif path in ('/api/update-preview', '/api/update'):
+            try:
+                archive = recovery.library_path(body.get('filename'))
+                if not isinstance(body.get('source'), str) or not body['source'].strip():
+                    raise ValueError('Enter a media folder, URL or @channel')
+                if path == '/api/update-preview':
+                    self._json(_list_page(body, update_path=archive))
+                    return
+                if not isinstance(body.get('token'), str) or len(body['token']) != 64:
+                    raise ValueError('Preview this update before applying it.')
+            except P.BuildCancelled:
+                self._json({'cancelled': True})
+                return
+            except Exception as exc:
+                self._json({'error': str(exc)}, 400)
+                return
+            with JOB_LOCK:
+                if JOB['state'] in ('running', 'paused'):
+                    self._json({'error': 'A job is already running'}, 409)
+                    return
+                STOP_EVENT.clear()
+                PAUSE_EVENT.clear()
+                JOB.clear()
+                JOB.update(_fresh_job())
+                JOB.update(state='running', phase='preparing', started_at=time.time(),
+                           update_source=archive.name)
+            threading.Thread(target=_update_job, args=(archive, body), daemon=True).start()
+            self._json({'started': True})
+
+        elif path == '/api/recover':
+            try:
+                source = recovery.library_path(body.get('filename'))
+                virtual = body.get('virtual', False)
+                if type(virtual) is not bool:
+                    raise ValueError('Invalid virtual workspace option')
+            except (ValueError, OSError) as exc:
+                self._json({'error': str(exc)}, 400)
+                return
+            with JOB_LOCK:
+                if JOB['state'] in ('running', 'paused'):
+                    self._json({'error': 'A job is already running'}, 409)
+                    return
+                STOP_EVENT.clear()
+                PAUSE_EVENT.clear()
+                JOB.clear()
+                JOB.update(_fresh_job())
+                JOB.update(state='running', phase='recover', started_at=time.time())
+            threading.Thread(target=_recover_job, args=(source, virtual), daemon=True).start()
+            self._json({'started': True})
+
         elif path == '/api/build':
             with JOB_LOCK:
-                if JOB['state'] == 'running':
+                if JOB['state'] in ('running', 'paused'):
                     self._json({'error': 'A build is already running'}, 409)
                     return
+                PAUSE_EVENT.clear()
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='preparing', started_at=time.time())
@@ -1236,17 +1513,37 @@ class H(BaseHTTPRequestHandler):
 
         elif path == '/api/repackage':
             with JOB_LOCK:
-                if JOB['state'] == 'running':
+                if JOB['state'] in ('running', 'paused'):
                     self._json({'error': 'A build is already running'}, 409)
                     return
+                PAUSE_EVENT.clear()
                 JOB.clear()
                 JOB.update(_fresh_job())
                 JOB.update(state='running', phase='preparing', started_at=time.time())
             threading.Thread(target=_repackage_job, args=(body,), daemon=True).start()
             self._json({'started': True})
 
+        elif path == '/api/pause':
+            with JOB_LOCK:
+                st = JOB.get('state')
+            if st in ('running', 'paused'):
+                PAUSE_EVENT.set()
+                self._json({'paused': True})
+            else:
+                self._json({'error': 'No active build to pause'}, 409)
+
+        elif path == '/api/resume':
+            with JOB_LOCK:
+                st = JOB.get('state')
+            if PAUSE_EVENT.is_set() or st == 'paused':
+                PAUSE_EVENT.clear()
+                self._json({'resumed': True})
+            else:
+                self._json({'error': 'Build is not paused'}, 409)
+
         elif path == '/api/cancel':
             STOP_EVENT.set()
+            PAUSE_EVENT.clear()
             self._json({'cancelling': True})
 
         elif path == '/api/job/clear-log':
@@ -1282,6 +1579,7 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/shutdown':
             self._json({'ok': True, 'message': 'Shutting down Lilith…'})
             STOP_EVENT.set()
+            PAUSE_EVENT.clear()
             with LIST_LOCK:
                 if LIST_JOB:
                     LIST_JOB['stop'].set()
@@ -1303,15 +1601,29 @@ class H(BaseHTTPRequestHandler):
             return
         u = urllib.parse.urlparse(self.path)
         path = u.path
-        if path.startswith('/api/zims/'):
+        if path in ('/api/sound/done', '/api/sound/error'):
+            kind = path.rsplit('/', 1)[-1]
+            try:
+                saved = P.delete_custom_sound(kind)
+                resp = _safe_config_response(saved)
+                resp['ok'] = True
+                self._json(resp)
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+        elif path.startswith('/api/zims/'):
             fname = os.path.basename(urllib.parse.unquote(path[len('/api/zims/'):]))
             fp = os.path.join(OUT_DIR, fname)
             if not fname.lower().endswith('.zim') or not os.path.isfile(fp):
                 self._json({'error': 'ZIM file not found'}, 404)
                 return
             try:
-                _close_archive(fp)
-                os.remove(fp)
+                with JOB_LOCK:
+                    if JOB['state'] == 'running' and (JOB['phase'] == 'recover' or
+                                                      JOB.get('update_source') == fname or P.linked_users(fp)):
+                        self._json({'error': 'Cannot delete a linked source during a job.'}, 409)
+                        return
+                    _close_archive(fp)
+                    os.remove(fp)
                 if LAST_ZIM.get('filename') == fname:
                     LAST_ZIM['filename'] = None
                     LAST_ZIM['path'] = None

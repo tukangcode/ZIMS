@@ -40,3 +40,5 @@ cookies*.txt
 !.env.example
 /terra/library.xml
 /terra/library.xml.tmp
+
+.venv-termux/

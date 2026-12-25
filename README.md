@@ -8,7 +8,7 @@ Thank you to the maintainers and contributors who make it possible to turn websi
   <tr>
     <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Media downloads</sub></td>
     <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Audio and video</sub></td>
-    <td align="center" width="140"><a href="https://github.com/openzim/libzim">📘<br><b>libzim</b></a><br><sub>ZIM reading and writing</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim"><img src="assets/libzim-book.svg" width="40" alt="libzim"><br><b>libzim</b></a><br><sub>ZIM reading and writing</sub></td>
     <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Offline reading</sub></td>
     <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>ZIM format and tools</sub></td>
   </tr>
@@ -29,11 +29,15 @@ A portable ZIM file maker, simple as it is. **ZIM Maker Kit**.
 
 **[New Pre-release · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[Changelog](CHANGELOG.md)** · [Gallery](SHOWCASE.md) · [Linux troubleshooting](packaging/linux/README.md)
 
-> **New Pre-release (`v2.3.3-beta.2` · Beta / Experimental):** Full YouTube playlist capture (`--all-playlist`), Lilith **Pause/Resume**, **Download Delay + jitter**, **Sound Alarm + custom audio**, FFmpeg remux/encode hardening, real SOCKS4/5 proxies, `.cbz` comic reader + **Hanime** theme, experimental 2Captcha resolver, and standalone universal ZIM tool **[ZSpark](https://github.com/tukangcode/ZSpark)**. See the full list in **[CHANGELOG.md](CHANGELOG.md)**.
+> **New Pre-release (`v2.3.3-beta.2` · Beta / Experimental):** Full YouTube playlist capture (`--all-playlist`), Lilith **Pause/Resume**, **Download Delay + jitter**, **Sound Alarm + custom audio**, FFmpeg remux/encode hardening, real SOCKS4/5 proxies, `.cbz` comic reader + **Hanime** theme, experimental 2Captcha resolver, and standalone universal ZIM tool **[ZSpark](https://github.com/tukangcode/ZSpark)**. See the full list in **[CHANGELOG.md](CHANGELOG.md)** (and [ZIMSPARKT.md](ZIMSPARKT.md) for testing notes).
 
 A portable toolkit for building, verifying, reading, and sharing **ZIM** archives (read with [Kiwix](https://kiwix.org/)) — from websites, PDF/EPUB books, video, audio, and wikis.
 
 > Status: **v2.3.3** · License: **GPL-3.0-or-later** · Primary platform: **Windows x64** · Linux: **experimental**
+
+**[Terminal guide for Linux and Windows](TERMINAL.md)** · Experimental source feature. Start the interactive menu with `./zims` or `.\zims.cmd`, or pass a command such as `build books`, `verify` or `serve`.
+
+**[Android / Termux](TERMUX.md)** · Experimental ARM64 support. Run `bash install-termux.sh --full` inside Termux to install the prebuilt native writer and test it with a small ZIM.
 
 ## Quick start
 
@@ -98,7 +102,7 @@ In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouT
 - Lilith: enter target counts for Videos and Shorts in the page calculator. For 125 videos at 50 per tab, fetch pages 1–3 with Append & Dedupe, then keep 25 from page 3.
 - Luna: count clicks from the seed to choose depth. Optional sampling estimates HTML only. Book thumbnails use embedded EPUB images and PDF first pages (PyMuPDF, bundled on Windows, optional via `pip install pymupdf` elsewhere). Turn off Book thumbnails to skip rendering.
 - Lilith displays archived comments below the video player. After a verified ZIM, keep online media cache, clean after a cancellable 30-second countdown, or clean immediately. Original local files and failed downloads are retained.
-- Challenge handling: **Stop on challenge** (default) or **Pause for operator retry**. Resolve access with the site operator, then click **Retry paused request** once or **Cancel**. No browser cookies are imported and no CAPTCHA is solved. Use an authorized WARC/WACZ capture for browser-session content.
+- Challenge handling: **Stop on challenge** (default), **Pause for operator retry**, or **Auto-solve CAPTCHA via API**. Solver mode detects Turnstile / reCAPTCHA / hCaptcha challenges, solves them through 2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, UpgradeIn, or a custom 2Captcha-compatible endpoint, posts the token back, and resumes the crawl automatically within a per-job solve budget. No browser cookies are imported. Use an authorized WARC/WACZ capture for browser-session content.
 - The HTTP crawler does not execute JavaScript or SPA APIs. WARC/WACZ conversion does not yet support full replay, revisit records, redirects, or partial responses.
 
 ## Why I made this tool

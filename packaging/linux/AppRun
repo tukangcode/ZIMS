@@ -11,9 +11,10 @@ export ZIMS_DATA_DIR="$data" LUNA_DATA_DIR="$data/luna" LILITH_DATA_DIR="$data/l
 mkdir -p "$data/luna/out" "$data/lilith/out" "$data/terra/library" "$data/ZIM_Library" "$data/logs"
 printf 'ZIMS data: %s\n' "$data"
 case "${1:-}" in
+    --terminal) shift; exec "$app/python/bin/python3" -B -X utf8 "$app/src/zims.py" "$@" ;;
     --headless) shift; set -- --no-browser "$@" ;;
     --check)
-        "$app/python/bin/python3" -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, yt_dlp, pymupdf'
+        "$app/python/bin/python3" -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, socks, prompt_toolkit, yt_dlp, pymupdf'
         for tool in ffmpeg kiwix-serve kiwix-manage yt-dlp; do
             test -x "$app/tools/$tool"
             if [ "$tool" = ffmpeg ]; then "$tool" -version >/dev/null; else "$tool" --version >/dev/null; fi

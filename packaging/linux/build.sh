@@ -42,7 +42,7 @@ tar xzf "$work/tools.tgz" --strip-components=1 -C "$app/tools" "$kiwix/kiwix-ser
 uv pip freeze --python "$python" > "$app/python-packages.txt"
 printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$0")/../python/bin/python3" -m yt_dlp "$@"' > "$app/tools/yt-dlp"
 chmod +x "$app/tools/yt-dlp"
-"$python" -s -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, yt_dlp'
+"$python" -s -c 'import libzim, lxml.html, psutil, PIL, cryptography, pypdf, socks, prompt_toolkit, yt_dlp'
 "$app/tools/yt-dlp" --version
 XDG_DATA_HOME="$work/check" "$app/AppRun" --check
 export ARCH=x86_64

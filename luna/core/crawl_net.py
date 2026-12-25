@@ -83,7 +83,14 @@ def canonical_url(url, strip_tracking=True):
 
 
 def parse_proxy_chain(raw):
-    """Accept a single proxy or comma/newline/semicolon separated proxy chain."""
+    """Accept a single proxy or comma/newline/semicolon separated proxy chain.
+
+    Each entry may be an http/https URL or a SOCKS URL (socks4, socks4a,
+    socks5, socks5h — socks5h resolves DNS at the proxy). Schemeless entries
+    default to http://. SOCKS entries require the PySocks package for urllib's
+    ProxyHandler (see requirements.txt).
+    """
+    from core.config import normalize_proxy_url
     if not raw:
         return []
     if isinstance(raw, (list, tuple)):
@@ -94,9 +101,8 @@ def parse_proxy_chain(raw):
     for px in items:
         if not px:
             continue
-        if '://' not in px:
-            px = 'http://' + px
-        out.append(px)
+        norm = normalize_proxy_url(px)
+        out.append(norm or ('http://' + px if '://' not in px else px))
     return out
 
 
@@ -249,9 +255,10 @@ class CrawlClient:
         key = proxy or ''
         if key in self._openers:
             return self._openers[key]
+        from core.config import make_proxy_handlers
         handlers = [urllib.request.HTTPCookieProcessor(self.jar)]
         if proxy:
-            handlers.append(urllib.request.ProxyHandler({'http': proxy, 'https': proxy}))
+            handlers.extend(make_proxy_handlers(proxy))
         opener = urllib.request.build_opener(*handlers)
         self._openers[key] = opener
         return opener
@@ -287,22 +294,69 @@ class CrawlClient:
         self.log(f'↻ Retry backoff {wait:.1f}s (attempt {attempt + 1})')
         _sleep(wait, self.stop_event)
 
-    def _on_challenge(self, url, status, manual_retry):
-        event = self.challenge_plugin.on_challenge(url, status, 'challenge page').to_dict()
-        error = ChallengeError(url, status, 'session handoff required' if event['action'] == 'session_required'
+    def _on_challenge(self, url, status, manual_retry, solve_attempts=0, text=''):
+        """Return (continue_fetching, solve_attempts) or raise ChallengeError.
+
+        Plugin actions:
+          stop            -> raise (crawl pauses/fails on this URL)
+          session_required-> hand to challenge_handler for an operator retry
+          captcha_solved  -> POST the solved token back and retry automatically
+        """
+        event = self.challenge_plugin.on_challenge(url, status, 'challenge page', html=text).to_dict()
+        action = event.get('action')
+        if action == 'captcha_solved' and event.get('token') and solve_attempts < 2:
+            if self._submit_turnstile_token(url, event['token']):
+                self._check_stop()
+                return True, solve_attempts + 1
+        error = ChallengeError(url, status, 'session handoff required' if action == 'session_required'
                                else 'site challenge', event)
-        if (event['action'] == 'session_required' and not manual_retry and
+        if (action == 'session_required' and not manual_retry and
                 self.challenge_handler is not None and self.challenge_handler(event)):
             self._check_stop()
-            return True
+            return True, solve_attempts
         raise error
 
+    def _submit_turnstile_token(self, url, token):
+        """POST a solved CAPTCHA token back to the challenge page.
+
+        Turnstile interstitials expect the token in a `cf-turnstile-response`
+        form field; submitting it lets the site validate the solve and set its
+        clearance cookie (e.g. cf_clearance), which the jar then carries on the
+        retried GET. Any HTTP answer counts as progress — 403/405 replies are
+        normal for token endpoints that still set cookies.
+        """
+        body = urllib.parse.urlencode({'cf-turnstile-response': token}).encode('utf-8')
+        req = urllib.request.Request(url, data=body, headers=self._headers(0, {
+            'Content-Type': 'application/x-www-form-urlencoded',
+        }))
+        opener = self._opener_for(getattr(self, '_current_proxy', ''))
+        try:
+            with opener.open(req, timeout=self.timeout) as resp:
+                resp.read(64 * 1024)
+                return True
+        except urllib.error.HTTPError as e:
+            code = e.code
+            try:
+                e.close()
+            except Exception:
+                pass
+            self.log(f'[CAPTCHA] Token POST answered HTTP {code}; retrying with cookies.')
+            return code < 500
+        except Exception as e:
+            self.log(f'[CAPTCHA] Token submission failed: {e}')
+            return False
+
     def fetch(self, url, timeout=None, max_bytes=None, headers=None, referer=None, asset=False):
-        """GET with bounded transient retries and optional explicit challenge handoff."""
+        """GET with bounded transient retries and optional challenge handoff.
+
+        Challenge handling depends on the active plugin: stop, operator
+        session handoff, or automatic CAPTCHA-API solving (captcha_solved).
+        """
         timeout = timeout or self.timeout
         attempt = 0
         manual_retry = False
         reuse_proxy = False
+        solve_attempts = 0
         proxy = ''
         while True:
             self._check_stop()
@@ -310,6 +364,7 @@ class CrawlClient:
                 proxy = self._next_proxy() if attempt else (self.proxies[0] if self.proxies else '')
             reuse_proxy = False
             opener = self._opener_for(proxy)
+            self._current_proxy = proxy
             req = urllib.request.Request(url, headers=self._headers(attempt, headers, referer, asset))
             try:
                 with opener.open(req, timeout=timeout) as resp:
@@ -321,7 +376,7 @@ class CrawlClient:
                 ct = _header_get(rh, 'Content-Type') or 'application/octet-stream'
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json', 'javascript', 'css')) else ''
                 if is_challenge(status, rh, text):
-                    manual_retry = self._on_challenge(url, status, manual_retry)
+                    manual_retry, solve_attempts = self._on_challenge(url, status, manual_retry, solve_attempts, text)
                     reuse_proxy = True
                     continue
                 return FetchResult(url, final_url, status, rh, body, text, ct)
@@ -338,7 +393,7 @@ class CrawlClient:
                 ct = _header_get(rh, 'Content-Type') or ''
                 text = decode_body(body, ct, rh) if any(t in ct.lower() for t in ('text', 'html', 'xml', 'json')) else ''
                 if is_challenge(status, rh, text):
-                    manual_retry = self._on_challenge(url, status, manual_retry)
+                    manual_retry, solve_attempts = self._on_challenge(url, status, manual_retry, solve_attempts, text)
                     reuse_proxy = True
                     continue
                 if status in RETRY_STATUS and attempt < self.retries:

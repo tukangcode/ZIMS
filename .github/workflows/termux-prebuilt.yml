@@ -1,0 +1,39 @@
+name: Build Termux ARM64
+on:
+  push:
+    branches: [feature/termux-2.0]
+    paths: ['.github/workflows/termux-prebuilt.yml', 'packaging/termux/reader.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build native wheel and reader in Termux
+        run: |
+          mkdir dist
+          chmod 777 dist
+          docker run --rm -v "$PWD/packaging/termux:/src:ro" -v "$PWD/dist:/dist" termux/termux-docker:aarch64@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32 bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
+            apt-get install -y --no-install-recommends python python-pip libzim libkiwix clang pkg-config
+            export USE_SYSTEM_LIBZIM=1 DONT_DOWNLOAD_LIBZIM=1
+            export CFLAGS="-I$PREFIX/include -O1 -g0" CXXFLAGS="-I$PREFIX/include -O1 -g0" LDFLAGS="-L$PREFIX/lib"
+            python -m pip wheel --no-deps --no-cache-dir --no-binary=libzim -w /dist libzim==4.1.0
+            python -m pip wheel --no-cache-dir --no-binary=cffi -w /dist cffi==2.1.1 pycparser==3.12
+            clang++ -std=c++17 -O1 -g0 -I"$PREFIX/include" -L"$PREFIX/lib" /src/reader.cpp -lkiwix -lzim -o /dist/zims-reader
+            dpkg-query -W libzim libkiwix python
+          '
+          cd dist
+          sha256sum *.whl zims-reader | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termux-arm64
+          path: dist/
+          if-no-files-found: error

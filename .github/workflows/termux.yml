@@ -1,0 +1,62 @@
+name: ZIMSparkt Termux
+on:
+  push:
+    branches: [ZIMSparkt, Spark-before-christmas, before-christmas, feature/termux, wip/termux-jobs-setup-preview, feature/termux-2.0]
+  pull_request:
+    branches: [main, feature/terminal]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  termux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check Git over HTTPS, verify prebuilt bindings and test ZIMS on Termux ARM64
+        run: |
+          mkdir "$RUNNER_TEMP/src"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/src"
+          docker run --rm -v "$RUNNER_TEMP/src:/source:ro" termux/termux-docker:aarch64@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32 bash -ec '
+            # Test the pre-install steps on Termux, including the Git HTTPS helper.
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get -y -o Dpkg::Options::=--force-confold full-upgrade
+            apt-get install -y openssl git
+            git --version
+            git ls-remote --exit-code https://github.com/tukangcode/ZIMS.git HEAD
+            # Always build the exact checkout that triggered this workflow.
+            cp -R /source "$HOME/ZIMS"
+            cd "$HOME/ZIMS"
+            du -sk "$PREFIX"
+            bash install-termux.sh
+            echo "Basic installation (KiB)"
+            du -sk "$PREFIX" .venv-termux
+            bash install-termux.sh --full
+            echo "Full installation (KiB)"
+            for tool in clang clang++ gcc g++ cc make; do
+              if command -v "$tool"; then echo "Unexpected build tool: $tool"; exit 1; fi
+            done
+            du -sk "$PREFIX" .venv-termux
+            dpkg-query -W -f="\${Installed-Size} \${Package}\n" | sort -rn | head -15
+            zims doctor
+            .venv-termux/bin/python -B tests/packaged_update.py bash zims
+            .venv-termux/bin/python -B tests/test_mobile.py
+            .venv-termux/bin/python -B tests/test_large_zim_compat.py
+            ZIMS_TEST_KIWIX=1 .venv-termux/bin/python -B tests/test_terminal.py
+          '
+      - name: Package tested Termux checkout
+        run: |
+          mkdir dist
+          git archive --prefix=ZIMS-Termux/ -o dist/ZIMSparkt-Termux-arm64.tar.gz HEAD -- . ':!.github' ':!packaging/linux'
+          cd dist
+          stat -c '%n %s bytes' *.tar.gz
+          sha256sum *.tar.gz > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ZIMSparkt-Termux-arm64
+          path: dist/

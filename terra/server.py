@@ -73,8 +73,18 @@ def _iter_zim_files_in_dir(root_dir, max_depth=2):
                 continue
 
 
-def discover_zim_files(extra_dirs=None):
-    """Discover all deduplicated .zim/.zimaa files across ZIM_Library and configured folders."""
+def discover_zim_files(extra_dirs=None, *, only_dir=None):
+    """Limit scoped sessions to one directory, otherwise use the Hub catalog."""
+    if only_dir is not None:
+        root = os.path.realpath(only_dir)
+        found = []
+        for path in _iter_zim_files_in_dir(root):
+            try:
+                if os.path.commonpath([root, os.path.realpath(path)]) == root:
+                    found.append(path)
+            except ValueError:
+                continue  # A Windows link targets a different volume.
+        return found
     cfg = C.load_config()
     folders = list(cfg.get('folders') or [])
     for d in (extra_dirs or []):
@@ -320,7 +330,7 @@ def _wait_tcp(host, port, proc, timeout=8.0):
     return False
 
 
-def main(argv=None):
+def main(argv=None, *, library_dir=None, termux_reader=None):
     cfg = C.load_config()
     ap = argparse.ArgumentParser(description='Official Kiwix-Serve Offline ZIM Server (Auto-Library Watcher)')
     ap.add_argument('--host', default=os.environ.get('TERRA_HOST', cfg['host']))
@@ -339,7 +349,7 @@ def main(argv=None):
     if args.init_auth:
         ap.error('Direct kiwix-serve has no admin login. Do not expose it to the public internet.')
 
-    ks_bin = C.find_kiwix_serve()
+    ks_bin = termux_reader or C.find_kiwix_serve()
     if not ks_bin:
         print(
             f'[ERROR] Official kiwix-serve binary not found in {C.BIN_DIR} or PATH!\n'
@@ -351,10 +361,14 @@ def main(argv=None):
     extra_dirs = list(args.dir or [])
     use_https = bool(args.https) and (not args.http)
 
-    # 1. Build initial official Kiwix library.xml from current portable folders
-    zims = discover_zim_files(extra_dirs=extra_dirs)
+    zims = discover_zim_files(extra_dirs=extra_dirs, only_dir=library_dir)
+    # Termux uses libkiwix directly, with a fixed list of selected archives.
+    if termux_reader:
+        if not zims:
+            ap.error('No .zim or .zimaa files here. Add an archive before starting the reader.')
+    else:
+        build_library_xml(LIBRARY_XML_PATH, zims)
     last_fp = compute_zim_fingerprint(zims)
-    build_library_xml(LIBRARY_XML_PATH, zims)
 
     port = args.port if os.environ.get('ZMK_MANAGED') else _find_free_port(args.host, args.port)
     lan_ips = C.get_lan_ips()
@@ -367,20 +381,23 @@ def main(argv=None):
         kiwix_addr = _kiwix_address_arg(args.host)
         kiwix_port = port
 
-    cmd = [
-        ks_bin,
-        f'--address={kiwix_addr}',
-        f'--port={kiwix_port}',
-        '--library', LIBRARY_XML_PATH,
-        '--monitorLibrary',
-        '--skipInvalid',
-        f'--threads={max(1, min(16, int(args.threads or 4)))}',
-        f'--attachToProcess={os.getpid()}',
-    ]
+    threads = max(1, min(16, int(args.threads or 4)))
+    if termux_reader:
+        cmd = [ks_bin, kiwix_addr, str(kiwix_port), str(threads), *zims]
+    else:
+        cmd = [
+            ks_bin,
+            f'--address={kiwix_addr}',
+            f'--port={kiwix_port}',
+            '--skipInvalid',
+            f'--threads={threads}',
+            f'--attachToProcess={os.getpid()}',
+            '--library', LIBRARY_XML_PATH, '--monitorLibrary',
+        ]
 
     proc = subprocess.Popen(cmd, **_popen_flags())
     if not _wait_tcp(kiwix_addr, kiwix_port, proc, timeout=10.0):
-        print(f'[ERROR] Official kiwix-serve failed to start (exit={proc.poll()})', file=sys.stderr, flush=True)
+        print(f'[ERROR] Kiwix server failed to start (exit={proc.poll()})', file=sys.stderr, flush=True)
         if proc.poll() is None:
             proc.terminate()
         sys.exit(1)
@@ -412,7 +429,7 @@ def main(argv=None):
                 stop_event.set()
                 break
             try:
-                cur_zims = discover_zim_files(extra_dirs=extra_dirs)
+                cur_zims = discover_zim_files(extra_dirs=extra_dirs, only_dir=library_dir)
                 cur_fp = compute_zim_fingerprint(cur_zims)
                 if cur_fp != last_fp:
                     cnt = build_library_xml(LIBRARY_XML_PATH, cur_zims)
@@ -423,7 +440,8 @@ def main(argv=None):
                 if sys.stderr is not None:
                     print(f'[Kiwix] Watch error: {e}', file=sys.stderr, flush=True)
 
-    threading.Thread(target=_watch_loop, daemon=True).start()
+    if not termux_reader:
+        threading.Thread(target=_watch_loop, daemon=True).start()
 
     proto = 'https' if use_https else 'http'
     local_url = f'{proto}://127.0.0.1:{port}/'
@@ -437,13 +455,16 @@ def main(argv=None):
 
     if sys.stdout is not None:
         print(f'================================================================', flush=True)
-        print(f'  Official Kiwix Server (kiwix-serve) — {len(zims)} ZIM(s) loaded', flush=True)
+        print(f'  Kiwix Server — {len(zims)} ZIM(s) loaded', flush=True)
         print(f'  Local URL : {local_url}', flush=True)
         if args.host not in ('localhost','127.0.0.1'):
             print(f'  LAN URL   : {lan_url}', flush=True)
             print(f'  OPDS Feed : {lan_url}catalog/v2/entries', flush=True)
-        print(f'  Drop ZIMs : {C.PRIMARY_ZIM_DIR}', flush=True)
-        print(f'  Library   : {LIBRARY_XML_PATH}', flush=True)
+        if termux_reader:
+            print('  Restart the server after changing the archive list.', flush=True)
+        else:
+            print(f'  Drop ZIMs : {library_dir or C.PRIMARY_ZIM_DIR}', flush=True)
+            print(f'  Library   : {LIBRARY_XML_PATH}', flush=True)
         print(f'================================================================', flush=True)
 
     has_gui = (

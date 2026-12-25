@@ -8,7 +8,7 @@ Terima kasih kepada para pengelola dan kontributor yang memungkinkan ZIMS mengub
   <tr>
     <td align="center" width="140"><a href="https://github.com/yt-dlp/yt-dlp"><img src="https://avatars.githubusercontent.com/u/79589310?v=4" width="40" alt="yt-dlp"><br><b>yt-dlp</b></a><br><sub>Unduhan media</sub></td>
     <td align="center" width="140"><a href="https://ffmpeg.org/"><img src="https://avatars.githubusercontent.com/u/729418?v=4" width="40" alt="FFmpeg"><br><b>FFmpeg</b></a><br><sub>Audio dan video</sub></td>
-    <td align="center" width="140"><a href="https://github.com/openzim/libzim">📘<br><b>libzim</b></a><br><sub>Baca dan tulis ZIM</sub></td>
+    <td align="center" width="140"><a href="https://github.com/openzim/libzim"><img src="assets/libzim-book.svg" width="40" alt="libzim"><br><b>libzim</b></a><br><sub>Baca dan tulis ZIM</sub></td>
     <td align="center" width="140"><a href="https://kiwix.org/"><img src="https://avatars.githubusercontent.com/u/826219?v=4" width="40" alt="Kiwix"><br><b>Kiwix</b></a><br><sub>Pembaca luring</sub></td>
     <td align="center" width="140"><a href="https://openzim.org/"><img src="https://avatars.githubusercontent.com/u/26540839?v=4" width="40" alt="openZIM"><br><b>openZIM</b></a><br><sub>Format dan alat ZIM</sub></td>
   </tr>
@@ -29,11 +29,15 @@ Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 **[Prarilis Baru · Windows + Linux + Termux · 2.3.3 Beta 2](https://github.com/tukangcode/ZIMS/releases/tag/v2.3.3-beta.2)** · **[Changelog](CHANGELOG.md#id)** · [Galeri](SHOWCASE.md) · [Pemecahan masalah Linux](packaging/linux/README.md)
 
-> **Prarilis Baru (`v2.3.3-beta.2` · Beta / Eksperimental):** Ambil semua video playlist YouTube (`--all-playlist`), **Pause/Resume** Lilith, **Jeda Download + jitter**, **Sound Alarm + audio kustom**, hardening FFmpeg, proxy SOCKS4/5 asli, pembaca komik `.cbz` + tema **Hanime**, modul resolver 2Captcha *(eksperimental)*, serta tool ZIM universal terpisah **[ZSpark](https://github.com/tukangcode/ZSpark)**. Lihat rincian lengkap di **[CHANGELOG.md](CHANGELOG.md#id)**.
+> **Prarilis Baru (`v2.3.3-beta.2` · Beta / Eksperimental):** Ambil semua video playlist YouTube (`--all-playlist`), **Pause/Resume** Lilith, **Jeda Download + jitter**, **Sound Alarm + audio kustom**, hardening FFmpeg, proxy SOCKS4/5 asli, pembaca komik `.cbz` + tema **Hanime**, modul resolver 2Captcha *(eksperimental)*, serta tool ZIM universal terpisah **[ZSpark](https://github.com/tukangcode/ZSpark)**. Lihat rincian lengkap di **[CHANGELOG.md](CHANGELOG.md#id)** (dan catatan uji coba di [ZIMSPARKT.md](ZIMSPARKT.md)).
 
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 
 > Status: **v2.3.3** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux: **eksperimental**
+
+**[Panduan terminal Linux dan Windows](TERMINAL.md)** · Fitur eksperimental dari kode sumber. Jalankan `./zims` atau `.\zims.cmd` untuk membuka menu interaktif. Tambahkan perintah seperti `build books`, `verify`, atau `serve` untuk menjalankan tugas langsung.
+
+**[Android / Termux](TERMUX.md)** · Dukungan eksperimental ARM64. Jalankan `bash install-termux.sh --full` di Termux untuk memasang dan menguji pembuat ZIM ARM64 tanpa compiler.
 
 ## Panduan cepat
 
@@ -98,7 +102,7 @@ Di tahap pembuatan, pilih subtitel WebVTT, metadata tambahan, atau maksimal 100 
 - Lilith: isi target Video dan Shorts di kalkulator halaman. Untuk 125 video dengan batas 50 per tab, ambil halaman 1–3 dengan Append & Dedupe dan pilih 25 dari halaman terakhir.
 - Luna: hitung klik dari halaman awal untuk menentukan kedalaman. Sampel hanya memperkirakan HTML. Sampul EPUB dan halaman pertama PDF diproses lokal (PyMuPDF sudah tersedia di Windows, opsional melalui `pip install pymupdf` di sistem lain).
 - Lilith menampilkan komentar di bawah pemutar. Cache media online yang sudah masuk ZIM terverifikasi dapat dipertahankan, dibersihkan setelah 30 detik (bisa dibatalkan), atau langsung. File asli lokal dan hasil gagal dipertahankan.
-- Pengaturan challenge: **Stop on challenge** (bawaan) atau **Pause for operator retry**. Selesaikan izin akses dengan pengelola situs, lalu klik **Retry paused request** sekali atau **Cancel**. Tidak mengimpor cookie browser atau menyelesaikan CAPTCHA. Gunakan WARC/WACZ yang sah untuk konten yang memerlukan sesi browser.
+- Pengaturan challenge: **Stop on challenge** (bawaan), **Pause for operator retry**, atau **Auto-solve CAPTCHA via API**. Mode solver mendeteksi tantangan Turnstile / reCAPTCHA / hCaptcha, memecahkannya melalui 2Captcha, CapSolver, YesCaptcha, CapMonster Cloud, UpgradeIn, atau endpoint kustom yang kompatibel 2Captcha, lalu mengirim token kembali dan melanjutkan crawl otomatis dalam batas biaya per tugas. Tidak mengimpor cookie browser. Gunakan WARC/WACZ yang sah untuk konten yang memerlukan sesi browser.
 - Crawler HTTP tidak menjalankan JavaScript atau API SPA. Konversi WARC/WACZ belum mendukung replay lengkap, record revisit, redirect, atau respons parsial.
 
 ## Mengapa alat ini dibuat

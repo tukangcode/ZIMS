@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <title>libzim archive book • ZIMS illustration</title>
+  <rect width="48" height="48" rx="11" fill="#154965"/>
+  <path fill="#5fd9bf" d="M11 9h24a2 2 0 0 1 2 2v26H13a4 4 0 0 1-4-4V11a2 2 0 0 1 2-2Z"/>
+  <path fill="#fff" d="M14 32h23v6H14a3 3 0 1 1 0-6Z"/>
+  <path d="M14 10v20m6-15h11L20 26h11" fill="none" stroke="#154965" stroke-linejoin="round" stroke-width="3"/>
+</svg>
