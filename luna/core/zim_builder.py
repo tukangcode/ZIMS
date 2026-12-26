@@ -96,13 +96,22 @@ class DirectSource:
         self.stamp = self._stamp(info)
         self.size = info.st_size
         self.error = None
+        # Windows can report different metadata for a path and an open
+        # handle. Compare each with its own snapshot, keeping the path
+        # stamp (also used for resume) unchanged.
+        with open(self.path, 'rb') as stream:
+            self._handle_stamp = self._stamp(os.fstat(stream.fileno()))
+        self.check()
+        if self._handle_stamp[0] != self.size:
+            raise RuntimeError(f'Source changed during build: {os.path.basename(self.path)}')
 
     @staticmethod
     def _stamp(info):
         return (info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino, info.st_ctime_ns)
 
     def check(self, info=None):
-        if self._stamp(info or os.stat(self.path)) != self.stamp:
+        if (self._stamp(os.stat(self.path)) != self.stamp or
+                (info is not None and self._stamp(info) != self._handle_stamp)):
             raise RuntimeError(f'Source changed during build: {os.path.basename(self.path)}')
 
     def provider(self, stop_event):

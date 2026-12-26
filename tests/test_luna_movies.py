@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import urllib.request
@@ -198,6 +199,29 @@ class LunaMoviesTests(unittest.TestCase):
             result = M6._prepare_or_resume(M6.DirectSource(src), ws, 'demo', 'hevc', 'aac',
                                            'encode', '720p', None, None)
             self.assertEqual(result, ('demo.mp4', 'resumed conversion', False))
+
+    def test_direct_source_tracks_handle_and_path_separately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'video.mp4'
+            src.write_bytes(b'original')
+            path = src.stat()
+            handle = SimpleNamespace(st_size=path.st_size, st_mtime_ns=path.st_mtime_ns,
+                                     st_dev=path.st_dev + 1, st_ino=path.st_ino,
+                                     st_ctime_ns=path.st_ctime_ns)
+            with patch.object(os, 'fstat', return_value=handle):
+                source = M6.DirectSource(src)
+                stream = source.provider(None).gen_blob()
+                self.assertEqual(next(stream).size(), path.st_size)
+                with self.assertRaises(StopIteration):
+                    next(stream)
+                self.assertIsNone(source.error)
+                handle.st_ino += 1
+                with self.assertRaisesRegex(RuntimeError, 'Source changed'):
+                    source.check(handle)
+                handle.st_ino -= 1
+                src.write_bytes(b'changed size')
+                with self.assertRaisesRegex(RuntimeError, 'Source changed'):
+                    source.check(handle)
 
     def test_cancel_during_direct_stream(self):
         with tempfile.TemporaryDirectory() as tmp:
