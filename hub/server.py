@@ -60,7 +60,7 @@ UI_PATH = _resolve_ui()
 SERVICES = {
     'lilith': {'name': 'Lilith Studio',            'port': int(os.environ.get('ZMK_LILITH_PORT', '8788')), 'proto': 'http', 'proc': None},
     'luna':   {'name': 'Luna Studio',              'port': int(os.environ.get('ZMK_LUNA_PORT', '8789')),   'proto': 'http', 'proc': None},
-    'terra':  {'name': 'Kiwix Server (Official)',  'port': int(os.environ.get('ZMK_TERRA_PORT', '8443')),  'proto': os.environ.get('ZMK_TERRA_PROTO', 'http'), 'proc': None, 'guest_port': 0},
+    'terra':  {'name': 'Kiwix Server (Official)',  'port': int(os.environ.get('ZMK_TERRA_PORT', '8443')),  'proto': os.environ.get('ZMK_TERRA_PROTO', 'http'), 'proc': None, 'guest_port': 0, 'lite_port': int(os.environ.get('ZMK_TERRA_LITE_PORT', '8444')), 'lite': False},
 }
 SVC_LOCK = threading.RLock()
 SERVER_REF = {'httpd': None}
@@ -88,15 +88,21 @@ def _zim_roots():
 
 
 def _port_open(port, host='127.0.0.1'):
-    with socket.socket() as probe:
-        try:
-            # Match POSIX HTTPServer so TIME_WAIT does not look like a live listener.
-            if os.name == 'posix':
-                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            probe.bind((host, int(port)))
-            return False
-        except OSError:
-            return True
+    addrs = [host]
+    if host != '0.0.0.0':
+        addrs.append('0.0.0.0')
+    for bind_h in addrs:
+        with socket.socket() as probe:
+            try:
+                # Match POSIX HTTPServer so TIME_WAIT does not look like a live listener.
+                if os.name == 'posix':
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                elif hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                probe.bind((bind_h, int(port)))
+            except OSError:
+                return True
+    return False
 
 
 def _listening(svc):
@@ -129,7 +135,7 @@ def _alive(svc):
     return svc['proc'] is not None and svc['proc'].poll() is None
 
 
-def start_service(svc_id, guest_http_port=0, share=False):
+def start_service(svc_id, guest_http_port=0, share=False, lite=False):
     if not isinstance(svc_id, str) or svc_id not in SERVICES:
         return {'ok': False, 'error': 'Unknown service'}
     with SVC_LOCK:
@@ -145,10 +151,18 @@ def start_service(svc_id, guest_http_port=0, share=False):
         if guest_http_port:
             return {'ok': False, 'error': 'Use the Kiwix LAN checkbox for a single shared reader port.'}
         svc['lan'] = svc_id == 'terra' and share is True
+        svc['lite'] = svc_id == 'terra' and lite is True
+        if svc['lite']:
+            lp = int(svc.get('lite_port') or 8444)
+            if _port_open(lp):
+                svc['lite'] = False
+                return {'ok': False, 'error': f'Terra Lite port {lp} is in use by another process.'}
         host = '0.0.0.0' if svc['lan'] else '127.0.0.1'
         extra = ['--host', host, '--port', str(port)]
         if svc_id == 'terra':
             extra.append('--https' if svc['proto'] == 'https' else '--http')
+            if svc['lite']:
+                extra.extend(['--lite-port', str(int(svc.get('lite_port') or 8444))])
         log_path = os.path.join(DATA_ROOT, 'logs', svc_id + '.log')
         try:
             os.makedirs(os.path.dirname(log_path), exist_ok=True)
@@ -210,6 +224,8 @@ def stop_service(svc_id):
                 pass
         psutil.wait_procs(children, timeout=1)
         svc['proc'] = None
+        if svc_id == 'terra':
+            svc['lite'] = False
         return {'ok': True, 'released': 1, 'message': f'Stopped {svc_id}.'}
 
 
@@ -254,6 +270,10 @@ def _hub_status():
                 'lan_url': f'{s["proto"]}://{lan_ip}:{s["port"]}/' if sid == 'terra' and running and s.get('lan') else '',
                 'guest_port': s.get('guest_port', 0) if running else 0,
                 'guest_url': (f'http://{lan_ip}:{s["guest_port"]}/' if (running and s.get('guest_port')) else ''),
+                'lite': bool(sid == 'terra' and running and s.get('lite')),
+                'lite_port': s.get('lite_port', 8444) if sid == 'terra' else 0,
+                'lite_url': (f'http://127.0.0.1:{s["lite_port"]}/' if (sid == 'terra' and running and s.get('lite')) else ''),
+                'lite_lan_url': (f'http://{lan_ip}:{s["lite_port"]}/' if (sid == 'terra' and running and s.get('lite') and s.get('lan')) else ''),
             }
     try:
         disk_free = shutil.disk_usage(DATA_ROOT if not getattr(sys, "frozen", False) else BASE_DIR).free
@@ -419,7 +439,7 @@ class HubHandler(BaseHTTPRequestHandler):
             return
 
         if path == '/api/hub/service/start':
-            self._json(start_service(body.get('id', ''), guest_http_port=body.get('guest_http_port', 0), share=body.get('share')))
+            self._json(start_service(body.get('id', ''), guest_http_port=body.get('guest_http_port', 0), share=body.get('share'), lite=bool(body.get('lite'))))
         elif path == '/api/hub/service/stop':
             self._json(stop_service(body.get('id', '')))
         elif path == '/api/hub/terra/unlock':

@@ -123,6 +123,8 @@ def default_config():
     return {
         'host': '127.0.0.1',
         'port': 8443,
+        'lite_port': 8444,
+        'lite_enabled': False,      # Optional companion Zero-JS / Low-RAM Web UI alongside kiwix-serve
         'http_guest_port': 0,
         'https': False,             # Pure official kiwix-serve HTTP by default (zero cert warnings!)
         'engine': 'kiwix',          # Official kiwix-serve engine (no custom viewer page)
@@ -222,7 +224,7 @@ def load_config():
                 raw = json.load(fh)
             if isinstance(raw, dict):
                 old_kit_root = str(raw.get('_kit_root') or '').strip()
-                for k in ('host', 'port', 'http_guest_port', 'https', 'engine',
+                for k in ('host', 'port', 'lite_port', 'lite_enabled', 'http_guest_port', 'https', 'engine',
                           'auto_unload_sec', 'allow_zim_download', 'folders', 'files'):
                     if k in raw:
                         cfg[k] = raw[k]
@@ -282,6 +284,8 @@ def load_config():
     cfg['files'] = clean_files
 
     cfg['port'] = int(cfg.get('port') or 8443)
+    cfg['lite_port'] = max(1, min(65535, int(cfg.get('lite_port') or 8444)))
+    cfg['lite_enabled'] = bool(cfg.get('lite_enabled', False))
     cfg['http_guest_port'] = max(0, min(65535, int(cfg.get('http_guest_port') or 0)))
     cfg['https'] = bool(cfg.get('https', False))
     cfg['allow_zim_download'] = bool(cfg.get('allow_zim_download', True))

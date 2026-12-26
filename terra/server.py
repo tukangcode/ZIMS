@@ -310,21 +310,28 @@ class _TLSProxyServer(ThreadingHTTPServer):
 def _wait_tcp(host, port, proc, timeout=8.0):
     check_h = '127.0.0.1' if host in ('', '0.0.0.0', '*', 'ipv4', 'all', '::') else host
     deadline = time.time() + timeout
+    psutil_mod = None
+    try:
+        import psutil as psutil_mod
+    except ImportError:
+        psutil_mod = None
     while time.time() < deadline:
         if proc.poll() is not None:
             return False
-        try:
-            with socket.create_connection((check_h, int(port)), timeout=0.3):
-                return True
-        except PermissionError:
-            import psutil
+        if psutil_mod is not None:
             try:
-                conns = psutil.Process(proc.pid).net_connections(kind='tcp')
+                conns = psutil_mod.Process(proc.pid).net_connections(kind='tcp')
                 if any(c.laddr.port == int(port) and c.status == 'LISTEN' for c in conns):
                     return True
-            except psutil.Error:
-                pass
-            time.sleep(0.15)
+                time.sleep(0.15)
+                continue
+            except psutil_mod.AccessDenied:
+                psutil_mod = None  # Fall back to TCP connect probe
+            except psutil_mod.Error:
+                return False
+        try:
+            with socket.create_connection((check_h, int(port)), timeout=0.3):
+                return proc.poll() is None
         except OSError:
             time.sleep(0.15)
     return False
@@ -337,6 +344,8 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
     ap.add_argument('--port', type=int, default=int(os.environ.get('TERRA_PORT', cfg['port'])))
     ap.add_argument('--http', action='store_true', help='Serve plain HTTP directly from official kiwix-serve (default)')
     ap.add_argument('--https', action='store_true', help='Optional transparent HTTPS TLS wrapper around official kiwix-serve')
+    ap.add_argument('--lite', action='store_true', help='Run Terra Lite (Zero-JS / Low-RAM Web UI) standalone on --port')
+    ap.add_argument('--lite-port', type=int, default=0, help='Also run Terra Lite (Zero-JS / Low-RAM Web UI) alongside official kiwix-serve on this port')
     ap.add_argument('--http-guest-port', type=int, default=0, help='Deprecated compatibility flag (ignored in direct HTTP mode)')
     ap.add_argument('--readonly', action='store_true', help='Compatibility flag (kiwix-serve is natively read-only)')
     ap.add_argument('--no-browser', action='store_true')
@@ -349,6 +358,42 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
     if args.init_auth:
         ap.error('Direct kiwix-serve has no admin login. Do not expose it to the public internet.')
 
+    extra_dirs = list(args.dir or [])
+
+    if args.lite:
+        try:
+            from .lite_server import TerraLiteServer
+        except ImportError:
+            from lite_server import TerraLiteServer
+        port = args.port if os.environ.get('ZMK_MANAGED') else _find_free_port(args.host, args.port)
+        lan_ips = C.get_lan_ips()
+        lan_ip = lan_ips[0] if lan_ips else '127.0.0.1'
+        lite_srv = TerraLiteServer(host=args.host, port=port, extra_dirs=extra_dirs, only_dir=library_dir)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, lambda *_a: threading.Thread(target=lite_srv.stop, daemon=True).start())
+            except Exception:
+                pass
+        lite_srv.registry.refresh(force=True)
+        local_url = f'http://127.0.0.1:{port}/'
+        lan_url = f'http://{lan_ip}:{port}/'
+        if sys.stdout is not None:
+            print('================================================================', flush=True)
+            print(f'  Terra Lite (Non-JS) — {len(lite_srv.registry.list_records())} ZIM(s) loaded', flush=True)
+            print(f'  Local URL : {local_url}', flush=True)
+            if args.host not in ('localhost', '127.0.0.1'):
+                print(f'  LAN URL   : {lan_url}', flush=True)
+            print('================================================================', flush=True)
+        has_gui = (
+            os.name == 'nt'
+            or sys.platform == 'darwin'
+            or bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
+        )
+        if not args.no_browser and has_gui:
+            threading.Timer(0.6, lambda: webbrowser.open(local_url)).start()
+        lite_srv.start(blocking=True)
+        return
+
     ks_bin = termux_reader or C.find_kiwix_serve()
     if not ks_bin:
         print(
@@ -358,7 +403,6 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
         )
         sys.exit(1)
 
-    extra_dirs = list(args.dir or [])
     use_https = bool(args.https) and (not args.http)
 
     zims = discover_zim_files(extra_dirs=extra_dirs, only_dir=library_dir)
@@ -404,9 +448,12 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
 
     stop_event = threading.Event()
     tls_httpd = None
+    lite_srv = None
 
     def _shutdown_handler(*_a):
         stop_event.set()
+        if lite_srv is not None:
+            threading.Thread(target=lite_srv.stop, daemon=True).start()
         if tls_httpd is not None:
             threading.Thread(target=tls_httpd.shutdown, daemon=True).start()
         if proc.poll() is None:
@@ -434,6 +481,8 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
                 if cur_fp != last_fp:
                     cnt = build_library_xml(LIBRARY_XML_PATH, cur_zims)
                     last_fp = cur_fp
+                    if lite_srv is not None:
+                        lite_srv.registry.refresh(force=True)
                     if sys.stdout is not None:
                         print(f'[Kiwix] Library updated automatically -> {cnt} ZIM(s)', flush=True)
             except Exception as e:
@@ -446,6 +495,23 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
     proto = 'https' if use_https else 'http'
     local_url = f'{proto}://127.0.0.1:{port}/'
     lan_url = f'{proto}://{lan_ip}:{port}/'
+
+    lite_port_req = int(args.lite_port or 0)
+    lite_bound_port = 0
+    if lite_port_req > 0:
+        try:
+            from .lite_server import TerraLiteServer
+        except ImportError:
+            from lite_server import TerraLiteServer
+        lite_srv = TerraLiteServer(
+            host=args.host,
+            port=lite_port_req,
+            extra_dirs=extra_dirs,
+            only_dir=library_dir,
+            kiwix_port=port,
+            kiwix_proto=proto,
+        )
+        lite_bound_port = lite_srv.start(blocking=False)
 
     if use_https:
         cert_path, key_path, _ = ensure_cert(C.CERTS_DIR, lan_ip=lan_ip, lan_ips=lan_ips)
@@ -460,6 +526,10 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
         if args.host not in ('localhost','127.0.0.1'):
             print(f'  LAN URL   : {lan_url}', flush=True)
             print(f'  OPDS Feed : {lan_url}catalog/v2/entries', flush=True)
+        if lite_bound_port:
+            print(f'  Lite NonJS: http://127.0.0.1:{lite_bound_port}/', flush=True)
+            if args.host not in ('localhost', '127.0.0.1'):
+                print(f'  Lite LAN  : http://{lan_ip}:{lite_bound_port}/', flush=True)
         if termux_reader:
             print('  Restart the server after changing the archive list.', flush=True)
         else:
@@ -487,6 +557,11 @@ def main(argv=None, *, library_dir=None, termux_reader=None):
         pass
     finally:
         stop_event.set()
+        if lite_srv is not None:
+            try:
+                lite_srv.stop()
+            except Exception:
+                pass
         if tls_httpd is not None:
             try:
                 tls_httpd.server_close()

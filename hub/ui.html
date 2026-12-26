@@ -138,6 +138,7 @@
           <div class="rb"><h2 style="margin:0;font-size:17px">Terra · Kiwix</h2><span class="pill" id="st-terra">STOPPED</span></div>
           <p style="color:var(--mut);font-size:12.5px">Read your collection in Kiwix. Enable sharing only on a trusted network.</p>
           <label><input type="checkbox" id="share"> <span>Share all books on the LAN without a password</span></label>
+          <label style="margin-top:4px;display:block"><input type="checkbox" id="terraLite"> <span>Also enable Non-JS / Low-RAM TV UI (port 8444)</span></label>
           <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:11.5px;display:flex;align-items:center;justify-content:space-between;gap:6px">
             <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📂 <code id="hubZimDir">ZIM_Library</code></span>
             <button class="ghost sm" type="button" id="btnOpenZimDir" style="padding:3px 8px;font-size:11px">Open</button>
@@ -146,6 +147,7 @@
         <div class="row">
           <button class="sky sm" onclick="svcStart('terra')">Start</button>
           <a id="open-terra" href="http://127.0.0.1:8443/" target="_blank"><button class="okbtn sm" type="button">Open Kiwix ↗</button></a>
+          <a id="open-terra-lite" href="http://127.0.0.1:8444/" target="_blank" hidden><button class="sky sm" type="button">Open Lite (Non-JS) ↗</button></a>
           <button class="sec sm" id="btnUnlockTerra" title="Stop official kiwix-serve and release ZIM file locks">🛑 Stop Kiwix</button>
         </div>
       </div>
@@ -276,7 +278,7 @@ $$('.tab').forEach(b=>b.onclick=()=>{
 
 window.svcStart=async id=>{
   toast(`Starting ${id}…`);
-  const d=await api('/api/hub/service/start', {id,share:id==='terra' && $('#share').checked});
+  const d=await api('/api/hub/service/start', {id,share:id==='terra' && $('#share').checked,lite:id==='terra' && $('#terraLite')?.checked});
   if(d.ok) toast(`${id} ready at ${d.url}`);
   refreshStatus();
 };
@@ -329,10 +331,22 @@ async function refreshStatus(){
   }
   const ts=d.services.terra;
   $('#share').disabled=ts.running;
+  if($('#terraLite')){
+    $('#terraLite').disabled=ts.running;
+    if(ts.running) $('#terraLite').checked=Boolean(ts.lite);
+  }
+  const liteLink=$('#open-terra-lite');
+  if(liteLink){
+    liteLink.href=ts.lite_url||'http://127.0.0.1:8444/';
+    liteLink.hidden=!ts.lite_url;
+  }
   if(ts.running) $('#share').checked=Boolean(ts.lan_url);
   const local=ZimsUI.t('Reader is local to this device.');
   const help=ZimsUI.t('Select LAN sharing before starting Terra to show a QR code.');
-  $('#lanInfo').textContent=ts.running?(ts.lan_url||local):help;
+  let lanText=ts.running?(ts.lan_url||local):help;
+  if(ts.running && ts.lite_lan_url) lanText += ' · Non-JS TV: ' + ts.lite_lan_url;
+  else if(ts.running && ts.lite_url) lanText += ' · Non-JS Lite: ' + ts.lite_url;
+  $('#lanInfo').textContent=lanText;
   $('#hubQr').hidden=!ts.lan_url;
   if(ts.lan_url) $('#hubQr').src='/api/hub/qr.svg?text='+encodeURIComponent(ts.lan_url);
 }
