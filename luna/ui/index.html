@@ -89,7 +89,8 @@
     <button class="tab" data-tab="m3">3. MediaWiki</button>
     <button class="tab" data-tab="m4">4. E-Learning / Docs</button>
     <button class="tab" data-tab="m5">5. PDF &amp; EPUB</button>
-    <button class="tab" data-tab="lib">6. ZIM Library <span class="pill" id="libCnt" style="margin-left:4px">0</span></button>
+    <button class="tab" data-tab="m6">6. Movies &amp; Videos</button>
+    <button class="tab" data-tab="lib">7. ZIM Library <span class="pill" id="libCnt" style="margin-left:4px">0</span></button>
   </nav>
   <div class="acts">
     <span class="pill" id="diskPill">Disk</span>
@@ -342,7 +343,84 @@
     </div>
   </section>
 
-  <!-- TAB 6: ZIM LIBRARY -->
+  <!-- METHOD 6: LOCAL MOVIES & VIDEO CINEMA -->
+  <section class="view" id="view-m6">
+    <div class="panel">
+      <div class="ph"><h2>Method 6 — Local Movies &amp; Video Cinema → Offline ZIM</h2><span class="pill ok">Thumbnails + Subtitles + AI Metadata</span></div>
+      <p class="sub">Turn local movies &amp; video folders (<code>.mp4</code>, <code>.mkv</code>, <code>.webm</code>, <code>.mov</code>, <code>.avi</code>) into a Netflix-style offline Cinema ZIM. Auto-detects sidecar &amp; embedded subtitles (<code>.srt</code>/<code>.vtt</code>/<code>.ass</code>), extracts thumbnails or posters, lets you edit metadata or auto-fill via AI, and supports &gt;2 GiB archives on Windows x64.</p>
+      <div class="g2">
+        <div>
+          <div class="f">
+            <label>Option A: Local Movie / Video Folder</label>
+            <div class="row">
+              <input type="text" id="m6Folder" placeholder="D:\Movies\Collection  or  /srv/movies" style="flex:1">
+              <button class="sec sm" id="btnM6Scan" type="button">🔍 Scan Movies</button>
+            </div>
+          </div>
+          <div class="drop" id="m6Drop">
+            <b>Option B: Drop video files (.mp4, .mkv, .webm), subtitles (.srt, .vtt, .ass), or posters (.jpg, .png)</b>
+            <div class="sub">or click to browse (streaming upload — matches sidecars automatically)</div>
+            <input type="file" id="m6Files" multiple accept=".mp4,.m4v,.mkv,.webm,.mov,.avi,.ts,.srt,.vtt,.ass,.ssa,.jpg,.jpeg,.png,.webp" class="hidden">
+          </div>
+          <div id="m6FileList" class="sub" style="margin-top:8px">No movies queued yet. Paste a folder and click Scan Movies, or drop files above.</div>
+        </div>
+        <div>
+          <div class="g2" style="gap:10px">
+            <div class="f">
+              <label for="m6Theme">Cinema UI Style</label>
+              <select id="m6Theme">
+                <option value="cinema" selected>🎬 Cinema Theater (Dark poster grid &amp; player)</option>
+                <option value="hanime">🌸 Hanime Video Shelf (Dark pink shelf)</option>
+                <option value="minimal">▶ Minimal Video Grid (Clean light/dark)</option>
+              </select>
+            </div>
+            <div class="f">
+              <label for="m6VideoMode">Video Pipeline Mode</label>
+              <select id="m6VideoMode">
+                <option value="smart_copy" selected>⚡ Smart Copy / Fast Remux (Zero quality loss)</option>
+                <option value="encode">⚙ Re-encode Universal H.264/AAC MP4</option>
+                <option value="copy_raw">📁 Raw Copy (No FFmpeg processing)</option>
+              </select>
+            </div>
+          </div>
+          <div class="f">
+            <label for="m6Quality">Max Resolution (used when re-encoding)</label>
+            <select id="m6Quality">
+              <option value="original">Original resolution</option>
+              <option value="1080p">1080p Full HD</option>
+              <option value="720p" selected>720p HD (Balanced)</option>
+              <option value="480p">480p Compact</option>
+              <option value="360p">360p Ultra-Compact</option>
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)">
+            <input type="checkbox" id="m6EmbedSubs" checked> <b>Extract embedded text subtitles</b> (from MKV/MP4 tracks)
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;margin:6px 0 12px;cursor:pointer;color:var(--txt)">
+            <input type="checkbox" id="m6AiBuild"> <b>✨ Auto-fill missing metadata with AI during build</b>
+          </label>
+          <div class="row">
+            <button class="pri" id="btnM6Build" type="button">▶ Build Movie Library ZIM</button>
+            <button class="sec sm" id="btnM6AiFill" type="button">✨ Auto-fill Metadata by AI</button>
+            <button class="ghost sm" id="btnM6Clear" type="button">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="m6QueueWrap" class="hidden" style="margin-top:16px;border-top:1px solid var(--bd);padding-top:14px">
+        <div class="rb" style="margin-bottom:10px">
+          <div><b id="m6QueueHead">0 Movies Ready</b> <span class="sub" id="m6QueueSub"></span></div>
+          <div class="row">
+            <button class="ghost xs" id="btnM6SelAll" type="button">Select All</button>
+            <button class="ghost xs" id="btnM6SelNone" type="button">None</button>
+          </div>
+        </div>
+        <div id="m6QueueList" style="display:flex;flex-direction:column;gap:10px;max-height:460px;overflow:auto;padding-right:4px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 7: ZIM LIBRARY -->
   <section class="view" id="view-lib">
     <div class="panel">
       <div class="ph">
@@ -475,7 +553,7 @@ const fmtB=b=>!b?'0 MB':b>=1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),3800);}
 window.closeM=id=>$(id).classList.add('hidden');
 
-const S={m1Files:[], m5Files:[], m3ApiUrl:'', cfg:{}, provs:{}, poll:null};
+const S={m1Files:[], m5Files:[], m6Files:[], m6Movies:[], m3ApiUrl:'', cfg:{}, provs:{}, poll:null};
 
 $$('.tab').forEach(b=>b.onclick=()=>{
   $$('.tab').forEach(x=>x.classList.toggle('active',x===b));
@@ -676,6 +754,166 @@ async function queueM5(flist){
 }
 $('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent=ZimsUI.t('No uploaded documents queued yet.');};
 $('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, thumbnails:$('#m5Covers').checked, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
+
+// Method 6 Local Movies & Video Cinema
+const dz6=$('#m6Drop'), fi6=$('#m6Files');
+dz6.onclick=()=>fi6.click();
+dz6.ondragover=e=>{e.preventDefault();dz6.classList.add('drag');};
+dz6.ondragleave=()=>dz6.classList.remove('drag');
+dz6.ondrop=e=>{e.preventDefault();dz6.classList.remove('drag');queueM6(e.dataTransfer.files);};
+fi6.onchange=()=>{queueM6(fi6.files);fi6.value='';};
+
+async function queueM6(flist){
+  for(const f of flist){
+    try{
+      const upPath=await streamUploadFile(f);
+      S.m6Files.push({name:f.name, path:upPath});
+    }catch(e){toast('Upload failed: '+e.message);}
+  }
+  await scanM6();
+}
+
+function renderM6Queue(){
+  const wrap=$('#m6QueueWrap'), list=$('#m6QueueList');
+  if(!S.m6Movies.length){
+    wrap.classList.add('hidden');
+    $('#m6FileList').textContent='No movies queued yet. Paste a folder and click Scan Movies, or drop files above.';
+    return;
+  }
+  wrap.classList.remove('hidden');
+  const selCnt=S.m6Movies.filter(m=>m.selected!==false).length;
+  const totalMb=S.m6Movies.filter(m=>m.selected!==false).reduce((a,m)=>a+(Number(m.size_mb)||0),0);
+  $('#m6QueueHead').textContent=`${selCnt} / ${S.m6Movies.length} Movie(s) Selected`;
+  $('#m6QueueSub').textContent=`(${(totalMb/1024).toFixed(2)} GB total · edit titles, genres, synopsis, posters & subtitles below)`;
+  $('#m6FileList').textContent=`Loaded ${S.m6Movies.length} movie(s).`;
+
+  list.innerHTML=S.m6Movies.map((m,i)=>{
+    const subs=(m.subtitles||[]).map((s,si)=>
+      `<span class="pill ok" style="gap:4px">${esc(s.label||s.lang||'Sub')} <a href="#" onclick="m6RmSub(${i},${si});return false" style="color:inherit;text-decoration:none;font-weight:700" title="Remove subtitle">×</a></span>`
+    ).join(' ');
+    const posterTag=m.poster_name
+      ? `<span class="pill ok">🖼 ${esc(m.poster_name)}</span>`
+      : `<span class="pill">🎞 Auto video frame</span>`;
+    const metaInfo=[m.filename, m.size_mb!=null?`${m.size_mb} MB`:'', m.duration_str, m.resolution, m.vcodec].filter(Boolean).join(' · ');
+    return `<div style="padding:10px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--surf2)">
+      <div class="rb" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;margin:0;color:var(--txt)">
+          <input type="checkbox" ${m.selected!==false?'checked':''} onchange="S.m6Movies[${i}].selected=this.checked;renderM6Queue()">
+          <b>#${i+1}</b> <span class="sub">${esc(metaInfo)}</span>
+        </label>
+        <div class="row" style="gap:6px">
+          ${posterTag}
+          <button class="ghost xs" type="button" onclick="m6AttachPoster(${i})">+ Poster</button>
+          <button class="ghost xs" type="button" onclick="m6AttachSub(${i})">+ Sub (.srt/.vtt)</button>
+        </div>
+      </div>
+      <div class="g3" style="gap:8px;margin-bottom:6px">
+        <input type="text" value="${esc(m.title||'')}" placeholder="Movie Title" oninput="S.m6Movies[${i}].title=this.value">
+        <input type="text" value="${esc(m.year||'')}" placeholder="Year (e.g. 2010)" oninput="S.m6Movies[${i}].year=this.value">
+        <input type="text" value="${esc((m.genres||[]).join(', '))}" placeholder="Genres (Action, Sci-Fi)" oninput="S.m6Movies[${i}].genres=this.value.split(',').map(x=>x.trim()).filter(Boolean)">
+      </div>
+      <div class="g2" style="gap:8px;margin-bottom:6px">
+        <input type="text" value="${esc(m.director||'')}" placeholder="Director / Creator (optional)" oninput="S.m6Movies[${i}].director=this.value">
+        <input type="text" value="${esc(m.synopsis||'')}" placeholder="Short synopsis / description (optional)" oninput="S.m6Movies[${i}].synopsis=this.value">
+      </div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="sub">Subtitles:</span> ${subs||'<span class="sub">None detected (click + Sub to attach .srt/.vtt/.ass)</span>'}</div>
+    </div>`;
+  }).join('');
+}
+
+window.m6RmSub=(mi,si)=>{
+  if(S.m6Movies[mi]?.subtitles){ S.m6Movies[mi].subtitles.splice(si,1); renderM6Queue(); }
+};
+window.m6AttachSub=mi=>{
+  const inp=document.createElement('input');
+  inp.type='file'; inp.multiple=true; inp.accept='.vtt,.srt,.ass,.ssa';
+  inp.onchange=async()=>{
+    for(const f of inp.files){
+      try{
+        const upPath=await streamUploadFile(f);
+        const low=f.name.toLowerCase();
+        let lang='und', label=f.name.replace(/\.[^.]+$/,'').slice(0,28);
+        const m=low.match(/[._\-\s](en|eng|id|ind|es|spa|fr|de|ja|jpn|ko|kor|zh|chi|ru|pt|ms|ar|hi|th|vi)(?:[._\-\s]|$)/);
+        if(m){ lang=m[1].slice(0,2); label=lang.toUpperCase()+' ('+f.name.slice(0,22)+')'; }
+        S.m6Movies[mi].subtitles=S.m6Movies[mi].subtitles||[];
+        S.m6Movies[mi].subtitles.push({source:'custom', path:upPath, stream_idx:null, lang, label, filename:f.name});
+        toast(`Attached subtitle: ${f.name}`);
+      }catch(e){toast('Subtitle upload failed: '+e.message);}
+    }
+    renderM6Queue();
+  };
+  inp.click();
+};
+window.m6AttachPoster=mi=>{
+  const inp=document.createElement('input');
+  inp.type='file'; inp.accept='.jpg,.jpeg,.png,.webp';
+  inp.onchange=async()=>{
+    const f=inp.files?.[0]; if(!f) return;
+    try{
+      const upPath=await streamUploadFile(f);
+      S.m6Movies[mi].poster_path=upPath;
+      S.m6Movies[mi].poster_name=f.name;
+      toast(`Attached poster: ${f.name}`);
+      renderM6Queue();
+    }catch(e){toast('Poster upload failed: '+e.message);}
+  };
+  inp.click();
+};
+
+async function scanM6(){
+  const folder=$('#m6Folder').value.trim();
+  if(!folder && !S.m6Files.length){ toast('Enter a movie folder path or drop video files first.'); return; }
+  $('#btnM6Scan').disabled=true;
+  try{
+    const r=await fetch('/api/m6/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder_path:folder, files:S.m6Files})});
+    const d=await r.json();
+    if(!r.ok||!d.ok) throw Error(d.error||'Scan failed');
+    S.m6Movies=d.movies||[];
+    renderM6Queue();
+    toast(S.m6Movies.length?`Found ${S.m6Movies.length} movie(s)!`:'No video files found in that folder.');
+  }catch(e){toast('Scan error: '+e.message);}
+  finally{$('#btnM6Scan').disabled=false;}
+}
+$('#btnM6Scan').onclick=scanM6;
+$('#btnM6SelAll').onclick=()=>{S.m6Movies.forEach(m=>m.selected=true);renderM6Queue();};
+$('#btnM6SelNone').onclick=()=>{S.m6Movies.forEach(m=>m.selected=false);renderM6Queue();};
+$('#btnM6Clear').onclick=()=>{S.m6Files=[];S.m6Movies=[];renderM6Queue();};
+
+$('#btnM6AiFill').onclick=async()=>{
+  if(!S.m6Movies.length){ await scanM6(); if(!S.m6Movies.length) return; }
+  const btn=$('#btnM6AiFill'); btn.disabled=true; btn.textContent='✨ Asking AI…';
+  try{
+    const r=await fetch('/api/m6/ai-metadata',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({movies:S.m6Movies})});
+    const d=await r.json();
+    if(!r.ok||!d.ok) throw Error(d.error||'AI metadata failed');
+    const map=d.movies||{};
+    let n=0;
+    S.m6Movies.forEach(m=>{
+      const info=map[m.id]; if(!info) return;
+      if(info.title) m.title=info.title;
+      if(info.year) m.year=info.year;
+      if(info.genres?.length) m.genres=info.genres;
+      if(info.director) m.director=info.director;
+      if(info.synopsis) m.synopsis=info.synopsis;
+      n++;
+    });
+    renderM6Queue();
+    toast(`✨ AI filled metadata for ${n} movie(s)!`);
+  }catch(e){toast('AI error: '+e.message);}
+  finally{btn.disabled=false; btn.textContent='✨ Auto-fill Metadata by AI';}
+};
+
+$('#btnM6Build').onclick=()=>launchJob('/api/m6/movies',{
+  ...baseMeta(),
+  folder_path:$('#m6Folder').value.trim(),
+  files:S.m6Files,
+  movies:S.m6Movies,
+  ui_theme:$('#m6Theme').value||'cinema',
+  video_mode:$('#m6VideoMode').value||'smart_copy',
+  quality:$('#m6Quality').value||'720p',
+  extract_embedded_subs:$('#m6EmbedSubs').checked,
+  use_ai:$('#m6AiBuild').checked,
+});
 
 // Bilingual ID / EN UI toggle
 

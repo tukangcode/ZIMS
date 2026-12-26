@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-ui="cinema" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline Movie Library</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" id="brandMark" aria-hidden="true">🎬</span>
+    <span><b id="brand">Offline Movie Library</b><small id="brandSub"></small></span>
+  </a>
+  <form class="search" id="sform" autocomplete="off">
+    <input id="q" type="search" placeholder="Search title, genre, year, director…" aria-label="Search movies">
+  </form>
+  <div class="top-acts">
+    <select id="sortSel" aria-label="Sort movies">
+      <option value="default">Default Order</option>
+      <option value="title">Title A–Z</option>
+      <option value="year_desc">Year (Newest)</option>
+      <option value="dur_desc">Longest First</option>
+    </select>
+    <span class="hits" id="hits"></span>
+    <button class="tbtn" id="modeBtn" type="button" title="Toggle Dark / Light">◐</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero" id="hero">
+    <div>
+      <h1 id="heroTitle">Offline Movie Library</h1>
+      <p id="heroSub"></p>
+    </div>
+    <div class="hero-stats" id="heroStats"></div>
+  </section>
+
+  <nav class="chips" id="chips"></nav>
+
+  <section class="grid" id="catalog"></section>
+  <p class="empty" id="empty" hidden>No matching movies found.</p>
+</main>
+
+<footer class="foot">
+  <span id="footLeft">Luna Cinema · 100% Offline ZIM</span>
+  <span id="footRight"></span>
+</footer>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

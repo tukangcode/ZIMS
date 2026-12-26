@@ -35,7 +35,7 @@ if getattr(sys, 'frozen', False) and hasattr(os, 'add_dll_directory'):
         os.add_dll_directory(_meipass)
 
 from core import config as C
-from core.ai_engine import ai_test_connection
+from core.ai_engine import ai_enrich_movies, ai_test_connection
 from core.captcha_resolvers import test_captcha_provider
 from core.zim_builder import MIMES, JobCancelled
 from engines.m1_html_stitcher.stitcher import run_stitcher
@@ -44,6 +44,7 @@ from engines.m2_warc_mirror.estimator import estimate_site
 from engines.m3_mediawiki.mediawiki import build_from_wiki_api, build_from_xml_dump, list_wiki_pages, probe_wiki
 from engines.m4_elearning.elearning import build_from_course_source, build_from_docs_url
 from engines.m5_documents.documents import build_documents_library
+from engines.m6_movies.movies import build_movie_library, scan_movies_source
 
 APP_NAME = 'Luna'
 APP_VERSION = '2.4.0'
@@ -638,7 +639,7 @@ class H(BaseHTTPRequestHandler):
                     )
                 )
                 n = int(self.headers.get('Content-Length', 0))
-                if n <= 0 or n > 4 * 1024 * 1024 * 1024:
+                if n <= 0 or n > 16 * 1024 * 1024 * 1024:
                     self._json({'error': 'Invalid upload size'}, 400)
                     return
                 up_dir = os.path.join(C.WORKSPACES, '_uploads')
@@ -919,6 +920,58 @@ class H(BaseHTTPRequestHandler):
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
                 body.get('ui_theme', 'kindle'), bool(body.get('thumbnails', True)),
                 cleanup_paths=cleanups,
+            )
+            self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
+
+        elif path == '/api/m6/scan':
+            try:
+                self._json(scan_movies_source(body.get('folder_path', ''), body.get('files') or []))
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+
+        elif path == '/api/m6/ai-metadata':
+            try:
+                movies = body.get('movies') or []
+                if not movies:
+                    self._json({'ok': False, 'error': 'Scan or add movies first before running AI metadata.'}, 400)
+                    return
+                res = ai_enrich_movies(movies, ai_cfg=body.get('ai'))
+                res['ok'] = True
+                self._json(res)
+            except Exception as e:
+                self._json({'ok': False, 'error': str(e)}, 400)
+
+        elif path == '/api/m6/movies':
+            files = body.get('files') or []
+            movies_spec = body.get('movies') or []
+            up_root = os.path.abspath(os.path.join(C.WORKSPACES, '_uploads'))
+            cleanups = []
+            for f in files:
+                if isinstance(f, dict) and f.get('path') and os.path.abspath(f['path']).startswith(up_root):
+                    cleanups.append(f['path'])
+            for m in movies_spec:
+                if not isinstance(m, dict):
+                    continue
+                for k in ('path', 'poster_path'):
+                    p = m.get(k)
+                    if p and os.path.abspath(p).startswith(up_root):
+                        cleanups.append(p)
+                for s in (m.get('subtitles') or []):
+                    sp = s.get('path') if isinstance(s, dict) else ''
+                    if sp and os.path.abspath(sp).startswith(up_root):
+                        cleanups.append(sp)
+            started = _start_bg(
+                build_movie_library,
+                body.get('slug', ''), body.get('title', 'Offline Movie Library'),
+                body.get('folder_path', ''), files, movies_spec,
+                bool(body.get('use_ai', False)), body.get('ai'),
+                body.get('language', 'eng'), body.get('description', ''),
+                bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
+                body.get('ui_theme', 'cinema'),
+                str(body.get('video_mode') or 'smart_copy'),
+                str(body.get('quality') or '720p'),
+                bool(body.get('extract_embedded_subs', True)),
+                cleanup_paths=list(dict.fromkeys(cleanups)),
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 

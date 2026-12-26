@@ -65,9 +65,14 @@ MIMES = {
     '.cbz':  'application/vnd.comicbook+zip',
     '.zip':  'application/zip',
     '.mp4':  'video/mp4',
+    '.m4v':  'video/mp4',
+    '.mkv':  'video/x-matroska',
+    '.mov':  'video/quicktime',
     '.webm': 'video/webm',
+    '.ogv':  'video/ogg',
     '.mp3':  'audio/mpeg',
-    '.vtt':  'text/vtt',
+    '.m4a':  'audio/mp4',
+    '.vtt':  'text/vtt; charset=utf-8',
     '.txt':  'text/plain; charset=utf-8',
     '.xml':  'application/xml',
 }
@@ -207,7 +212,7 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
                     ext = os.path.splitext(rel)[1].lower()
                     mime = MIMES.get(ext, 'application/octet-stream')
                     is_html = ext in ('.html', '.htm')
-                    is_front = (rel == main_path) or (is_html and rel.startswith(('articles/', 'lessons/', 'wiki/', 'books/', 'site/')))
+                    is_front = (rel == main_path) or (is_html and rel.startswith(('articles/', 'lessons/', 'wiki/', 'books/', 'site/', 'movies/')))
                     fallback_t = title if rel == main_path else os.path.splitext(os.path.basename(rel))[0].replace('_', ' ')
                     item_title = title if rel == main_path else (_extract_html_title(full, fallback_t) if is_html else fallback_t)
                     creator.add_item(FileItem(full, mime, rel, item_title, is_front))

@@ -70,6 +70,8 @@ jobs:
         run: python tests/test_mobile.py
       - name: SOCKS5 proxies, themes and comic archive builds
         run: python tests/test_proxy_captcha_comic.py
+      - name: Luna Method 6 local movies, subtitles & cinema ZIM
+        run: python tests/test_luna_movies.py
       - name: Check a running local Terra catalog on Linux
         if: runner.os == 'Linux'
         env:

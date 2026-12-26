@@ -206,3 +206,93 @@ def ai_stitch_and_organize(pages, ai_cfg=None, mode='wiki', log=None):
             }
 
     return {'categories': discovered_cats, 'pages': page_out}
+
+
+def ai_enrich_movies(movies, ai_cfg=None, log=None):
+    """Use AI to auto-fill movie/video metadata (clean title, year, genres, director, synopsis).
+
+    movies: list of {id, filename, title, year, duration_str, resolution, folder}
+    Returns {genres: [...], movies: {id: {title, year, genres, director, synopsis}}}
+    """
+    cfg = dict(load_config()['ai'])
+    if ai_cfg:
+        tmp = dict(ai_cfg)
+        if tmp.get('api_key') == '__KEEP__':
+            tmp['api_key'] = cfg.get('api_key', '')
+        cfg.update(tmp)
+
+    batch_size = max(5, min(30, int(cfg.get('batch_size') or 20)))
+    custom = (cfg.get('custom_prompt') or '').strip()
+    id_set = {str(m['id']) for m in movies if m.get('id')}
+    discovered_genres = []
+    out_movies = {}
+    total_batches = (len(movies) + batch_size - 1) // batch_size
+
+    for b in range(total_batches):
+        chunk = movies[b * batch_size: (b + 1) * batch_size]
+        if log:
+            log(f'✨ AI generating movie metadata batch {b + 1}/{total_batches} ({len(chunk)} video(s))…')
+        compact = [
+            {
+                'id': str(m['id']),
+                'filename': str(m.get('filename') or '')[:160],
+                'parsed_title': str(m.get('title') or '')[:120],
+                'year': str(m.get('year') or '')[:8],
+                'folder': str(m.get('folder') or '')[:80],
+                'duration': str(m.get('duration_str') or ''),
+                'resolution': str(m.get('resolution') or ''),
+            }
+            for m in chunk
+        ]
+        prev_note = (
+            f' Reuse these genre names where appropriate: {json.dumps(discovered_genres)}.'
+            if discovered_genres else ''
+        )
+        sys_p = (
+            'You are an expert film archivist and media librarian organizing a local offline movie/video collection. '
+            'For each video item, infer the clean official title (removing release tags like 1080p/BluRay/x264/WEB-DL), '
+            'release year (4-digit string, or empty string if unknown/personal video), 1 to 3 concise genres '
+            '(e.g. Action, Sci-Fi, Drama, Comedy, Documentary, Animation, Horror, Thriller, Tutorial), '
+            'director or creator (empty string if unknown), and a crisp 1-3 sentence spoiler-free synopsis/description. '
+            'Do NOT fabricate facts for generic/personal clips—use clean descriptive metadata instead.'
+            + prev_note
+            + (f' User instructions: {custom}' if custom else '')
+            + ' Respond ONLY with valid JSON: '
+            '{"genres": ["Sci-Fi", "Action"], "movies": {"<id>": {"title": "Clean Title", "year": "2010", '
+            '"genres": ["Sci-Fi"], "director": "Name", "synopsis": "Short synopsis."}}}'
+        )
+        usr_p = 'Videos to enrich:\n' + json.dumps(compact, ensure_ascii=False)
+        res = ai_call(cfg, sys_p, usr_p)
+
+        for g in (res.get('genres') or []):
+            gs = str(g).strip()
+            if gs and not any(x.lower() == gs.lower() for x in discovered_genres):
+                discovered_genres.append(gs)
+
+        canon = {g.lower(): g for g in discovered_genres}
+        for mid, info in (res.get('movies') or {}).items():
+            mid = str(mid)
+            if mid not in id_set or not isinstance(info, dict):
+                continue
+            genres = []
+            for g in (info.get('genres') or []):
+                gs = str(g).strip()
+                if not gs:
+                    continue
+                if gs.lower() not in canon:
+                    canon[gs.lower()] = gs
+                    discovered_genres.append(gs)
+                val = canon[gs.lower()]
+                if val not in genres:
+                    genres.append(val)
+            yr_raw = str(info.get('year') or '').strip()
+            yr_m = re.search(r'(?:19|20)\d{2}', yr_raw)
+            out_movies[mid] = {
+                'title': str(info.get('title') or '').strip()[:160],
+                'year': yr_m.group(0) if yr_m else '',
+                'genres': genres[:4],
+                'director': str(info.get('director') or '').strip()[:120],
+                'synopsis': str(info.get('synopsis') or '').strip()[:600],
+            }
+
+    return {'genres': discovered_genres, 'movies': out_movies}
