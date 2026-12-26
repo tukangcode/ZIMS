@@ -377,12 +377,13 @@
             <div class="f">
               <label for="m6VideoMode">Video Pipeline Mode</label>
               <select id="m6VideoMode">
-                <option value="smart_copy" selected>⚡ Smart Copy / Fast Remux (Zero quality loss)</option>
+                <option value="smart_copy" selected>⚡ Smart · Direct when compatible, otherwise remux or encode</option>
                 <option value="encode">⚙ Re-encode Universal H.264/AAC MP4</option>
-                <option value="copy_raw">📁 Raw Copy (No FFmpeg processing)</option>
+                <option value="copy_raw">📁 Direct · Original video, no conversion</option>
               </select>
             </div>
           </div>
+          <p class="sub">Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.</p>
           <div class="f">
             <label for="m6Quality">Max Resolution (used when re-encoding)</label>
             <select id="m6Quality">
@@ -952,7 +953,10 @@ async function tick(){
   if(j.state==='done'&&j.result){
     clearInterval(S.poll); S.poll=null; refreshLib();
     rb.className='resbox';
-    rb.innerHTML=`<div class="rb"><div><b>✓ Built: ${esc(j.result.filename)}</b> (${fmtB(j.result.size)} · ${j.result.items} items)</div>
+    const direct=Number.isInteger(j.result.direct_videos)
+      ? `<div class="sub">${esc(ZimsUI.t('Packed directly'))} · ${j.result.direct_videos}/${Number(j.result.movies)} · ${fmtB(j.result.direct_bytes)}</div>`
+      : '';
+    rb.innerHTML=`<div class="rb"><div><b>✓ Built: ${esc(j.result.filename)}</b> (${fmtB(j.result.size)} · ${j.result.items} items)${direct}</div>
       <div class="row"><a href="/preview/${encodeURIComponent(j.result.filename)}/" target="_blank"><button class="ok sm" type="button">▶ Preview</button></a>
       <button class="ghost sm" type="button" onclick="killZimServers()">⏹ Stop Preview</button>
       <a href="/api/download/${encodeURIComponent(j.result.filename)}"><button class="sec sm" type="button">⬇ Download</button></a></div></div>`;

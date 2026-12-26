@@ -10,7 +10,7 @@ Features:
     and optional embedded subtitle stream extraction via FFmpeg.
   - Optional AI metadata auto-fill (Title, Year, Genres, Director, Synopsis) via Luna's AI engine.
   - Video pipeline modes: smart_copy (fast remux / zero re-encode when browser-ready),
-    encode (universal H.264/AAC MP4 with optional resolution cap), or copy_raw (zero-touch copy).
+    encode (universal H.264/AAC MP4 with optional resolution cap), or copy_raw (pack the original directly).
   - Packages into a rich offline Cinema ZIM with poster thumbnails, subtitle track switcher,
     runtime external subtitle loader, full-text search, and >2 GiB Windows support.
 """
@@ -23,10 +23,12 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 from core.ai_engine import ai_enrich_movies
 from core.config import ASSET_ROOT, OUT_DIR, TEMPLATES_DIR, WORKSPACES, slugify
-from core.zim_builder import JobCancelled, package_workspace_to_zim
+from core.zim_builder import MIMES, DirectSource, JobCancelled, package_workspace_to_zim
 
 VIDEO_EXTS = {'.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts'}
 SUB_EXTS = {'.vtt', '.srt', '.ass', '.ssa'}
@@ -467,16 +469,12 @@ def build_movie_thumbnail(video_path, poster_path, dst_jpg, duration_sec=0.0, ti
         try:
             from PIL import Image
             with Image.open(poster_path) as im:
-                im = im.convert('RGB')
+                im.draft('RGB', (640, 640))
                 im.thumbnail((640, 640), Image.Resampling.LANCZOS)
-                im.save(dst_jpg, format='JPEG', quality=84, optimize=True)
+                im.convert('RGB').save(dst_jpg, format='JPEG', quality=84, optimize=True)
             return True
         except Exception:
-            try:
-                shutil.copy2(poster_path, dst_jpg)
-                return True
-            except OSError:
-                pass
+            pass  # A broken poster should fall through to frame extraction or a placeholder.
 
     # 2) Extract representative frame from video via FFmpeg
     ffmpeg = find_ffmpeg()
@@ -538,11 +536,26 @@ def scan_movies_source(folder_path='', uploaded_files=None):
             continue
         ext = os.path.splitext(fn)[1].lower()
         if ext in VIDEO_EXTS:
-            video_items.append((fn, p, '', 1))
+            video_items.append((fn, p, '', None))
         elif ext in SUB_EXTS:
             extra_subs.append((fn, p))
         elif ext in IMG_EXTS:
             extra_imgs.append((fn, p))
+
+    # Match by original names, never by temporary filenames in the shared upload directory.
+    # Prefer the longest matching stem (e.g. Film.2.en.srt belongs to Film.2, not Film).
+    stems = {os.path.splitext(fn)[0].lower() for fn, *_ in video_items}
+    subs_by_stem = {}
+    for sfn, sp in extra_subs:
+        sstem = os.path.splitext(sfn)[0].lower()
+        if len(video_items) == 1:
+            owner = next(iter(stems))
+        else:
+            candidates = (stem for stem in stems if sstem == stem or
+                          (sstem.startswith(stem) and sstem[len(stem)] in '._- '))
+            owner = max(candidates, key=len, default=None)
+        if owner is not None:
+            subs_by_stem.setdefault(owner, []).append((sfn, sp))
 
     movies = []
     used_ids = set()
@@ -557,19 +570,19 @@ def scan_movies_source(folder_path='', uploaded_files=None):
 
         title, year = parse_movie_filename(fn, parent_name)
         probed = probe_video(full)
-        sidecar_subs, poster_path = discover_sidecars(full, dir_vid_count)
+        if dir_vid_count is None:
+            sidecar_subs, poster_path = [], ''
+        else:
+            sidecar_subs, poster_path = discover_sidecars(full, dir_vid_count)
 
-        # Match any separately uploaded subtitles/posters by stem
-        vstem_low = os.path.splitext(fn)[0].lower()
-        for sfn, sp in extra_subs:
-            sstem_low = os.path.splitext(sfn)[0].lower()
-            if (sstem_low == vstem_low or sstem_low.startswith(vstem_low + '.')
-                    or sstem_low.startswith(vstem_low + '_') or len(video_items) == 1):
-                code, label = detect_subtitle_lang(sfn, os.path.splitext(fn)[0])
-                sidecar_subs.append({
-                    'source': 'custom', 'path': sp, 'stream_idx': None,
-                    'lang': code, 'label': label, 'filename': sfn,
-                })
+        vstem = os.path.splitext(fn)[0]
+        vstem_low = vstem.lower()
+        for sfn, sp in subs_by_stem.get(vstem_low, []):
+            code, label = detect_subtitle_lang(sfn, vstem)
+            sidecar_subs.append({
+                'source': 'custom', 'path': sp, 'stream_idx': None,
+                'lang': code, 'label': label, 'filename': sfn,
+            })
         if not poster_path:
             for ifn, ip in extra_imgs:
                 istem_low = os.path.splitext(ifn)[0].lower()
@@ -610,22 +623,57 @@ def scan_movies_source(folder_path='', uploaded_files=None):
     }
 
 
-def _prepare_video_file(src_path, dst_dir, slug, vcodec, acodec, video_mode='smart_copy', quality='720p', log=None):
-    """Copy, fast-remux, or encode a video into browser-ready MP4/WebM inside dst_dir."""
-    ext = os.path.splitext(src_path)[1].lower()
+def _check_cancel(stop_event):
+    if stop_event is not None and stop_event.is_set():
+        raise JobCancelled('Cancelled')
+
+
+def _can_pack_direct(ext, vcodec, acodec, mode, ffmpeg):
+    if mode == 'copy_raw' or not ffmpeg:
+        return True
+    if mode != 'smart_copy':
+        return False
+    if ext in ('.mp4', '.m4v'):
+        return not vcodec or (vcodec in ('h264', 'avc1') and acodec in ('aac', 'mp3', ''))
+    return ext == '.webm' and vcodec in ('vp8', 'vp9', 'av1', '') and acodec in ('opus', 'vorbis', '')
+
+
+def _run_video(cmd, timeout, stop_event):
+    """Discard unused FFmpeg output and reap the process even on cancel or timeout."""
+    _check_cancel(stop_event)
+    if os.environ.get('ZIMS_LOW_MEMORY') == '1':
+        i = cmd.index('-i')
+        cmd = cmd[:i] + ['-threads', '1', '-filter_threads', '1'] + cmd[i:-1] + ['-threads', '1', cmd[-1]]
+    with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)) as proc:
+        deadline = time.monotonic() + timeout
+        try:
+            while True:
+                _check_cancel(stop_event)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                try:
+                    return proc.wait(timeout=min(0.25, remaining) if stop_event is not None else remaining)
+                except subprocess.TimeoutExpired:
+                    continue
+        except (JobCancelled, subprocess.TimeoutExpired):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            Path(cmd[-1]).unlink(missing_ok=True)
+            raise
+
+
+def _prepare_video_file(src_path, dst_dir, slug, vcodec, acodec, video_mode='smart_copy', quality='720p', log=None, stop_event=None):
+    """Stage only FFmpeg outputs. A missing result requests direct packing of the original."""
     ffmpeg = find_ffmpeg()
-
-    if video_mode == 'copy_raw' or not ffmpeg:
-        out_ext = ext if ext in ('.mp4', '.m4v', '.webm', '.ogv', '.mov', '.mkv') else '.mp4'
-        out_name = slug + out_ext
-        shutil.copy2(src_path, os.path.join(dst_dir, out_name))
-        return out_name, 'copied'
-
-    # WebM with browser codecs -> direct copy in smart_copy mode
-    if video_mode == 'smart_copy' and ext == '.webm' and (vcodec in ('vp8', 'vp9', 'av1', '') and acodec in ('opus', 'vorbis', '')):
-        out_name = slug + '.webm'
-        shutil.copy2(src_path, os.path.join(dst_dir, out_name))
-        return out_name, 'copied webm'
+    if not ffmpeg:
+        return None, 'FFmpeg unavailable'
 
     out_name = slug + '.mp4'
     out_path = os.path.join(dst_dir, out_name)
@@ -638,8 +686,8 @@ def _prepare_video_file(src_path, dst_dir, slug, vcodec, acodec, video_mode='sma
                 '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
                 '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', out_path,
             ]
-            res = subprocess.run(cmd, timeout=1800, **_subproc_kwargs())
-            if res.returncode == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
+            rc = _run_video(cmd, 1800, stop_event)
+            if rc == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
                 return out_name, 'fast remux'
         else:
             # Video is H.264, only audio (AC3/DTS/EAC3/FLAC) needs AAC transcode
@@ -650,14 +698,9 @@ def _prepare_video_file(src_path, dst_dir, slug, vcodec, acodec, video_mode='sma
                 '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
                 '-movflags', '+faststart', out_path,
             ]
-            res = subprocess.run(cmd, timeout=1800, **_subproc_kwargs())
-            if res.returncode == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
+            rc = _run_video(cmd, 1800, stop_event)
+            if rc == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
                 return out_name, 'remux + AAC audio'
-
-    # If smart_copy and already .mp4 with unknown probe codec, try direct copy before full encode
-    if video_mode == 'smart_copy' and ext in ('.mp4', '.m4v') and not vcodec:
-        shutil.copy2(src_path, out_path)
-        return out_name, 'copied mp4'
 
     # Full H.264 + AAC compatibility encode
     q_map = {
@@ -680,15 +723,13 @@ def _prepare_video_file(src_path, dst_dir, slug, vcodec, acodec, video_mode='sma
     cmd += ['-c:a', 'aac', '-b:a', abitrate, '-ac', '2', '-movflags', '+faststart', out_path]
     if log:
         log(f'⚙ Encoding {os.path.basename(src_path)} ({quality}, H.264/AAC)…')
-    res = subprocess.run(cmd, timeout=7200, **_subproc_kwargs())
-    if res.returncode == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
+    rc = _run_video(cmd, 7200, stop_event)
+    if rc == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 1024:
         return out_name, f'encoded {quality}'
 
-    # Final fallback: copy original so build never silently drops a playable file
-    out_ext = ext if ext in VIDEO_EXTS else '.mp4'
-    fallback_name = slug + out_ext
-    shutil.copy2(src_path, os.path.join(dst_dir, fallback_name))
-    return fallback_name, 'copied fallback'
+    # Discard only the incomplete workspace output. The source remains read-only.
+    Path(out_path).unlink(missing_ok=True)
+    return None, 'encoding failed'
 
 
 def _render_movie_page_html(movie, prev_movie, next_movie, related_movies, archive_title, ui_theme='cinema'):
@@ -889,6 +930,88 @@ def _render_movie_page_html(movie, prev_movie, next_movie, related_movies, archi
 </html>"""
 
 
+def _file_stamp(path):
+    st = os.stat(path)
+    return [st.st_size, st.st_mtime_ns, st.st_dev, st.st_ino]
+
+
+def _prepare_or_resume(source, ws, slug, vcodec, acodec, mode, quality, log, stop_event):
+    """Return the archive filename, progress note and whether to stream the source."""
+    src = source.path
+    videos = Path(ws) / 'videos'
+    marker = Path(ws) / '_resume' / (slug + '.json')
+    ext = Path(src).suffix.lower()
+    ffmpeg = find_ffmpeg()
+    direct = _can_pack_direct(ext, vcodec, acodec, mode, ffmpeg)
+    settings = [os.path.realpath(src), source.stamp, vcodec, acodec, mode, quality,
+                ffmpeg, os.environ.get('ZIMS_LOW_MEMORY') == '1', direct]
+    fingerprint = hashlib.sha256(json.dumps(settings).encode()).hexdigest()
+    source.check()
+    if marker.is_file() and not marker.is_symlink():
+        try:
+            state = json.loads(marker.read_text(encoding='utf-8'))
+            if direct and state.get('direct') is True and state['key'] == fingerprint:
+                return slug + ext, 'resumed direct source', True
+            if not direct:
+                # Before direct packing, checkpoints stored the container and a four-field stamp.
+                if 'direct' not in state and state.get('ext') == '.mp4':
+                    legacy = [settings[0], source.stamp[:4], *settings[2:-1]]
+                    matches = state['key'] == hashlib.sha256(json.dumps(legacy).encode()).hexdigest()
+                else:
+                    matches = state.get('direct') is False and state['key'] == fingerprint
+                complete = videos / (slug + '.mp4')
+                if matches and not complete.is_symlink() and state['output'] == _file_stamp(complete):
+                    return complete.name, 'resumed conversion', False
+        except (KeyError, ValueError, OSError, TypeError):
+            pass  # Ignore partial or outdated checkpoints.
+    marker.unlink(missing_ok=True)
+
+    # Only the converter may create a file under videos/. Remove stale outputs first.
+    if direct:
+        name, note = slug + ext, 'direct source'
+    else:
+        (videos / (slug + '.mp4')).unlink(missing_ok=True)
+        name, note = _prepare_video_file(src, str(videos), slug, vcodec, acodec,
+                                         video_mode=mode, quality=quality, log=log, stop_event=stop_event)
+        source.check()
+        if name is None:
+            # Do not cache a failed conversion. Retry it on the next build.
+            return slug + ext, f'direct source ({note})', True
+
+    state = {'key': fingerprint, 'direct': direct}
+    if not direct:
+        state['output'] = _file_stamp(videos / name)
+    tmp = marker.with_suffix('.tmp')
+    tmp.unlink(missing_ok=True)
+    with tmp.open('x', encoding='utf-8') as fh:
+        json.dump(state, fh)
+    os.replace(tmp, marker)
+    return name, note, direct
+
+
+def _reset_movie_workspace(ws, selected):
+    root = Path(ws)
+    if root.is_symlink():
+        raise ValueError('Movie workspace must be a directory, not a symbolic link')
+    resume = (root / '_resume').is_dir()
+    if root.exists():
+        # Never clear a workspace that the caller selected as the input folder.
+        resolved = root.resolve()
+        for movie in selected:
+            sources = [movie['path'], movie.get('poster_path')]
+            sources.extend(sub.get('path') for sub in movie.get('subtitles') or [] if isinstance(sub, dict))
+            for source in filter(None, sources):
+                if Path(source).resolve().is_relative_to(resolved) or Path(source).absolute().is_relative_to(root.absolute()):
+                    raise ValueError('Movie input is inside its output workspace. Choose a different archive slug.')
+        for child in root.iterdir():
+            if child.is_symlink() or not child.is_dir():
+                child.unlink()
+            elif not resume or child.name not in ('_resume', 'videos'):
+                shutil.rmtree(child)
+    for sub in ('videos', '_resume', 'thumbs', 'subs', 'movies', 'assets'):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+
+
 def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None,
                         movies_spec=None, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
@@ -904,8 +1027,7 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         if prog:
             prog(ph, pct, det)
 
-    if stop_event and stop_event.is_set():
-        raise JobCancelled('Cancelled')
+    _check_cancel(stop_event)
 
     # If caller didn't pass an edited movies_spec list, auto-scan folder/uploads first
     if not movies_spec:
@@ -913,9 +1035,19 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         scanned = scan_movies_source(folder_path, uploaded_files)
         movies_spec = scanned['movies']
 
-    selected = [m for m in movies_spec if isinstance(m, dict) and m.get('selected', True) and m.get('path') and os.path.isfile(m['path'])]
+    selected = [m for m in movies_spec if isinstance(m, dict) and m.get('selected', True)]
     if not selected:
         raise ValueError('No local video files found to package. Scan a movie folder or drop video files first.')
+
+    # Validate the complete selection before resetting any workspace or calling FFmpeg.
+    sources = []
+    for movie in selected:
+        path = movie.get('path')
+        if not path or not os.path.isfile(path):
+            raise ValueError(f'Selected movie is unavailable: {movie.get("filename") or path}')
+        if Path(path).suffix.lower() not in VIDEO_EXTS | {'.ogv'}:
+            raise ValueError(f'Unsupported movie format: {os.path.basename(path)}')
+        sources.append(DirectSource(path))
 
     # Optional AI metadata enrichment for movies missing genres/synopsis
     if use_ai:
@@ -943,10 +1075,14 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
 
     archive_slug = slugify(slug or archive_title or 'offline_movies')
     ws = os.path.join(WORKSPACES, 'm6_' + archive_slug)
-    if os.path.exists(ws):
-        shutil.rmtree(ws, ignore_errors=True)
-    for sub in ('videos', 'thumbs', 'subs', 'movies', 'assets'):
-        os.makedirs(os.path.join(ws, sub), exist_ok=True)
+    zim_filename = archive_slug + '.zim'
+    zim_path = os.path.join(OUT_DIR, zim_filename)
+    if os.path.exists(zim_path) and any(os.path.samefile(src.path, zim_path) for src in sources):
+        raise ValueError('Output ZIM cannot replace a source video. Choose a different archive slug.')
+    _check_cancel(stop_event)
+    _reset_movie_workspace(ws, [m for m in movies_spec if isinstance(m, dict) and m.get('path')])
+    _log('Keep the source drive connected and unchanged until ZIM verification finishes.')
+    direct_videos = {}
 
     theme = ui_theme if ui_theme in MOVIE_UI_THEMES else 'cinema'
     catalog_movies = []
@@ -954,11 +1090,10 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
     used_slugs = set()
     total = len(selected)
 
-    for idx, m in enumerate(selected, 1):
-        if stop_event and stop_event.is_set():
-            raise JobCancelled('Cancelled')
-
-        src_path = m['path']
+    for idx, (m, source) in enumerate(zip(selected, sources), 1):
+        _check_cancel(stop_event)
+        source.check()
+        src_path = source.path
         fname = os.path.basename(m.get('filename') or src_path)
         title = str(m.get('title') or '').strip() or parse_movie_filename(fname)[0]
         base_s = slugify(title)[:48] or f'movie_{idx}'
@@ -987,13 +1122,17 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         dur_str = str(m.get('duration_str') or '') or format_duration(dur_sec)
 
         # 1) Video file
-        out_vid_name, mode_note = _prepare_video_file(
-            src_path, os.path.join(ws, 'videos'), mslug,
-            vcodec, acodec, video_mode=video_mode, quality=quality, log=_log,
+        out_vid_name, mode_note, direct = _prepare_or_resume(
+            source, ws, mslug, vcodec, acodec, video_mode, quality, _log, stop_event,
         )
-        out_vid_full = os.path.join(ws, 'videos', out_vid_name)
-        size_mb = round(os.path.getsize(out_vid_full) / (1024 * 1024), 1)
-        out_mime = 'video/webm' if out_vid_name.endswith('.webm') else 'video/mp4'
+        _check_cancel(stop_event)
+        if direct:
+            direct_videos['videos/' + out_vid_name] = source
+            size_bytes = source.size
+        else:
+            size_bytes = os.path.getsize(os.path.join(ws, 'videos', out_vid_name))
+        size_mb = round(size_bytes / (1024 * 1024), 1)
+        out_mime = MIMES[os.path.splitext(out_vid_name)[1]]
         _log(f'   ✓ Video ready ({size_mb:.1f} MB · {mode_note})')
 
         # 2) Thumbnail / Poster
@@ -1010,6 +1149,7 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         raw_subs = m.get('subtitles') or []
         sub_idx = 0
         for s in raw_subs:
+            _check_cancel(stop_event)
             if not isinstance(s, dict):
                 continue
             source_type = s.get('source') or 'sidecar'
@@ -1055,6 +1195,7 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
             'duration_sec': dur_sec,
             'duration_str': dur_str,
             'resolution': res_str,
+            'size': size_bytes,
             'size_mb': size_mb,
             'src': 'videos/' + out_vid_name,
             'mime': out_mime,
@@ -1064,9 +1205,19 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
             'transcript': transcript,
         })
 
+    # An interrupted build may have had a different selection. Publish only current files.
+    keep = {Path(m['src']).name for m in catalog_movies if m['src'] not in direct_videos}
+    for path in (Path(ws) / 'videos').iterdir():
+        if path.is_symlink() or path.name not in keep:
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+
     # Render individual movie player pages
     _prog('render', 76, f'Rendering {len(catalog_movies)} movie pages…')
     for idx, cm in enumerate(catalog_movies):
+        _check_cancel(stop_event)
         prev_m = catalog_movies[idx - 1] if idx > 0 else None
         next_m = catalog_movies[idx + 1] if idx + 1 < len(catalog_movies) else None
         # Related movies: prefer shared genre, then neighbors
@@ -1102,8 +1253,8 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         fh.write('window.LUNA_MOVIE_MANIFEST=' + man_json + ';\n')
 
     # Package verified ZIM (automatically applies 64-bit >2 GiB libzim fix on Windows!)
-    zim_filename = archive_slug + '.zim'
-    zim_path = os.path.join(OUT_DIR, zim_filename)
+    direct_bytes = sum(source.size for source in direct_videos.values())
+    _log(f'Direct packing: {len(direct_videos)}/{total} videos ({direct_bytes / 1048576:.1f} MiB).')
     _log(f'📦 Packaging Cinema ZIM -> {zim_filename} ({len(pub_movies)} movies)…')
 
     def _zim_prog(i, n):
@@ -1119,8 +1270,10 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         main_path='index.html',
         enable_ftindex=bool(enable_ftindex),
         progress_cb=_zim_prog,
+        direct_videos=direct_videos,
         stop_event=stop_event,
     )
+    shutil.rmtree(os.path.join(ws, '_resume'), ignore_errors=True)
     _log(f'✓ Cinema ZIM ready: {zim_filename} ({res["size"] / 1048576:.1f} MiB, {res["items"]} items)')
     return {
         'filename': zim_filename,
@@ -1128,6 +1281,8 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         'size': res['size'],
         'items': res['items'],
         'movies': len(pub_movies),
+        'direct_videos': len(direct_videos),
+        'direct_bytes': direct_bytes,
         'genres': len(all_genres),
         'ui_theme': theme,
     }

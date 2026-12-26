@@ -94,6 +94,20 @@ Tempel alamat kanal atau `@handle`. Mode otomatis mengambil video biasa dan Shor
 
 Di tahap pembuatan, pilih subtitel WebVTT, metadata tambahan, atau maksimal 100 komentar teratas per video. Semuanya opsional. Komentar mencakup nama publik dan tidak menyertakan balasan. Hasil bergantung pada ketersediaan di YouTube. Pengemasan ulang hanya memakai data tersimpan. Menonaktifkan opsi tidak menghapus cache lokal.
 
+### Luna M6 · Kemas video langsung dari sumber
+
+Untuk menghemat ruang, pilih **Movies & Videos → Option A**, masukkan folder lokal, lalu klik **Scan Movies**. Pilih mode sebelum membuat ZIM.
+
+| Mode | Cara Luna menangani video |
+| --- | --- |
+| Langsung (`copy_raw`) | Membaca video asli per blok 1 MiB tanpa salinan video di workspace. Semua trek dan metadata asli tetap ada. Pemutaran bergantung pada dukungan codec perangkat. |
+| Cerdas (`smart_copy`) | Membaca langsung MP4/M4V H.264 dengan AAC, MP3 atau tanpa audio, serta WebM yang kompatibel. Video lain dapat memerlukan remux atau encoding. |
+| Encode | Menyimpan hasil konversi H.264/AAC di workspace agar bisa digunakan lagi saat melanjutkan build. |
+
+Biarkan drive terhubung dan jangan ubah file sampai verifikasi selesai. Jika sumber langsung berubah atau hilang, build berhenti dan ZIM lama tetap tersedia. Setelah berhasil, ZIM dapat diputar tanpa file sumber. Sediakan ruang untuk ZIM baru, poster, subtitle, dan hasil konversi. Unggahan lewat browser masih memerlukan penyimpanan sementara. Jika FFmpeg tidak tersedia atau konversi gagal dan Luna memakai sumber asli, periksa kompatibilitas pemutaran di perangkat tujuan.
+
+Untuk melanjutkan build lokal, gunakan kembali folder, slug arsip dan pengaturan video yang sama. Luna memeriksa ulang sumber dan memakai hasil konversi yang masih sesuai. Tahap penulisan ZIM dimulai dari awal. Video yang sedang dikonversi saat terputus juga diproses dari awal. Unggahan browser mungkin perlu diunggah kembali.
+
 ### Opsi dan batas pengarsipan
 
 - Lilith: ambil per halaman, semua (maks. 10.000 per tab), atau hingga tanggal inklusif. Mode tanggal berhenti pada video pertama yang lebih lama. Jika handle gagal, tempel tautan video publik dan aktifkan pencarian kanal dari video.

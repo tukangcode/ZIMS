@@ -8,6 +8,7 @@ import html as html_mod
 import io
 import os
 import re
+import stat
 import time
 
 _TITLE_RE = re.compile(r'<title[^>]*>(.*?)</title>', re.I | re.S)
@@ -67,6 +68,8 @@ MIMES = {
     '.mp4':  'video/mp4',
     '.m4v':  'video/mp4',
     '.mkv':  'video/x-matroska',
+    '.avi':  'video/x-msvideo',
+    '.ts':   'video/mp2t',
     '.mov':  'video/quicktime',
     '.webm': 'video/webm',
     '.ogv':  'video/ogg',
@@ -80,6 +83,55 @@ MIMES = {
 
 class JobCancelled(Exception):
     """Raised when user cancels an active Luna job."""
+
+
+class DirectSource:
+    """A local input, kept outside the workspace and read only while libzim needs it."""
+
+    def __init__(self, path):
+        self.path = os.path.abspath(path)
+        info = os.stat(self.path)
+        if not stat.S_ISREG(info.st_mode) or not info.st_size:
+            raise ValueError(f'Expected a non-empty video file: {os.path.basename(self.path)}')
+        self.stamp = self._stamp(info)
+        self.size = info.st_size
+        self.error = None
+
+    @staticmethod
+    def _stamp(info):
+        return (info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino, info.st_ctime_ns)
+
+    def check(self, info=None):
+        if self._stamp(info or os.stat(self.path)) != self.stamp:
+            raise RuntimeError(f'Source changed during build: {os.path.basename(self.path)}')
+
+    def provider(self, stop_event):
+        from libzim.writer import Blob, ContentProvider
+        source = self
+
+        class Provider(ContentProvider):
+            def get_size(self):
+                return source.size
+
+            def gen_blob(self):
+                # Never propagate Python exceptions across a libzim worker callback.
+                try:
+                    with open(source.path, 'rb') as stream:
+                        source.check(os.fstat(stream.fileno()))
+                        remaining = source.size
+                        while remaining:
+                            if stop_event is not None and stop_event.is_set():
+                                return
+                            block = stream.read(min(remaining, 1024 * 1024))
+                            if not block:
+                                raise OSError('Unexpected end of source video')
+                            remaining -= len(block)
+                            yield Blob(block)
+                        source.check(os.fstat(stream.fileno()))
+                except Exception as exc:
+                    source.error = str(exc) or 'Source read failed'
+
+        return Provider()
 
 
 def _make_luna_illustration(ws_dir):
@@ -120,8 +172,8 @@ def _make_luna_illustration(ws_dir):
 def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
                              description='', creator_name='', publisher='Luna',
                              main_path='index.html', enable_ftindex=True,
-                             progress_cb=None, stop_event=None):
-    """Package all files inside ws_dir into a Kiwix-ready .zim file."""
+                             progress_cb=None, stop_event=None, *, direct_videos=None):
+    """Package workspace files plus optional videos/{slug}.{ext} -> DirectSource entries."""
     from libzim.writer import Creator, FileProvider, Hint
     try:
         from hub.libzim_compat import ensure_large_zim_support
@@ -149,6 +201,20 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
             rel = os.path.relpath(full, ws_dir).replace('\\', '/')
             files.append((rel, full))
 
+    direct_videos = dict(direct_videos or {})
+    if direct_videos:
+        existing = {rel for rel, _ in files}
+        for rel, source in sorted(direct_videos.items()):
+            if (not re.fullmatch(r'videos/[a-z0-9_-]+[.][a-z0-9]+', rel)
+                    or not MIMES.get(os.path.splitext(rel)[1], '').startswith('video/')):
+                raise ValueError(f'Invalid direct video entry: {rel}')
+            if rel in existing:
+                raise ValueError(f'Conflicting workspace video: {rel}')
+            if os.path.realpath(source.path) == os.path.realpath(zim_path):
+                raise ValueError('Output ZIM cannot replace a source video')
+            source.check()
+            files.append((rel, source.path))
+
     if not files:
         raise RuntimeError('No files found in workspace to package into ZIM.')
 
@@ -174,7 +240,10 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
             def get_mimetype(self): return self._m
             def get_title(self): return self._t
             def get_hints(self): return {Hint.FRONT_ARTICLE: self._front}
-            def get_contentprovider(self): return FileProvider(self._p)
+            def get_contentprovider(self):
+                if self._path in direct_videos:
+                    return direct_videos[self._path].provider(stop_event)
+                return FileProvider(self._p)
             def get_filename(self): return self._p
     
         creator = Creator(pending)
@@ -187,6 +256,7 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
     
         total = len(files)
         count = 0
+        write_error = None
         try:
             with creator:
                 if illu_bytes:
@@ -209,6 +279,8 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
                 for rel, full in files:
                     if stop_event and stop_event.is_set():
                         raise JobCancelled('Cancelled during ZIM packaging')
+                    if rel in direct_videos:
+                        direct_videos[rel].check()
                     ext = os.path.splitext(rel)[1].lower()
                     mime = MIMES.get(ext, 'application/octet-stream')
                     is_html = ext in ('.html', '.htm')
@@ -221,18 +293,32 @@ def package_workspace_to_zim(ws_dir, zim_path, title, name, language='eng',
                         progress_cb(count, total)
 
                 creator.set_mainpath(main_path)
+        except RuntimeError as exc:
+            # Native finalization may report a short feed after cancellation or a disk error.
+            write_error = str(exc)
         finally:
             del creator
         if stop_event and stop_event.is_set():
             raise JobCancelled('Build cancelled')
+        for rel, source in direct_videos.items():
+            if source.error:
+                raise OSError(f'Could not read {rel}: {source.error}')
+            source.check()
+        if write_error is not None:
+            raise RuntimeError(write_error)
         archive = Archive(pending)
         try:
             if not archive.has_main_entry or not archive.check():
                 raise RuntimeError('Archive validation failed')
+            for rel, source in direct_videos.items():
+                if archive.get_entry_by_path(rel).get_item().size != source.size:
+                    raise RuntimeError(f'Incomplete video entry: {rel}')
         finally:
             del archive
         if stop_event and stop_event.is_set():
             raise JobCancelled('Build cancelled')
+        for source in direct_videos.values():
+            source.check()
         os.replace(pending, zim_path)
 
     return {'path': zim_path, 'items': count, 'size': os.path.getsize(zim_path)}

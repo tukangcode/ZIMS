@@ -108,6 +108,11 @@
   <!-- TAB 1: UNIFIED STUDIOS CONTROL HUB -->
   <section class="view active" id="view-hub">
     <div class="hero"><div><h1>Archive studio</h1><p>Choose a studio to build, verify, and share offline ZIM archives.</p></div></div>
+    <label class="row" style="margin-bottom:14px">
+      <input type="checkbox" id="lowMemory">
+      <b>Low memory</b>
+      <span class="sub">Applies to new services. Restart running services to switch modes.</span>
+    </label>
     <div class="g3" style="margin-bottom:16px">
       <div class="card">
         <div>
@@ -276,9 +281,17 @@ $$('.tab').forEach(b=>b.onclick=()=>{
   if(b.dataset.tab==='usb'){refreshZims();refreshDrives();}
 });
 
+const memoryToggle=$('#lowMemory');
+let memoryChoice=null;
+try{memoryChoice=localStorage.getItem('zims_low_memory');}catch{}
+if(memoryChoice!==null) memoryToggle.checked=memoryChoice==='1';
+memoryToggle.onchange=()=>{
+  memoryChoice=memoryToggle.checked?'1':'0';
+  try{localStorage.setItem('zims_low_memory',memoryChoice);}catch{}
+};
 window.svcStart=async id=>{
   toast(`Starting ${id}…`);
-  const d=await api('/api/hub/service/start', {id,share:id==='terra' && $('#share').checked,lite:id==='terra' && $('#terraLite')?.checked});
+  const d=await api('/api/hub/service/start', {id,low_memory:memoryToggle.checked,share:id==='terra' && $('#share').checked,lite:id==='terra' && $('#terraLite')?.checked});
   if(d.ok) toast(`${id} ready at ${d.url}`);
   refreshStatus();
 };
@@ -312,12 +325,13 @@ $('#btnQuit').onclick=async()=>{
 async function refreshStatus(){
   const d=await api('/api/hub/status');
   if(!d||!d.services) return;
+  if(memoryChoice===null) memoryToggle.checked=Boolean(d.default_low_memory);
   $('#diskPill').textContent=ZimsUI.t('Free disk space')+': '+fmtB(d.disk_free);
   $('#zimPill').textContent=`${d.zim_count} ZIM(s) · ${fmtB(d.total_zim_bytes)}`;
   for(const sid of ['lilith','luna','terra']){
     const s=d.services[sid];
     const el=$('#st-'+sid);
-    el.textContent=s.running?ZimsUI.t('Running')+' :'+s.port:ZimsUI.t('Stopped');
+    el.textContent=s.running?ZimsUI.t('Running')+' :'+s.port+(s.low_memory?' · '+ZimsUI.t('Low memory'):''):ZimsUI.t('Stopped');
     el.className='pill '+(s.running?'ok':'');
     const link=$('#open-'+sid);
     link.href=s.url;link.hidden=!s.running;

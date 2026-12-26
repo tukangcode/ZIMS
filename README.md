@@ -96,6 +96,16 @@ Paste a channel URL or `@handle`. Auto lists both Videos and Shorts unless the U
 
 In Build, opt into WebVTT subtitles, extra metadata, or up to 100 top-level YouTube comments per video. All three default to off. Comments include public display names and exclude replies. YouTube decides the order and availability. Repackaging uses cached data only. Turning off an option excludes it from the next archive but does not erase local cache files. Basic title, duration and channel information remain available.
 
+### Low memory and local movie recovery
+
+In Control Hub, check **Low memory** before starting a service. For an existing service, stop it after the current job finishes and start it again. See [memory limits](docs/terra-lite-nonjs.md#reducing-memory-on-the-server).
+
+In Luna Method 6, choose **Option A** for a local folder. **Direct** (`copy_raw`) packs the original video in 1 MiB blocks and preserves its tracks and metadata. **Smart** streams compatible MP4/M4V and WebM inputs directly and stages only conversions. **Encode** stages H.264/AAC output. If FFmpeg is unavailable or a conversion falls back to the original, check codec support on the playback device. Browser uploads still need a temporary file.
+
+Keep source drives connected and unchanged through verification. A changed or missing direct input stops publication and preserves the previous ZIM. Allow space for the new archive, thumbnails, subtitles and any conversions. The verified ZIM is self-contained. Retrying restarts the ZIM writer and streams the original inputs again.
+
+After an interrupted Luna Method 6 build, select the same local movie folder, archive slug and video settings, then build again. Luna reuses completed videos with matching source and output file metadata. Changed or incomplete videos are processed again. Posters, subtitles and the catalog are rebuilt. A partially encoded film restarts from the beginning. Temporary browser uploads may need to be uploaded again. Checkpoints are local and removed after a successful build.
+
 ### Archiving options and limits
 
 - Lilith: choose one page, all (up to 10,000 per tab), or an inclusive date cutoff. Date mode stops at the first older upload per tab. If a handle fails, paste a public video link and enable **Channel from video link**.

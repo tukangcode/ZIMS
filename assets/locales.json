@@ -1,5 +1,11 @@
 {
   "es": {
+    "Smart · Direct when compatible, otherwise remux or encode": "Automático · Directo si es compatible, de lo contrario remux o conversión",
+    "Direct · Original video, no conversion": "Directo · Vídeo original sin conversión",
+    "Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.": "El empaquetado directo conserva todas las pistas y los metadatos originales. Mantén conectada la unidad hasta terminar la verificación. Las cargas desde el navegador requieren espacio temporal.",
+    "Packed directly": "Empaquetado directo",
+    "Low memory": "Bajo consumo de memoria",
+    "Applies to new services. Restart running services to switch modes.": "Se aplica a los servicios nuevos. Reinicia los servicios activos para cambiar de modo.",
     "About me": "Sobre mí",
     "Archive studio": "Estudio de archivos",
     "Choose a studio to build, verify, and share offline ZIM archives.": "Elige un estudio para crear, verificar y compartir archivos ZIM sin conexión.",
@@ -678,6 +684,12 @@
     "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "Hasta 10 000 entradas por pestaña. Se comprueba cada fecha hasta el primer vídeo anterior. Puede tardar varios minutos."
   },
   "zh": {
+    "Smart · Direct when compatible, otherwise remux or encode": "智能 · 兼容时直接打包，否则重新封装或编码",
+    "Direct · Original video, no conversion": "直接 · 原视频不转码",
+    "Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.": "直接打包会保留所有原始轨道和元数据。验证完成前请勿断开源设备。通过浏览器上传仍需要临时存储空间。",
+    "Packed directly": "直接打包",
+    "Low memory": "低内存模式",
+    "Applies to new services. Restart running services to switch modes.": "适用于新启动的服务。请重启正在运行的服务以切换模式。",
     "About me": "关于我",
     "Archive studio": "归档工作台",
     "Choose a studio to build, verify, and share offline ZIM archives.": "选择工作室，创建、验证和分享离线 ZIM 归档。",
@@ -1356,6 +1368,12 @@
     "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "每个标签页最多 10,000 条。日期模式逐项检查，遇到更早的上传即停止。可能需要几分钟。"
   },
   "ru": {
+    "Smart · Direct when compatible, otherwise remux or encode": "Авто · Прямая упаковка при совместимости, иначе смена контейнера или кодирование",
+    "Direct · Original video, no conversion": "Напрямую · Исходное видео без преобразования",
+    "Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.": "Прямая упаковка сохраняет все исходные дорожки и метаданные. Не отключайте носитель до завершения проверки. Загрузка через браузер требует временного места.",
+    "Packed directly": "Упаковано напрямую",
+    "Low memory": "Экономия памяти",
+    "Applies to new services. Restart running services to switch modes.": "Применяется при запуске служб. Перезапустите работающие службы для смены режима.",
     "About me": "Обо мне",
     "Archive studio": "Студия архивов",
     "Choose a studio to build, verify, and share offline ZIM archives.": "Выберите студию для создания, проверки и обмена архивами ZIM.",
@@ -2034,6 +2052,12 @@
     "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "До 10 000 записей на вкладку. Даты проверяются по одной до первого более раннего видео. Это может занять несколько минут."
   },
   "id": {
+    "Smart · Direct when compatible, otherwise remux or encode": "Cerdas · Langsung jika kompatibel, jika perlu remux atau encode",
+    "Direct · Original video, no conversion": "Langsung · Video asli tanpa konversi",
+    "Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.": "Pengemasan langsung menyertakan semua trek dan metadata asli. Biarkan drive sumber terhubung sampai verifikasi selesai. Unggahan melalui browser tetap memerlukan ruang sementara.",
+    "Packed directly": "Dikemas langsung",
+    "Low memory": "Hemat RAM",
+    "Applies to new services. Restart running services to switch modes.": "Berlaku untuk layanan baru. Mulai ulang layanan yang sedang berjalan untuk berganti mode.",
     "About me": "Tentang saya",
     "Archive studio": "Studio arsip",
     "Choose a studio to build, verify, and share offline ZIM archives.": "Pilih studio untuk membuat, memeriksa, dan membagikan arsip ZIM offline.",
@@ -2188,6 +2212,12 @@
     "Up to 10,000 entries per tab. Date mode checks uploads individually and stops at the first older upload. It can take several minutes.": "Maksimal 10.000 entri per tab. Mode tanggal memeriksa unggahan satu per satu dan berhenti saat menemukan unggahan yang lebih lama. Bisa memakan beberapa menit."
   },
   "en": {
+    "Smart · Direct when compatible, otherwise remux or encode": "Smart · Direct when compatible, otherwise remux or encode",
+    "Direct · Original video, no conversion": "Direct · Original video, no conversion",
+    "Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.": "Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.",
+    "Packed directly": "Packed directly",
+    "Low memory": "Low memory",
+    "Applies to new services. Restart running services to switch modes.": "Applies to new services. Restart running services to switch modes.",
     "Sertakan Portable Windows Reader (~87 MB, Read-Only 1-Klik)": "Include portable Windows reader",
     "Auto-Split ZIM ≥ 4 GB untuk Flashdisk FAT32 (": "Split ZIM files ≥ 4 GB for FAT32",
     "lewati file yang SHA-256-nya sudah identik)": "(skip matching SHA-256 hashes)",

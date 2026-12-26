@@ -135,7 +135,7 @@ def _alive(svc):
     return svc['proc'] is not None and svc['proc'].poll() is None
 
 
-def start_service(svc_id, guest_http_port=0, share=False, lite=False):
+def start_service(svc_id, guest_http_port=0, share=False, lite=False, low_memory=None):
     if not isinstance(svc_id, str) or svc_id not in SERVICES:
         return {'ok': False, 'error': 'Unknown service'}
     with SVC_LOCK:
@@ -166,9 +166,13 @@ def start_service(svc_id, guest_http_port=0, share=False, lite=False):
         log_path = os.path.join(DATA_ROOT, 'logs', svc_id + '.log')
         try:
             os.makedirs(os.path.dirname(log_path), exist_ok=True)
+            env = dict(os.environ, ZMK_MANAGED='1', PYTHONIOENCODING='utf-8')
+            if isinstance(low_memory, bool):
+                env['ZIMS_LOW_MEMORY'] = '1' if low_memory else '0'
+            svc['low_memory'] = env.get('ZIMS_LOW_MEMORY') == '1'
             with open(log_path, 'wb') as log:
                 proc = subprocess.Popen(_service_cmd(svc_id, extra), cwd=BASE_DIR,
-                    stdout=log, stderr=subprocess.STDOUT, env=dict(os.environ, ZMK_MANAGED='1', PYTHONIOENCODING='utf-8'),
+                    stdout=log, stderr=subprocess.STDOUT, env=env,
                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             svc['proc'] = proc
         except OSError as exc:
@@ -266,6 +270,7 @@ def _hub_status():
                 'port': s['port'],
                 'proto': s['proto'],
                 'running': running,
+                'low_memory': running and bool(s.get('low_memory')),
                 'url': f'{s["proto"]}://127.0.0.1:{s["port"]}/',
                 'lan_url': f'{s["proto"]}://{lan_ip}:{s["port"]}/' if sid == 'terra' and running and s.get('lan') else '',
                 'guest_port': s.get('guest_port', 0) if running else 0,
@@ -287,6 +292,7 @@ def _hub_status():
         'version': APP_VERSION,
         'lan_ip': lan_ip,
         'disk_free': disk_free,
+        'default_low_memory': os.environ.get('ZIMS_LOW_MEMORY') == '1',
         'frozen': bool(getattr(sys, 'frozen', False)),
         'primary_zim_dir': os.path.abspath(primary_zim_dir),
         'zim_count': len(zims),
@@ -439,7 +445,10 @@ class HubHandler(BaseHTTPRequestHandler):
             return
 
         if path == '/api/hub/service/start':
-            self._json(start_service(body.get('id', ''), guest_http_port=body.get('guest_http_port', 0), share=body.get('share'), lite=bool(body.get('lite'))))
+            self._json(start_service(
+                body.get('id', ''), guest_http_port=body.get('guest_http_port', 0),
+                share=body.get('share'), lite=bool(body.get('lite')), low_memory=body.get('low_memory'),
+            ))
         elif path == '/api/hub/service/stop':
             self._json(stop_service(body.get('id', '')))
         elif path == '/api/hub/terra/unlock':

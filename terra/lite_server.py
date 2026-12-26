@@ -58,11 +58,14 @@ MAX_ARTICLE_CHUNK_CHARS = 45000
 MAX_PDF_CACHE_ITEMS = 16
 MAX_PDF_CACHE_BYTES = 16 * 1024 * 1024  # 16 MiB cap for rendered PDF page JPEGs
 MAX_REDIRECT_HOPS = 8
+# Keep native PDF work serialized across HTTP threads, including multiple Lite servers.
+_PDF_LOCK = threading.Lock()
+
 
 VIDEO_MIMES = ('video/',)
 AUDIO_MIMES = ('audio/',)
 IMAGE_MIMES = ('image/',)
-VIDEO_EXTS = {'.mp4', '.m4v', '.webm', '.ogv', '.mkv', '.mov', '.ts'}
+VIDEO_EXTS = {'.mp4', '.m4v', '.webm', '.ogv', '.mkv', '.mov', '.ts', '.avi'}
 AUDIO_EXTS = {'.mp3', '.m4a', '.ogg', '.oga', '.opus', '.flac', '.wav', '.aac'}
 IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.svg'}
 COMIC_EXTS = {'.cbz', '.zip'}
@@ -81,6 +84,13 @@ def _esc(s):
 def _qpath(path):
     """Percent-encode an internal ZIM path while keeping '/' separators."""
     return urllib.parse.quote(str(path or ''), safe='/')
+
+
+def _query_number(raw, default=1):
+    # Bound work before conversion. Some Unicode digits are not parseable by int().
+    if not raw or len(raw) > 10 or not raw.isascii() or not raw.isdecimal():
+        return default
+    return int(raw)
 
 
 def _fmt_bytes(n):
@@ -115,6 +125,16 @@ def _safe_filename(name, fallback='file'):
     return base or fallback
 
 
+def _attachment_header(filename):
+    """Give legacy clients an ASCII fallback and modern clients the original UTF-8 name."""
+    name = _safe_filename(filename)
+    ascii_name = re.sub(r'[^ -~]', '_', name)
+    header = f'attachment; filename="{ascii_name}"'
+    if name != ascii_name:
+        header += "; filename*=UTF-8''" + urllib.parse.quote(name, safe='')
+    return header
+
+
 def _clean_zim_path(raw_path):
     """Normalize an archive path and reject traversal or null bytes."""
     if not isinstance(raw_path, str):
@@ -142,6 +162,8 @@ def _guess_mime(path, zim_mime=''):
         '.m4v': 'video/mp4',
         '.webm': 'video/webm',
         '.mkv': 'video/x-matroska',
+        '.avi': 'video/x-msvideo',
+        '.ts': 'video/mp2t',
         '.m4a': 'audio/mp4',
         '.mp3': 'audio/mpeg',
         '.ogg': 'audio/ogg',
@@ -285,7 +307,7 @@ def _parse_range_header(range_hdr, total_size):
     if not m:
         return None
     s_str, e_str = m.group(1), m.group(2)
-    if not s_str and not e_str:
+    if max(len(s_str), len(e_str)) > 20 or not (s_str or e_str):
         return ('unsatisfiable', None)
     if not s_str:
         # Suffix range: bytes=-N
@@ -351,6 +373,8 @@ class ZimRecord:
         self.filename = os.path.basename(path)
         self.size = size
         self.mtime = mtime
+        self.cache_token = object()  # A late render from a replaced ZIM cannot populate its successor's cache.
+        self._index_lock = threading.Lock()
         self.archive = None
         self.meta = {}
         self.layout = 'generic'
@@ -436,6 +460,12 @@ class ZimRecord:
         """Build a lightweight cached file inventory for /files/ without reading blobs."""
         if self._file_index is not None:
             return self._file_index
+        with self._index_lock:
+            if self._file_index is None:
+                self._file_index = self._build_file_index(max_entries)
+            return self._file_index
+
+    def _build_file_index(self, max_entries):
         arch = self.ensure_loaded()
         rows = []
         for idx, ent in enumerate(_iter_entries(arch)):
@@ -457,7 +487,6 @@ class ZimRecord:
                 })
             except RuntimeError:
                 continue
-        self._file_index = rows
         return rows
 
     def close(self):
@@ -478,7 +507,9 @@ class ZimRegistry:
         self._order = []
         self._last_fp = None
         self._last_scan = 0.0
-        self.pdf_cache = _PDFPageCache()
+        self.low_memory = os.environ.get('ZIMS_LOW_MEMORY') == '1'
+        self.pdf_cache = (_PDFPageCache(max_items=4, max_bytes=4 * 1024 * 1024)
+                          if self.low_memory else _PDFPageCache())
 
     def _discover(self):
         try:
@@ -500,8 +531,8 @@ class ZimRegistry:
                 try:
                     st = os.stat(p)
                     nc = os.path.normcase(os.path.abspath(p))
-                    fp.append((nc, st.st_size, int(st.st_mtime)))
-                    stats[nc] = (p, st.st_size, int(st.st_mtime))
+                    fp.append((nc, st.st_size, st.st_mtime_ns))
+                    stats[nc] = (p, st.st_size, st.st_mtime_ns)
                 except OSError:
                     continue
             fp = tuple(fp)
@@ -986,10 +1017,9 @@ def _select_sub_index(tracks, sub_param):
     sp = (sub_param or '').strip().lower()
     if sp == 'off':
         return None
-    if sp.isdigit():
-        idx = int(sp)
-        if 0 <= idx < len(tracks):
-            return idx
+    idx = _query_number(sp, -1)
+    if 0 <= idx < len(tracks):
+        return idx
     # Smart default: prefer non-auto en/id track, else first track
     for pref in ('en', 'id'):
         for i, t in enumerate(tracks):
@@ -1028,7 +1058,7 @@ def _build_subtitle_ui(rec, tracks, page_path, qs, base_params):
         if show_tr:
             ent = _lookup_entry(rec.ensure_loaded(), active_file)
             if ent is not None:
-                tr_txt = _extract_vtt_transcript(bytes(ent.get_item().content))
+                tr_txt = _extract_vtt_transcript(bytes(ent.get_item().content[:MAX_CATALOG_BYTES]))
                 transcript_html = (
                     f'<div class="card"><h3>Subtitle Transcript ({_esc(t["label"])})</h3>'
                     f'<pre class="txt">{_esc(tr_txt or "(Empty subtitle track)")}</pre></div>'
@@ -1064,66 +1094,103 @@ def _build_subtitle_ui(rec, tracks, page_path, qs, base_params):
 # PDF & Comic Helpers
 # ---------------------------------------------------------------------------
 
-def _pdf_page_info(pdf_bytes, page_num=1, extract_text=False):
-    import pymupdf
-    with pymupdf.open(stream=pdf_bytes, filetype='pdf') as doc:
+def _pdf_page_info(view, page_num=1, extract_text=False):
+    """Return page count, text and whether page images are available."""
+    try:
+        import pymupdf
+    except ImportError:
+        # Source installs ship pypdf. Always extract the requested page in text-only mode.
+        from pypdf import PdfReader
+        with io.BufferedReader(_ZimBuffer(view)) as stream:
+            reader = PdfReader(stream)
+            try:
+                total = len(reader.pages)
+                idx = max(1, min(total, int(page_num or 1))) - 1
+                text = (reader.pages[idx].extract_text() or '') if total else ''
+                return total, text, False
+            finally:
+                reader.close()
+
+    with pymupdf.open(stream=view, filetype='pdf') as doc:
         total = len(doc)
         if total == 0:
-            return 0, ''
+            return 0, '', True
         idx = max(1, min(total, int(page_num or 1))) - 1
         txt = doc[idx].get_text('text') if extract_text else ''
-        return total, txt
+        return total, txt, True
 
 
-def _pdf_render_page_jpeg(pdf_bytes, page_num=1, target_width=960):
+def _pdf_render_page_jpeg(view, page_num=1, target_width=960, low_memory=False):
     import pymupdf
-    from PIL import Image
-    with pymupdf.open(stream=pdf_bytes, filetype='pdf') as doc:
+    with pymupdf.open(stream=view, filetype='pdf') as doc:
         total = len(doc)
         if total == 0:
             return None
         idx = max(1, min(total, int(page_num or 1))) - 1
         page = doc[idx]
-        w = max(1.0, float(page.rect.width))
-        scale = max(0.5, min(2.5, float(target_width) / w))
+        w, h = max(1, page.rect.width), max(1, page.rect.height)
+        # A minimum zoom can allocate a huge pixmap on scans, posters and engineering drawings.
+        max_pixels = 2_000_000 if low_memory else 4_000_000
+        scale = min(2.5, target_width / w, 4096 / h, (max_pixels / (w * h)) ** 0.5)
         pix = page.get_pixmap(
             matrix=pymupdf.Matrix(scale, scale),
             colorspace=pymupdf.csRGB,
             alpha=False,
         )
-        img = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)
-        buf = io.BytesIO()
-        img.save(buf, format='JPEG', quality=82, optimize=True)
-        return buf.getvalue()
+        # Encode the native RGB pixmap directly, without another RGB buffer in Pillow.
+        return pix.tobytes('jpeg', jpg_quality=82)
 
 
 def _natural_sort_key(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', s)]
 
 
-def _comic_list_pages(cbz_bytes):
-    with zipfile.ZipFile(io.BytesIO(cbz_bytes), 'r') as zf:
-        names = [
-            n for n in zf.namelist()
-            if not n.endswith('/')
-            and not os.path.basename(n).startswith('.')
-            and '__MACOSX' not in n
-            and os.path.splitext(n.lower())[1] in COMIC_IMG_EXTS
-        ]
-        names.sort(key=_natural_sort_key)
-        return names
+class _ZimBuffer(io.RawIOBase):
+    """Seek over a borrowed libzim memoryview without copying the whole document."""
+
+    def __init__(self, view):
+        self.view = view
+        self.pos = 0
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self.pos, io.SEEK_END: len(self.view)}[whence]
+        if base + offset < 0:
+            raise OSError('Negative seek')
+        self.pos = base + offset
+        return self.pos
+
+    def readinto(self, buf):
+        chunk = self.view[self.pos:self.pos + len(buf)]
+        buf[:len(chunk)] = chunk.cast('B')  # libzim exports char, BufferedReader expects unsigned bytes.
+        self.pos += len(chunk)
+        return len(chunk)
 
 
-def _comic_read_page(cbz_bytes, page_num=1):
-    with zipfile.ZipFile(io.BytesIO(cbz_bytes), 'r') as zf:
-        names = [
-            n for n in zf.namelist()
-            if not n.endswith('/')
-            and not os.path.basename(n).startswith('.')
-            and '__MACOSX' not in n
-            and os.path.splitext(n.lower())[1] in COMIC_IMG_EXTS
-        ]
-        names.sort(key=_natural_sort_key)
+def _comic_list_pages(zf):
+    names = [
+        n for n in zf.namelist()
+        if not n.endswith('/')
+        and not os.path.basename(n).startswith('.')
+        and '__MACOSX' not in n
+        and os.path.splitext(n.lower())[1] in COMIC_IMG_EXTS
+    ]
+    return sorted(names, key=_natural_sort_key)
+
+
+def _comic_read_page(view, page_num=1):
+    with io.BufferedReader(_ZimBuffer(view)) as stream, zipfile.ZipFile(stream) as zf:
+        names = _comic_list_pages(zf)
+        if page_num is None:
+            return None, None, len(names)
         if not names:
             return None, None, 0
         idx = max(1, min(len(names), int(page_num or 1))) - 1
@@ -1219,8 +1286,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('Cache-Control', 'public, max-age=3600')
             if download:
-                fn = _safe_filename(path)
-                self.send_header('Content-Disposition', f'attachment; filename="{fn}"')
+                self.send_header('Content-Disposition', _attachment_header(path))
             self.end_headers()
 
             if head_only or length <= 0:
@@ -1387,7 +1453,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             q = (qs.get('q') or '').strip()
             cat = (qs.get('cat') or '').strip()
             no_img = qs.get('img') == '0'
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
 
             filtered = []
             for idx, v in enumerate(videos):
@@ -1465,7 +1531,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             q = (qs.get('q') or '').strip()
             genre = (qs.get('cat') or '').strip()
             no_img = qs.get('img') == '0'
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
 
             filtered = []
             for idx, mv in enumerate(movies):
@@ -1544,7 +1610,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             cat = (qs.get('cat') or '').strip()
             fmt = (qs.get('fmt') or '').strip().upper()
             no_img = qs.get('img') == '0'
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
 
             filtered = []
             for p in pages:
@@ -1635,7 +1701,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             items = list(m.get('lessons') if rec.layout == 'luna-course' else (m.get('pages') or []))
             q = (qs.get('q') or '').strip()
             cat = (qs.get('cat') or '').strip()
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
 
             filtered = []
             for it in items:
@@ -1767,7 +1833,9 @@ def make_lite_handler(registry, kiwix_url_fn=None):
                 cent = _lookup_entry(rec.ensure_loaded(), v['commentFile'])
                 if cent is not None:
                     try:
-                        crows = json.loads(bytes(cent.get_item().content).decode('utf-8', 'replace'))
+                        comments = cent.get_item()
+                        crows = (json.loads(bytes(comments.content).decode('utf-8', 'replace'))
+                                 if comments.size <= MAX_CATALOG_BYTES else [])
                         if isinstance(crows, list) and crows:
                             parts.append(f'<h3>Comments ({len(crows)})</h3>')
                             for c in crows[:30]:
@@ -1870,14 +1938,15 @@ def make_lite_handler(registry, kiwix_url_fn=None):
                 return
 
             mode = 'text' if qs.get('mode') == 'text' else 'img'
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
-            width = int(qs.get('w') or 960) if str(qs.get('w') or '960').isdigit() else 960
+            page = max(1, _query_number(qs.get('page')))
+            width = _query_number(qs.get('w'), 960)
             width = max(480, min(1600, width))
 
             item = entry.get_item()
-            pdf_bytes = bytes(item.content)
             try:
-                total_pages, page_text = _pdf_page_info(pdf_bytes, page_num=page, extract_text=(mode == 'text'))
+                with _PDF_LOCK, item.content as view:
+                    total_pages, page_text, can_render = _pdf_page_info(
+                        view, page_num=page, extract_text=(mode == 'text'))
             except Exception as exc:
                 self._send_html('PDF Render Error', f'<h2>Cannot read PDF</h2><p class="mut">{_esc(exc)}</p><p><a class="btn pri" href="/z/{_esc(rec.zid)}/raw/{_esc(_qpath(entry.path))}?dl=1">Download PDF</a></p>', theme=theme, status=500, head_only=head_only)
                 return
@@ -1886,6 +1955,8 @@ def make_lite_handler(registry, kiwix_url_fn=None):
                 self._send_html('Empty PDF', '<p>This PDF has 0 pages.</p>', theme=theme, head_only=head_only)
                 return
             page = min(page, total_pages)
+            if not can_render:
+                mode = 'text'
 
             vbase = f'/z/{rec.zid}/pdf/{_qpath(entry.path)}'
             cur_p = dict(base_params, mode=mode, w=str(width))
@@ -1896,7 +1967,8 @@ def make_lite_handler(registry, kiwix_url_fn=None):
                 (f'<a class="btn pri" href="{_esc(_qs_update(vbase, cur_p, page=page - 1))}">&lsaquo; Prev</a> ' if page > 1 else '<span class="btn mut">&lsaquo; Prev</span> '),
                 f'<b>Page {page} / {total_pages}</b> ',
                 (f'<a class="btn pri" href="{_esc(_qs_update(vbase, cur_p, page=page + 1))}">Next &rsaquo;</a> ' if page < total_pages else '<span class="btn mut">Next &rsaquo;</span> '),
-                f'<a class="btn{" on" if mode == "img" else ""}" href="{_esc(_qs_update(vbase, cur_p, mode="img", page=page))}">Page Image</a> ',
+                (f'<a class="btn{" on" if mode == "img" else ""}" href="{_esc(_qs_update(vbase, cur_p, mode="img", page=page))}">Page Image</a> '
+                 if can_render else '<span class="mut">Page images require PyMuPDF.</span> '),
                 f'<a class="btn{" on" if mode == "text" else ""}" href="{_esc(_qs_update(vbase, cur_p, mode="text", page=page))}">Text Mode</a> ',
                 f'<a class="btn" href="/z/{_esc(rec.zid)}/raw/{_esc(_qpath(entry.path))}?dl=1">Download PDF ({_fmt_bytes(item.size)})</a>',
                 f'<form method="GET" action="{_esc(vbase)}" style="display:inline;margin-left:8px">',
@@ -1917,7 +1989,9 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             controls.append('</div>')
 
             if mode == 'text':
-                body_content = f'<div class="card"><pre class="txt">{_esc(page_text.strip() or "(No selectable text on this page — switch to Page Image mode.)")}</pre></div>'
+                hint = 'switch to Page Image mode' if can_render else 'download the PDF to view it'
+                text = page_text.strip() or f'No selectable text on this page — {hint}.'
+                body_content = f'<div class="card"><pre class="txt">{_esc(text)}</pre></div>'
             else:
                 img_url = f'/z/{rec.zid}/pdf-img/{_qpath(entry.path)}?page={page}&w={width}'
                 next_href = _qs_update(vbase, cur_p, page=min(total_pages, page + 1))
@@ -1935,22 +2009,30 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             if entry is None:
                 self._send_bytes(b'', 'image/jpeg', status=404, head_only=head_only)
                 return
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
-            width = int(qs.get('w') or 960) if str(qs.get('w') or '960').isdigit() else 960
+            page = max(1, _query_number(qs.get('page')))
+            width = _query_number(qs.get('w'), 960)
             width = max(480, min(1600, width))
 
-            cache_key = (rec.zid, entry.path, page, width)
+            cache_key = (rec.cache_token, entry.path, page, width)
             jpg = registry.pdf_cache.get(cache_key)
             if jpg is None:
                 try:
-                    jpg = _pdf_render_page_jpeg(bytes(entry.get_item().content), page_num=page, target_width=width)
+                    with _PDF_LOCK:
+                        # A request for this page may have completed while we were waiting.
+                        jpg = registry.pdf_cache.get(cache_key)
+                        if jpg is None:
+                            item = entry.get_item()
+                            with item.content as view:
+                                jpg = _pdf_render_page_jpeg(
+                                    view, page_num=page, target_width=width, low_memory=registry.low_memory)
+                            if jpg is not None:
+                                registry.pdf_cache.put(cache_key, jpg)
                 except Exception:
                     jpg = None
                 if jpg is None:
                     self._send_bytes(b'', 'image/jpeg', status=500, head_only=head_only)
                     return
-                registry.pdf_cache.put(cache_key, jpg)
-            self._send_bytes(jpg, 'image/jpeg', extra_headers={'Cache-Control': 'public, max-age=3600'}, head_only=head_only)
+            self._send_bytes(jpg, 'image/jpeg', extra_headers={'Cache-Control': 'no-cache'}, head_only=head_only)
 
         # ---- Server-Paginated Comic / CBZ Viewer (1 image per HTML request) ----
         def _handle_comic_viewer(self, rec, cbz_path, qs, theme, base_params, head_only):
@@ -1958,13 +2040,14 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             if entry is None:
                 self._send_html('Comic Not Found', '<h2>Comic archive not found</h2>', crumbs=[(rec.title, f'/z/{rec.zid}/')], theme=theme, status=404, head_only=head_only)
                 return
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
             try:
-                names = _comic_list_pages(bytes(entry.get_item().content))
+                item = entry.get_item()
+                with item.content as view:
+                    _, _, total = _comic_read_page(view, page_num=None)
             except Exception as exc:
                 self._send_html('Comic Error', f'<p class="mut">{_esc(exc)}</p>', theme=theme, status=500, head_only=head_only)
                 return
-            total = len(names)
             if total == 0:
                 self._send_html('Empty Comic', '<p>No image pages found inside archive.</p>', theme=theme, head_only=head_only)
                 return
@@ -1989,9 +2072,11 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             if entry is None:
                 self._send_bytes(b'', 'image/jpeg', status=404, head_only=head_only)
                 return
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
             try:
-                data, mime, _ = _comic_read_page(bytes(entry.get_item().content), page_num=page)
+                item = entry.get_item()
+                with item.content as view:
+                    data, mime, _ = _comic_read_page(view, page_num=page)
             except Exception:
                 data, mime = None, None
             if not data:
@@ -2019,9 +2104,9 @@ def make_lite_handler(registry, kiwix_url_fn=None):
                 return
 
             keep_images = qs.get('img') != '0'
-            chunk = max(1, int(qs.get('chunk') or 1)) if str(qs.get('chunk') or '1').isdigit() else 1
+            chunk = max(1, _query_number(qs.get('chunk')))
             ptitle, clean_html, total_chunks = _sanitize_html_for_lite(
-                bytes(item.content), rec.zid, entry.path, keep_images=keep_images, theme=theme, chunk=chunk,
+                bytes(item.content[:MAX_HTML_SANITIZE_BYTES]), rec.zid, entry.path, keep_images=keep_images, theme=theme, chunk=chunk,
             )
 
             pbase = f'/z/{rec.zid}/page/{_qpath(entry.path)}'
@@ -2053,7 +2138,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
         # ---- Universal Search (Catalog + libzim Fulltext/Title Search) ----
         def _handle_search(self, rec, qs, theme, base_params, head_only):
             q = (qs.get('q') or '').strip()
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
             sbase = f'/z/{rec.zid}/search'
 
             parts = [
@@ -2119,7 +2204,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
         def _handle_files(self, rec, qs, theme, base_params, head_only):
             ftype = (qs.get('type') or 'all').lower()
             q = (qs.get('q') or '').strip()
-            page = max(1, int(qs.get('page') or 1)) if str(qs.get('page') or '1').isdigit() else 1
+            page = max(1, _query_number(qs.get('page')))
 
             files = rec.get_file_index()
             if ftype != 'all':
@@ -2225,7 +2310,7 @@ def make_lite_handler(registry, kiwix_url_fn=None):
                 fn = _safe_filename(entry.path, 'subtitles.vtt')
                 if not fn.lower().endswith('.vtt'):
                     fn = os.path.splitext(fn)[0] + '.vtt'
-                extra['Content-Disposition'] = f'attachment; filename="{fn}"'
+                extra['Content-Disposition'] = _attachment_header(fn)
             self._send_bytes(cleaned, 'text/vtt; charset=utf-8', extra_headers=extra, head_only=head_only)
 
         # ---- Raw Streaming Endpoint (HTTP 206 Range Support) ----
