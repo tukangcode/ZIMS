@@ -1,5 +1,6 @@
 """Tests for Terra Lite (Zero-JS / Low-RAM Web UI) and dual-mode integration."""
 import io
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import socket
@@ -8,6 +9,8 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+import urllib.parse
 import urllib.error
 import urllib.request
 import zipfile
@@ -18,7 +21,8 @@ from libzim.writer import Creator, Hint, Item, StringProvider
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from terra.lite_server import TerraLiteServer
+from terra import lite_server as lite
+from terra.lite_server import TerraLiteServer, _comic_read_page
 
 
 class _MemItem(Item):
@@ -98,6 +102,32 @@ def _http_get(url, headers=None, method='GET'):
         return e.code, dict(e.headers), e.read()
 
 
+class ComicReadTests(unittest.TestCase):
+    def test_only_read_requested_page(self):
+        # Keep a large, unused page between the first page and the ZIP directory.
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as zf:
+            zf.writestr('page2.png', b'first')
+            zf.writestr('page10.png', b'x' * 1024**2)
+
+        class CountedView:
+            count = 0
+
+            def __len__(self):
+                return len(view)
+
+            def __getitem__(self, key):
+                chunk = view[key]
+                self.count += len(chunk)
+                return chunk
+
+        with buf.getbuffer() as view:
+            source = CountedView()
+            self.assertEqual(_comic_read_page(source, None), (None, None, 2))
+            self.assertEqual(_comic_read_page(source, 1), (b'first', 'image/png', 2))
+            self.assertLess(source.count, len(view) // 2)
+
+
 class TerraLiteTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -136,6 +166,8 @@ class TerraLiteTests(unittest.TestCase):
             'v/vid1.html': '<html><body>Campfire</body></html>',
             'v/aud1.html': '<html><body>Folk</body></html>',
             'videos/vid1.mp4': b'0123456789ABCDEF',
+            'videos/映画.mp4': b'video',
+            'subs/字幕.srt': '1\n00:00:00,200 --> 00:00:01,200\nHello.\n',
             'videos/aud1.m4a': b'ABCDEFGHIJ',
             'subs/vid1.en.vtt': 'WEBVTT\nKind: captions\n\n00:00:00.000 --> 00:00:02.000 align:start position:0%\nHello<00:00:00.500><c> soup</c>\n',
         })
@@ -382,6 +414,80 @@ class TerraLiteTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self._assert_no_js(body)
         self.assertIn(b'books/manual.pdf', body)
+
+    def test_unicode_download_headers(self):
+        for endpoint, name, saved in [('raw/videos', '映画.mp4', '映画.mp4'),
+                                      ('vtt/subs', '字幕.srt', '字幕.vtt')]:
+            with self.subTest(name=name):
+                path = urllib.parse.quote(name)
+                code, headers, data = _http_get(f'{self.base}/z/lilith_demo/{endpoint}/{path}?dl=1')
+                self.assertEqual(code, 200)
+                self.assertTrue(data)
+                disp = headers['Content-Disposition']
+                self.assertTrue(disp.isascii())
+                self.assertIn("filename*=UTF-8''" + urllib.parse.quote(saved), disp)
+
+    def test_pdf_text_fallback_without_pymupdf(self):
+        with patch.dict(sys.modules, {'pymupdf': None}):
+            url = f'{self.base}/z/luna_docs/pdf/books/manual.pdf?page=2'
+            code, _, body = _http_get(url)
+            self.assertEqual(code, 200)
+            self.assertIn(b'Second Page Content Here', body)
+            self.assertIn(b'Download PDF', body)
+            self.assertNotIn(b'/pdf-img/', body)
+            self.assertNotIn(b'>Page Image</a>', body)
+
+    def test_pdf_concurrent_render_and_cache(self):
+        url = f'{self.base}/z/luna_docs/pdf-img/books/manual.pdf?page=2&w=640'
+        original = lite._pdf_render_page_jpeg
+
+        def render(view, **kwargs):
+            self.assertIsInstance(view, memoryview)
+            time.sleep(0.08)  # Give the other handlers time to observe a cold cache.
+            return original(view, **kwargs)
+
+        with patch.object(lite, '_pdf_render_page_jpeg', side_effect=render) as renderer:
+            with ThreadPoolExecutor(max_workers=5) as pool:
+                results = list(pool.map(_http_get, [url] * 5))
+            self.assertTrue(all(code == 200 for code, _, _ in results))
+            self.assertEqual(len({body for _, _, body in results}), 1)
+            self.assertEqual(renderer.call_count, 1)
+            self.srv.registry.refresh(force=True)
+            self.assertEqual(_http_get(url)[0], 200)
+            self.assertEqual(renderer.call_count, 2)
+
+    def test_pdf_limits_and_large_page(self):
+        import pymupdf
+        from PIL import Image
+        with patch.dict(os.environ, {'ZIMS_LOW_MEMORY': '1'}):
+            registry = lite.ZimRegistry()
+            self.assertTrue(registry.low_memory)
+            self.assertEqual(registry.pdf_cache._max_bytes, 4 * 1024**2)
+        with pymupdf.open() as doc:
+            doc.new_page(width=6000, height=12000)
+            pdf = doc.tobytes()
+        with memoryview(pdf) as view:
+            jpg = lite._pdf_render_page_jpeg(view, target_width=1600, low_memory=True)
+        with Image.open(io.BytesIO(jpg)) as im:
+            self.assertEqual(im.format, 'JPEG')
+            self.assertLessEqual(im.width * im.height, 2_000_000)
+            self.assertEqual(im.height, 2 * im.width)
+
+    def test_unusual_numeric_inputs(self):
+        # A non-decimal digit and an overlong integer should not drop the HTTP connection.
+        url = f'{self.base}/z/luna_docs/pdf/books/manual.pdf?page=%C2%B2&w=' + '9' * 4500
+        code, _, body = _http_get(url)
+        self.assertEqual(code, 200)
+        self.assertIn(b'Page 1 / 2', body)
+        code, _, _ = _http_get(f'{self.base}/z/lilith_demo/raw/videos/vid1.mp4',
+                               headers={'Range': 'bytes=' + '9' * 4500 + '-'})
+        self.assertEqual(code, 416)
+
+    def test_vtt_rejects_oversized_entry(self):
+        with patch.object(lite, 'MAX_CATALOG_BYTES', 8):
+            code, _, body = _http_get(f'{self.base}/z/lilith_demo/vtt/videos/vid1.mp4')
+            self.assertEqual(code, 413)
+            self.assertIn(b'too large', body.lower())
 
     def test_real_zims_if_present(self):
         real_movies = ROOT / 'ZIM_Library' / 'offline_movies.zim'

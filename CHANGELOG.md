@@ -8,6 +8,14 @@
 
 ## English
 
+### Unreleased · Stability and memory use
+
+- Luna M6 packs original videos directly into a verified ZIM. Compatible inputs skip the workspace copy. Completed conversions can be reused on retry, and the result shows the count and size of directly packed videos.
+- Control Hub remembers the low-memory setting for newly started services.
+- Terra Lite reads PDFs and comics without a full Python copy, limits page rendering, shares concurrent PDF work and supports text viewing with pypdf. Downloads preserve Unicode filenames.
+- Luna M6 can cancel long video jobs and resume completed local videos on retry. Uploads keep their own subtitles and raw video formats retain their container and MIME type.
+- Luna restricts temporary upload cleanup to its upload directory. Terminal CI includes Terra Lite tests on Linux and Windows.
+
 ### 2.4.0 · Stable Release (Windows x64, Linux AppImage & Termux ARM64)
 
 - **Terra Lite — Zero-JS / Low-RAM Web UI (`terra/lite_server.py`):** Added an optional, 100% JavaScript-free companion Web UI alongside official `kiwix-serve` (preserving all existing official JS `kiwix-serve` functionality untouched) for 512 MB Smart TVs (LG webOS), e-ink readers, and legacy browsers. Supports Lilith video/audio, Luna Cinema M6 (`subTracks`), HTTP `206 Partial Content` streaming directly from `libzim`, Zero-JS `Subtitles / CC` track switcher + Smart-TV-safe WebVTT cleaner (`/z/<zid>/vtt/<path>`), server-rendered PDF pages via `PyMuPDF` + Text Mode, 1-page-at-a-time CBZ comic reader, Lite HTML sanitizer, M3U playlists, and universal file browsing. Launch via Hub (**Also enable Non-JS / Low-RAM TV UI**), `terra --lite-port 8444`, or standalone `terra --lite`. See [docs/terra-lite-nonjs.md](docs/terra-lite-nonjs.md).
@@ -60,6 +68,14 @@
 <a id="id"></a>
 
 ## Bahasa Indonesia
+
+### Belum dirilis · Stabilitas dan penggunaan RAM
+
+- Luna M6 mengemas video langsung dari sumber. Video yang kompatibel tidak disalin ke workspace. Hasil konversi yang sudah selesai bisa dipakai lagi. Ringkasan build menampilkan jumlah dan ukuran video yang dikemas langsung.
+- Control Hub menyimpan pilihan **Hemat RAM** untuk layanan yang baru dijalankan.
+- Terra Lite membaca PDF dan komik tanpa menyalin seluruh dokumen di Python. Permintaan bersamaan untuk halaman PDF yang sama memakai satu hasil render. Mode teks juga tersedia dengan pypdf.
+- Luna M6 bisa menghentikan proses video dan memakai kembali film lokal yang sudah selesai. Ulangi build dengan folder, slug arsip, dan pengaturan video yang sama. Film yang terputus di tengah proses diulang dari awal. File sementara yang diunggah lewat browser mungkin perlu diunggah lagi.
+- Perbaikan lain mencakup pencocokan subtitle, format video asli, unduhan dengan nama Unicode, dan pembersihan file sementara Luna.
 
 - **2.4.0 (Rilis Stabil · Windows x64, Linux AppImage & Termux ARM64)** — **Perbaikan Kritis Pembuatan ZIM >2 GiB di Windows x64:** Memperbaiki overflow 32-bit `ftell()`/`fseek()` di `BinaryFile` milik `libzim` pada Windows x64 yang menyebabkan arsip ZIM di atas 2 GiB gagal validasi (`"Zim file(s) is of bad size or corrupted."`). Menambahkan shim kompatibilitas dinamis lintas-versi (`hub/libzim_compat.py`) untuk Lilith, Luna, dan `zims doctor` (no-op otomatis di Linux/macOS/Termux ARM64 64-bit), membersihkan handle writer Luna di Windows, serta menggabungkan seluruh fitur `ZIMSparkt` ke `main` dengan penomoran versi SemVer seragam `2.4.0` di Hub, Lilith, Luna, dan Terra.
 - **2.3.3 Beta 2 (Pre-Release Uji Coba / Beta)** — **Lilith:** dukungan penuh playlist YouTube + opsi *"Capture all playlist videos"* (`--all-playlist`), tombol **Pause / Resume** (`/api/pause`, `/api/resume`), pengaturan **jeda antar download + jitter** (`--delay` di Web UI, CLI & TUI), **Sound Alarm + Custom Audio** (Web Audio offline bawaan + upload MP3/WAV/OGG/M4A hingga 5 MB, serta `--alarm` di CLI/TUI), dan hardening FFmpeg (`-map 0:v:0 -map 0:a:0? -sn -dn`, toleransi stream korup, auto re-download 1×, serta log error utuh). **Luna:** fix tabrakan file & urutan chapter multi-`.cbz`, fix crash heading Markdown, fix transport asli PySocks SOCKS4/5 (ter-bundle di Windows CI), preview & pilih halaman Method 2B, mode hemat RAM `ZIMS_LOW_MEMORY=1`, serta modul resolver 2Captcha *(experimental)*. **TUI/Packaging:** fix tema `hanime`, `doctor`, `archive_menu`, file-lock `libzim` di Windows, dan AppImage `--terminal`. Tool ZIM universal **ZSpark** kini tersedia sebagai repo standalone: https://github.com/tukangcode/ZSpark

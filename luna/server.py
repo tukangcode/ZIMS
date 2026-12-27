@@ -336,6 +336,15 @@ def _resume_challenge(challenge_id):
         return True
 
 
+def _is_temp_upload(path):
+    """Only /api/upload files directly inside the upload directory are disposable."""
+    if not isinstance(path, str) or not path:
+        return False
+    root = os.path.normcase(os.path.abspath(os.path.join(C.WORKSPACES, '_uploads')))
+    parent, name = os.path.split(os.path.abspath(path))
+    return os.path.normcase(parent) == root and name.startswith('luna_up_')
+
+
 def _start_bg(fn, *args, cleanup_paths=None, **kwargs):
     _close_all_archives()
     with JOB_LOCK:
@@ -747,8 +756,7 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/m2/warc':
             warc_path = (body.get('warc_path') or '').strip()
             cleanups = []
-            up_root = os.path.abspath(os.path.join(C.WORKSPACES, '_uploads'))
-            if warc_path and os.path.abspath(warc_path).startswith(up_root):
+            if _is_temp_upload(warc_path):
                 cleanups.append(warc_path)
             if not warc_path and body.get('file_b64'):
                 ext = os.path.splitext(body.get('filename') or 'archive.warc.gz')[1] or '.warc'
@@ -841,8 +849,7 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/m3/xml':
             xml_path = (body.get('xml_path') or '').strip()
             cleanups = []
-            up_root = os.path.abspath(os.path.join(C.WORKSPACES, '_uploads'))
-            if xml_path and os.path.abspath(xml_path).startswith(up_root):
+            if _is_temp_upload(xml_path):
                 cleanups.append(xml_path)
             if not xml_path and body.get('file_b64'):
                 fn = (body.get('filename') or 'dump.xml').lower()
@@ -874,8 +881,7 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/m4/course':
             src_path = (body.get('source_path') or '').strip()
             cleanups = []
-            up_root = os.path.abspath(os.path.join(C.WORKSPACES, '_uploads'))
-            if src_path and os.path.abspath(src_path).startswith(up_root):
+            if _is_temp_upload(src_path):
                 cleanups.append(src_path)
             if not src_path and body.get('file_b64'):
                 ext = '.imscc' if (body.get('filename') or '').lower().endswith('.imscc') else '.zip'
@@ -906,10 +912,9 @@ class H(BaseHTTPRequestHandler):
 
         elif path == '/api/m5/documents':
             files = body.get('files') or []
-            up_root = os.path.abspath(os.path.join(C.WORKSPACES, '_uploads'))
             cleanups = [
                 f['path'] for f in files
-                if isinstance(f, dict) and f.get('path') and os.path.abspath(f['path']).startswith(up_root)
+                if isinstance(f, dict) and _is_temp_upload(f.get('path'))
             ]
             started = _start_bg(
                 build_documents_library,
@@ -944,21 +949,20 @@ class H(BaseHTTPRequestHandler):
         elif path == '/api/m6/movies':
             files = body.get('files') or []
             movies_spec = body.get('movies') or []
-            up_root = os.path.abspath(os.path.join(C.WORKSPACES, '_uploads'))
             cleanups = []
             for f in files:
-                if isinstance(f, dict) and f.get('path') and os.path.abspath(f['path']).startswith(up_root):
+                if isinstance(f, dict) and _is_temp_upload(f.get('path')):
                     cleanups.append(f['path'])
             for m in movies_spec:
                 if not isinstance(m, dict):
                     continue
                 for k in ('path', 'poster_path'):
                     p = m.get(k)
-                    if p and os.path.abspath(p).startswith(up_root):
+                    if _is_temp_upload(p):
                         cleanups.append(p)
                 for s in (m.get('subtitles') or []):
                     sp = s.get('path') if isinstance(s, dict) else ''
-                    if sp and os.path.abspath(sp).startswith(up_root):
+                    if _is_temp_upload(sp):
                         cleanups.append(sp)
             started = _start_bg(
                 build_movie_library,

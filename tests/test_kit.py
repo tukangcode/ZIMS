@@ -70,6 +70,21 @@ class Kit(unittest.TestCase):
             func(*args,title='New',name='new',progress_cb=lambda *_:flag.set(),stop_event=flag)
         self.assertEqual(before,self.src.read_bytes())
         self.assertFalse(list(self.root.glob('.zmk-*')))
+    def test_low_memory_is_scoped_to_new_service(self):
+        with patch.dict(os.environ, ZIMS_LOW_MEMORY='0'), \
+                patch.dict(server.SERVICES['luna'], proc=None), \
+                patch.object(server, 'DATA_ROOT', str(self.root)), \
+                patch.object(server, '_port_open', return_value=False), \
+                patch.object(server, '_listening', return_value=True), \
+                patch.object(server.subprocess, 'Popen') as spawn:
+            spawn.return_value.poll.return_value = None
+            self.assertTrue(server.start_service('luna', low_memory=True)['ok'])
+            self.assertEqual(spawn.call_args.kwargs['env']['ZIMS_LOW_MEMORY'], '1')
+            self.assertEqual(os.environ['ZIMS_LOW_MEMORY'], '0')
+            self.assertTrue(server.start_service('luna', low_memory=False)['already_running'])
+            self.assertTrue(server.SERVICES['luna']['low_memory'])
+            spawn.assert_called_once()
+
     def test_port_conflict(self):
         with socket.socket() as other:
             other.bind(('127.0.0.1',0))

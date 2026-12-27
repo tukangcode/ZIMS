@@ -19,7 +19,7 @@ Every page served by Terra Lite contains **zero `<script>` tags** and enforces `
 | **Video & Movies** | Lilith (`manifest.json` / `data.js`), Luna Cinema M6 (`LUNA_MOVIE_MANIFEST`), raw `.mp4`/`.webm`/`.mkv` | Paginated cards (`12/page`) → HTML5 `<video controls>` + **HTTP `206 Partial Content` streaming** directly from `libzim` (256 KiB slices, seeking works on multi-GB movies with minimal RAM) + Direct Stream / Download / `.m3u` playlist. |
 | **Subtitles / CC** | Lilith (`subTracks` / `subs`), Luna M6 (`subTracks`), sidecar `.vtt`/`.srt` | Zero-JS **`Subtitles / CC:`** track switcher (`?sub=0`, `?sub=1`, `?sub=off`) right under the player, emitting only the chosen `<track kind="subtitles" ... default>` through `/z/<zid>/vtt/<path>` — which strips YouTube `<c>`/`<timestamp>` tags, `align:` cue noise, and ASS `{\an8}` tags for older TV parsers. Includes **`Read Transcript`** (`?tr=1`) and **`Save .vtt`**. |
 | **Music & Audio** | Lilith audio archives, raw `.m4a`/`.mp3`/`.ogg`/`.flac`/`.wav` | Paginated track list → `<audio controls>` + Prev/Next links + downloadable `.m3u` playlist for native TV/phone media players. |
-| **PDF Books** | Luna Documents M5, raw `.pdf` | Server-side **1-page-at-a-time JPEG rendering** via bundled `PyMuPDF` (`?page=1` with Prev / Next / Jump-to-page + Small / TV Normal / Large zoom + bounded 16 MiB LRU cache), **`Text Mode`** toggle, and **`Download PDF`**. No browser PDF plugin required. |
+| **PDF Books** | Luna Documents M5, raw `.pdf` | Server-side **1-page-at-a-time JPEG rendering** with `PyMuPDF` (`?page=1` with Prev / Next / Jump-to-page + Small / TV Normal / Large zoom + bounded 16 MiB LRU cache), **`Text Mode`** toggle, and **`Download PDF`**. No browser PDF plugin required. |
 | **Comics & Manga** | Luna M5 `.cbz`/`.zip`, raw `.cbz` | Server-paginated **1 image per view** (`?page=1`) so 512 MB TVs never load 200 images into RAM at once. |
 | **Web, Wiki & EPUB** | Wikipedia, Luna M1–M5, generic Kiwix ZIMs | `libzim` fulltext/title search (`?q=...`), Lite HTML sanitizer (strips `<script>`, heavy CSS, iframes, inline event handlers; unwraps `<noscript>` images; rewrites internal links; optional **`Text Only`** toggle & automatic section chunking for huge pages) + **`Raw Original`** fallback. |
 | **Any File** | Any `.zim` archive | Built-in **Files** browser (`/z/<zid>/files/`) with type filter chips (`All`, `Video`, `Music/Audio`, `PDF`, `Comics`, `Pages`, `Images`, `Other`) and direct streaming downloads. |
@@ -64,6 +64,23 @@ python3 zmk_main.py terra --lite --host 0.0.0.0 --port 8444
 - Environment override for Hub: `ZMK_TERRA_LITE_PORT=8444`.
 
 ---
+
+## Reducing memory on the server
+
+In Control Hub, turn on **Low memory** (**Hemat RAM**) before starting the studios or Terra. Restart any already running service to change its mode. The browser remembers this setting. For a standalone source install, set `ZIMS_LOW_MEMORY=1` before starting the process.
+
+| Server setting | Standard | Low memory |
+| --- | ---: | ---: |
+| PDF image cache | 16 pages, 16 MiB | 4 pages, 4 MiB |
+| PDF page rendering target | Up to about 4 megapixels | Up to about 2 megapixels |
+| ZIM writer workers in Luna and Lilith | libzim default | 1 |
+| Luna M6 video decoding and encoding threads | FFmpeg default | 1 per codec |
+
+Terra Lite reads the PDF from the ZIM buffer. It renders one page at a time and reuses the same JPEG for simultaneous requests. Large drawings and unusually tall pages are scaled down. Use **Download PDF** for the original resolution. These limits apply to individual operations. Total memory also depends on the archive, native decoder and number of connected devices.
+
+## PDF support for source installs
+
+With the standard `requirements.txt`, Terra Lite uses `pypdf` for paginated text and keeps the original PDF available for download. Scanned pages may contain no selectable text. For page images, install `python -m pip install pymupdf` in the same Python environment and restart Terra Lite. The Windows portable bundle and Linux AppImage already include PyMuPDF.
 
 ## Tips for 512 MB Smart TVs (LG webOS)
 
