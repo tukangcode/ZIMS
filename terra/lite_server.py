@@ -1058,7 +1058,9 @@ def _build_subtitle_ui(rec, tracks, page_path, qs, base_params):
         if show_tr:
             ent = _lookup_entry(rec.ensure_loaded(), active_file)
             if ent is not None:
-                tr_txt = _extract_vtt_transcript(bytes(ent.get_item().content[:MAX_CATALOG_BYTES]))
+                sub_item = ent.get_item()
+                with sub_item.content as view:
+                    tr_txt = _extract_vtt_transcript(bytes(view[:MAX_CATALOG_BYTES]))
                 transcript_html = (
                     f'<div class="card"><h3>Subtitle Transcript ({_esc(t["label"])})</h3>'
                     f'<pre class="txt">{_esc(tr_txt or "(Empty subtitle track)")}</pre></div>'
@@ -2105,8 +2107,10 @@ def make_lite_handler(registry, kiwix_url_fn=None):
 
             keep_images = qs.get('img') != '0'
             chunk = max(1, _query_number(qs.get('chunk')))
+            with item.content as view:
+                html_slice = bytes(view[:MAX_HTML_SANITIZE_BYTES])
             ptitle, clean_html, total_chunks = _sanitize_html_for_lite(
-                bytes(item.content[:MAX_HTML_SANITIZE_BYTES]), rec.zid, entry.path, keep_images=keep_images, theme=theme, chunk=chunk,
+                html_slice, rec.zid, entry.path, keep_images=keep_images, theme=theme, chunk=chunk,
             )
 
             pbase = f'/z/{rec.zid}/page/{_qpath(entry.path)}'
@@ -2304,7 +2308,12 @@ def make_lite_handler(registry, kiwix_url_fn=None):
             if entry is None:
                 self._send_bytes(b'Not Found', 'text/plain; charset=utf-8', status=404, head_only=head_only)
                 return
-            cleaned = _clean_vtt_for_tv(bytes(entry.get_item().content))
+            item = entry.get_item()
+            if item.size > MAX_CATALOG_BYTES:
+                self._send_bytes(b'Subtitle file too large', 'text/plain; charset=utf-8', status=413, head_only=head_only)
+                return
+            with item.content as view:
+                cleaned = _clean_vtt_for_tv(bytes(view))
             extra = {'Cache-Control': 'public, max-age=3600'}
             if qs.get('dl') == '1':
                 fn = _safe_filename(entry.path, 'subtitles.vtt')

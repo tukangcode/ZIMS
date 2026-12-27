@@ -483,6 +483,12 @@ class TerraLiteTests(unittest.TestCase):
                                headers={'Range': 'bytes=' + '9' * 4500 + '-'})
         self.assertEqual(code, 416)
 
+    def test_vtt_rejects_oversized_entry(self):
+        with patch.object(lite, 'MAX_CATALOG_BYTES', 8):
+            code, _, body = _http_get(f'{self.base}/z/lilith_demo/vtt/videos/vid1.mp4')
+            self.assertEqual(code, 413)
+            self.assertIn(b'too large', body.lower())
+
     def test_real_zims_if_present(self):
         real_movies = ROOT / 'ZIM_Library' / 'offline_movies.zim'
         if not real_movies.is_file():
