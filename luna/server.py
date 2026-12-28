@@ -47,7 +47,7 @@ from engines.m5_documents.documents import build_documents_library
 from engines.m6_movies.movies import build_movie_library, scan_movies_source
 
 APP_NAME = 'Luna'
-APP_VERSION = '2.4.0'
+APP_VERSION = '2.5.0'
 DEFAULT_HOST = os.environ.get('LUNA_HOST', '127.0.0.1')
 DEFAULT_PORT = int(os.environ.get('LUNA_PORT', '8789'))
 

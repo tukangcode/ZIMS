@@ -27,13 +27,13 @@ Pembuat ZIM file portable, simple as it is **ZIM Maker Kit**.
 
 [English](README.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md)
 
-**[Rilis Terbaru · Windows + Linux + Termux · v2.4.0](https://github.com/tukangcode/ZIMS/releases/tag/v2.4.0)** · **[Changelog](CHANGELOG.md#id)** · [Galeri](SHOWCASE.md) · [Pemecahan masalah Linux](packaging/linux/README.md)
+**[Rilis Terbaru · Windows + Linux + Termux · v2.5.0](https://github.com/tukangcode/ZIMS/releases/tag/v2.5.0)** · **[Changelog](CHANGELOG.md#id)** · [Galeri](SHOWCASE.md) · [Pemecahan masalah Linux](packaging/linux/README.md)
 
-> **Baru di `v2.4.0`:** Memperbaiki **pembuatan ZIM >2 GiB di Windows x64** pada Lilith, Luna & CLI (teruji hingga 7,7+ GiB), menggabungkan seluruh fitur `ZIMSparkt` ke `main` (playlist penuh `--all-playlist`, **Pause/Resume**, **Jeda Download + jitter**, **Sound Alarm + audio kustom**, hardening FFmpeg, proxy SOCKS4/5 asli, pembaca komik `.cbz` + tema **Hanime**, Terminal CLI/TUI, Termux ARM64), serta tool pendamping **[ZSpark](https://github.com/tukangcode/ZSpark)**. Lihat **[CHANGELOG.md](CHANGELOG.md#id)**.
+> **Baru di `v2.5.0`:** Menambahkan **Terra Lite** (Web UI Zero-JS / Hemat RAM opsional di samping `kiwix-serve` resmi untuk Smart TV 512 MB & browser lama, lengkap dengan pemindaian ZIM otomatis di `ZIM_Library/`, `terra/library/`, `lilith/out/`, dan `luna/out/`, streaming HTTP 206, pemilih subtitle Zero-JS + pembersih WebVTT TV, serta pembaca PDF/CBZ hemat RAM), **Luna Method 6** (film lokal Cinema ZIM + pengemasan langsung `DirectSource`), mode **Hemat RAM** di Hub, dan perbaikan stabilitas Windows. Lihat **[CHANGELOG.md](CHANGELOG.md#id)** dan **[docs/terra-lite-nonjs.md](docs/terra-lite-nonjs.md)**.
 
 Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM** (dibaca dengan [Kiwix](https://kiwix.org/)) — dari situs web, buku PDF/EPUB, video, audio, dan wiki.
 
-> Status: **v2.4.0** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux & Termux: **didukung**
+> Status: **v2.5.0** · Lisensi: **GPL-3.0-or-later** · Platform utama: **Windows x64** · Linux & Termux: **didukung**
 
 **[Panduan terminal Linux dan Windows](TERMINAL.md)** · Fitur eksperimental dari kode sumber. Jalankan `./zims` atau `.\zims.cmd` untuk membuka menu interaktif. Tambahkan perintah seperti `build books`, `verify`, atau `serve` untuk menjalankan tugas langsung.
 
@@ -41,9 +41,9 @@ Toolkit portabel untuk membuat, memeriksa, membaca, dan membagikan arsip **ZIM**
 
 ## Panduan cepat
 
-**Versi kode sumber 2.4.0** · [Riwayat perubahan](CHANGELOG.md#id) · [Kode sebelumnya (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
+**Versi kode sumber 2.5.0** · [Riwayat perubahan](CHANGELOG.md#id) · [Kode sebelumnya (2.2.1)](https://github.com/tukangcode/ZIMS/tree/backup/pre-v2.3.3)
 
-Cek nomor versi di [Releases](https://github.com/tukangcode/ZIMS/releases). Jika paketnya masih versi lama, ikuti petunjuk instalasi dari kode sumber di bawah untuk memakai 2.4.0. ZIP kode sumber GitHub tidak menyertakan runtime portabel.
+Cek nomor versi di [Releases](https://github.com/tukangcode/ZIMS/releases). Jika paketnya masih versi lama, ikuti petunjuk instalasi dari kode sumber di bawah untuk memakai 2.5.0. ZIP kode sumber GitHub tidak menyertakan runtime portabel.
 
 1. **Buka Hub.** Di Windows, ekstrak seluruh paket portabel dan jalankan `ZIM_Maker_Kit.exe`. Di Linux, pasang dependensi di bawah dan jalankan `sh run-linux.sh`. Pilih bahasa di setiap studio. Klik **Start**, lalu **Open UI**.
 2. **Coba arsip kecil.** Di Lilith, tempel URL kanal atau `@handle`, pilih **Videos** atau **Shorts**, lalu **Satu halaman** dan ambil daftar video. Bila handle gagal, tempel tautan video publik milik kreator itu dan aktifkan **Cari kanal dari tautan video**.
