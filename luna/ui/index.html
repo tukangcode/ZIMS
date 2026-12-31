@@ -130,23 +130,34 @@
       <div class="ph"><h2>Method 1 — HTML Stitcher (Saved HTML / SingleFile / Markdown → Connected Wiki ZIM)</h2><span class="pill ok">Zero CAPTCHA</span></div>
       <div class="g2">
         <div>
-          <div class="f"><label>Option A: Local Folder Path (on PC or VPS)</label><input type="text" id="m1Folder" placeholder="C:\saved_pages  or  /home/user/saved_html"></div>
-          <div class="drop" id="m1Drop">
-            <b>Option B: Drop .html, .htm, .md, or .txt files here</b>
-            <div class="sub">or click to browse multiple files (SingleFile HTMLs automatically deduplicate embedded images!)</div>
-            <input type="file" id="m1Files" multiple accept=".html,.htm,.md,.markdown,.txt" class="hidden">
+          <div class="f">
+            <label>Option A: Local Folder or Files (Direct — No Upload)</label>
+            <div class="row">
+              <input type="text" id="m1Folder" placeholder="C:\saved_pages  or  /home/user/saved_html" style="flex:1">
+              <button class="sec sm" id="btnM1BrowseDir" type="button">📁 Browse Folder…</button>
+              <button class="sec sm" id="btnM1PickFiles" type="button">📄 Pick File(s)…</button>
+            </div>
           </div>
-          <div id="m1FileList" class="sub" style="margin-top:8px">No uploaded files queued yet.</div>
+          <details style="margin-top:8px">
+            <summary class="sub" style="cursor:pointer">🌐 Remote Browser Upload (for remote VPS — reads into browser memory)</summary>
+            <div class="drop" id="m1Drop" style="margin-top:8px">
+              <b>Option B: Drop .html, .htm, .md, or .txt files here</b>
+              <div class="sub">or click to browse multiple files (SingleFile HTMLs automatically deduplicate embedded images!)</div>
+              <input type="file" id="m1Files" multiple accept=".html,.htm,.md,.markdown,.txt" class="hidden">
+            </div>
+          </details>
+          <div id="m1FileList" class="sub" style="margin-top:8px">No files queued yet.</div>
         </div>
         <div>
           <div class="f"><label>Stitching Options</label>
             <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1Reader" checked> <b>Clean Reader Mode</b> (uniform wiki layout, TOC &amp; backlinks; uncheck to keep original page layout)</label>
             <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1AutoLink" checked> <b>Algorithmic Cross-Linker</b> (auto-connect page mentions, URLs, backlinks &amp; related pages)</label>
             <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1Ai"> <b>✨ AI Organizer &amp; Semantic Linker</b> (auto-categories, summaries &amp; semantic connections)</label>
+            <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m1CleanWs" checked> <b>Delete temporary workspace after verified ZIM</b> (no double disk usage)</label>
           </div>
           <div class="row" style="margin-top:14px">
             <button class="pri" id="btnM1Build">▶ Stitch &amp; Build ZIM</button>
-            <button class="ghost sm" id="btnM1Clear">Clear Uploaded</button>
+            <button class="ghost sm" id="btnM1Clear">Clear Queued</button>
           </div>
         </div>
       </div>
@@ -159,8 +170,17 @@
       <div class="panel">
         <div class="ph"><h2>Method 2A — Convert Existing .WARC / .WACZ → ZIM</h2><span class="pill ok">Standard Web Archive</span></div>
         <p class="sub">Import standard archives from Webrecorder / ArchiveWeb.page, Browsertrix, ArchiveBox, or <code>wget --warc-file</code>.</p>
-        <div class="f"><label>Local .warc / .warc.gz / .wacz Path</label><input type="text" id="m2WarcPath" placeholder="C:\archives\site.wacz"></div>
-        <div class="f"><label>Or Upload File</label><input type="file" id="m2WarcFile" accept=".warc,.gz,.wacz,.zip"></div>
+        <div class="f">
+          <label>Local .warc / .warc.gz / .wacz Path (Direct — No Upload)</label>
+          <div class="row">
+            <input type="text" id="m2WarcPath" placeholder="C:\archives\site.wacz" style="flex:1">
+            <button class="sec sm" id="btnM2BrowseWarc" type="button">📄 Browse File…</button>
+          </div>
+        </div>
+        <details style="margin:6px 0 10px">
+          <summary class="sub" style="cursor:pointer">🌐 Or Upload via Browser (remote VPS — copies to workspace/_uploads)</summary>
+          <div class="f" style="margin-top:6px"><input type="file" id="m2WarcFile" accept=".warc,.gz,.wacz,.zip"></div>
+        </details>
         <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer"><input type="checkbox" id="m2CleanModeA"> Clean Article Content Mode (Wiki Reader + cross-links)</label>
         <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer"><input type="checkbox" id="m2AiA"> ✨ AI Categorize &amp; Summarize (with Clean Content Mode)</label>
         <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="m2CleanWarcA" checked> Delete extracted workspace cache after ZIM finishes</label>
@@ -253,9 +273,19 @@
       <div class="panel">
         <div class="ph"><h2>Method 3A — Official MediaWiki XML Dump</h2><span class="pill ok">Fastest · Zero CAPTCHA</span></div>
         <p class="sub">Import <code>.xml</code>, <code>.xml.bz2</code>, or <code>.xml.gz</code> from <code>Special:Export</code> or Wikimedia dumps.</p>
-        <div class="f"><label>Local XML Dump Path</label><input type="text" id="m3XmlPath" placeholder="C:\dumps\wiki_pages.xml.bz2"></div>
-        <div class="f"><label>Or Upload XML Dump</label><input type="file" id="m3XmlFile" accept=".xml,.bz2,.gz"></div>
+        <div class="f">
+          <label>Local XML Dump Path (Direct — No Upload)</label>
+          <div class="row">
+            <input type="text" id="m3XmlPath" placeholder="C:\dumps\wiki_pages.xml.bz2" style="flex:1">
+            <button class="sec sm" id="btnM3BrowseXml" type="button">📄 Browse File…</button>
+          </div>
+        </div>
+        <details style="margin:6px 0 10px">
+          <summary class="sub" style="cursor:pointer">🌐 Or Upload XML Dump via Browser (remote VPS — copies to workspace/_uploads)</summary>
+          <div class="f" style="margin-top:6px"><input type="file" id="m3XmlFile" accept=".xml,.bz2,.gz"></div>
+        </details>
         <div class="f"><label>Max Articles</label><input type="number" id="m3XmlMax" value="500" min="1" max="10000"></div>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m3CleanWs" checked> Delete temporary workspace after verified ZIM</label>
         <button class="pri" id="btnM3Xml">▶ Convert XML Dump to ZIM</button>
       </div>
       <div class="panel">
@@ -286,11 +316,22 @@
   <section class="view" id="view-m4">
     <div class="g2">
       <div class="panel">
-        <div class="ph"><h2>Method 4A — SCORM / IMSCC / Course Folder</h2><span class="pill ok">Offline LMS UI</span></div>
-        <p class="sub">Auto-reads <code>imsmanifest.xml</code> or folder structure (HTML, MD, PDF, MP4) into a Module/Lesson study reader with offline progress checkmarks.</p>
-        <div class="f"><label>Local Course Folder or SCORM .zip/.imscc Path</label><input type="text" id="m4Path" placeholder="C:\courses\python_101"></div>
-        <div class="f"><label>Or Upload SCORM .zip / .imscc</label><input type="file" id="m4File" accept=".zip,.imscc"></div>
-        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer"><input type="checkbox" id="m4AiPkg"> ✨ AI generate Key Takeaways per lesson</label>
+        <div class="ph"><h2>Method 4A — SCORM / IMSCC / Course Folder</h2><span class="pill ok">Offline LMS UI · Direct Stream</span></div>
+        <p class="sub">Auto-reads <code>imsmanifest.xml</code> or folder structure (HTML, MD, PDF, MP4) into a Module/Lesson study reader. Local MP4/WebM &amp; PDF lessons stream directly without copying into workspace.</p>
+        <div class="f">
+          <label>Local Course Folder or SCORM .zip/.imscc Path (Direct — Zero Copy)</label>
+          <div class="row">
+            <input type="text" id="m4Path" placeholder="C:\courses\python_101" style="flex:1">
+            <button class="sec sm" id="btnM4BrowseDir" type="button">📁 Browse Folder…</button>
+            <button class="sec sm" id="btnM4BrowseFile" type="button">📄 Pick Package…</button>
+          </div>
+        </div>
+        <details style="margin:6px 0 10px">
+          <summary class="sub" style="cursor:pointer">🌐 Or Upload SCORM .zip / .imscc via Browser (remote VPS — copies to workspace/_uploads)</summary>
+          <div class="f" style="margin-top:6px"><input type="file" id="m4File" accept=".zip,.imscc"></div>
+        </details>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;cursor:pointer"><input type="checkbox" id="m4AiPkg"> ✨ AI generate Key Takeaways per lesson</label>
+        <label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer;color:var(--txt)"><input type="checkbox" id="m4CleanWs" checked> <b>Delete temporary workspace after verified ZIM</b> (no double disk usage)</label>
         <button class="pri" id="btnM4Pkg">▶ Build Offline Course ZIM</button>
       </div>
       <div class="panel">
@@ -306,17 +347,27 @@
   <!-- METHOD 5: PDF & EPUB DOCUMENT LIBRARY -->
   <section class="view" id="view-m5">
     <div class="panel">
-      <div class="ph"><h2>Method 5 — PDF, EPUB &amp; Comic Offline Library → Searchable ZIM</h2><span class="pill ok">Full-Text PDF + EPUB + CBZ Reader</span></div>
-      <p class="sub">Packages folders of <code>.pdf</code> books, <code>.epub</code> e-books, <code>.cbz</code>/<code>.zip</code> comic &amp; doujin archives, Markdown, and TXT manuals into a single searchable ZIM. CBZ/ZIP page images become a built-in manga reader (prev/next, keyboard arrows) that browses like a manga site in Kiwix &amp; Terra.</p>
+      <div class="ph"><h2>Method 5 — PDF, EPUB &amp; Comic Offline Library → Searchable ZIM</h2><span class="pill ok">Direct Zero-Copy PDF/CBZ + EPUB Reader</span></div>
+      <p class="sub">Packages local <code>.pdf</code> books, <code>.epub</code> e-books, <code>.cbz</code>/<code>.zip</code> comic archives, Markdown, and TXT directly from your drive into a searchable ZIM — PDFs &amp; CBZ/ZIP archives stream straight into the ZIM without copying into <code>luna/workspace</code>.</p>
       <div class="g2">
         <div>
-          <div class="f"><label>Option A: Local Books / PDFs / EPUBs / CBZ Folder</label><input type="text" id="m5Folder" placeholder="C:\OfflineBooks  or  /srv/books"></div>
-          <div class="drop" id="m5Drop">
-            <b>Option B: Drop .pdf, .epub, .cbz, .zip, .md, or .txt files here</b>
-            <div class="sub">or click to browse (stream-uploaded cleanly — safe for large books!)</div>
-            <input type="file" id="m5Files" multiple accept=".pdf,.epub,.cbz,.zip,.md,.markdown,.txt" class="hidden">
+          <div class="f">
+            <label>Option A: Local Books / PDFs / EPUBs / CBZ (Direct — Zero Upload / Zero Copy)</label>
+            <div class="row">
+              <input type="text" id="m5Folder" placeholder="C:\OfflineBooks  or  /srv/books" style="flex:1">
+              <button class="sec sm" id="btnM5BrowseDir" type="button">📁 Browse Folder…</button>
+              <button class="sec sm" id="btnM5PickFiles" type="button">📄 Pick File(s)…</button>
+            </div>
           </div>
-          <div id="m5FileList" class="sub" style="margin-top:8px">No uploaded documents queued yet.</div>
+          <details style="margin-top:8px">
+            <summary class="sub" style="cursor:pointer">🌐 Remote Browser Upload (for remote VPS — copies to workspace/_uploads)</summary>
+            <div class="drop" id="m5Drop" style="margin-top:8px">
+              <b>Option B: Drop .pdf, .epub, .cbz, .zip, .md, or .txt files here</b>
+              <div class="sub">or click to browse (uploads to temporary storage; use Option A above on local PC to avoid double disk usage)</div>
+              <input type="file" id="m5Files" multiple accept=".pdf,.epub,.cbz,.zip,.md,.markdown,.txt" class="hidden">
+            </div>
+          </details>
+          <div id="m5FileList" class="sub" style="margin-top:8px">No documents queued yet. Browse a local folder or pick local files above.</div>
         </div>
         <div>
           <div class="f">
@@ -331,12 +382,15 @@
           </div>
           <label><input type="checkbox" id="m5Covers" checked> <b>Book thumbnails</b></label>
           <p class="sub">Use the first PDF page or embedded EPUB cover. Generated locally. Turn off for faster builds. PDF covers require PyMuPDF.</p>
-          <label style="display:flex;align-items:center;gap:7px;margin:8px 0 14px;cursor:pointer;color:var(--txt)">
+          <label style="display:flex;align-items:center;gap:7px;margin:8px 0 6px;cursor:pointer;color:var(--txt)">
             <input type="checkbox" id="m5Ai"> <b>✨ AI Organizer</b> (auto-group books by topic &amp; generate summaries)
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;margin:6px 0 14px;cursor:pointer;color:var(--txt)">
+            <input type="checkbox" id="m5CleanWs" checked> <b>Delete temporary workspace after verified ZIM</b> (no double disk usage)
           </label>
           <div class="row">
             <button class="pri" id="btnM5Build">▶ Build PDF / EPUB Library ZIM</button>
-            <button class="ghost sm" id="btnM5Clear">Clear Uploaded</button>
+            <button class="ghost sm" id="btnM5Clear">Clear Queued</button>
           </div>
         </div>
       </div>
@@ -346,23 +400,31 @@
   <!-- METHOD 6: LOCAL MOVIES & VIDEO CINEMA -->
   <section class="view" id="view-m6">
     <div class="panel">
-      <div class="ph"><h2>Method 6 — Local Movies &amp; Video Cinema → Offline ZIM</h2><span class="pill ok">Thumbnails + Subtitles + AI Metadata</span></div>
-      <p class="sub">Turn local movies &amp; video folders (<code>.mp4</code>, <code>.mkv</code>, <code>.webm</code>, <code>.mov</code>, <code>.avi</code>) into a Netflix-style offline Cinema ZIM. Auto-detects sidecar &amp; embedded subtitles (<code>.srt</code>/<code>.vtt</code>/<code>.ass</code>), extracts thumbnails or posters, lets you edit metadata or auto-fill via AI, and supports &gt;2 GiB archives on Windows x64.</p>
+      <div class="ph"><h2>Method 6 — Local Movies &amp; Video Cinema → Offline ZIM</h2><span class="pill ok">Direct Zero-Copy + Subtitles + AI Metadata</span></div>
+      <p class="sub">Turn local movies &amp; video folders (<code>.mp4</code>, <code>.mkv</code>, <code>.webm</code>, <code>.mov</code>, <code>.avi</code>) directly into an offline Cinema ZIM — streams from your original folder with <b>zero workspace duplication</b> (1 GB video → 1 GB ZIM). Supports &gt;2 GiB archives on Windows x64.</p>
       <div class="g2">
         <div>
           <div class="f">
-            <label>Option A: Local Movie / Video Folder</label>
+            <label>Option A: Local Movie Folder or Files (Direct — Zero Upload / Zero Workspace Copy)</label>
+            <div class="row" style="margin-bottom:6px">
+              <input type="text" id="m6Folder" placeholder="F:\Movies\Collection  or  /srv/movies" style="flex:1">
+              <button class="sec sm" id="btnM6BrowseDir" type="button">📁 Browse Folder…</button>
+              <button class="sec sm" id="btnM6Scan" type="button">🔍 Scan</button>
+            </div>
             <div class="row">
-              <input type="text" id="m6Folder" placeholder="D:\Movies\Collection  or  /srv/movies" style="flex:1">
-              <button class="sec sm" id="btnM6Scan" type="button">🔍 Scan Movies</button>
+              <button class="sec sm" id="btnM6PickFiles" type="button">🎬 Pick Local Video / Sub File(s)… (Zero Upload)</button>
+              <span class="sub">Reads directly from disk — never uploads to workspace!</span>
             </div>
           </div>
-          <div class="drop" id="m6Drop">
-            <b>Option B: Drop video files (.mp4, .mkv, .webm), subtitles (.srt, .vtt, .ass), or posters (.jpg, .png)</b>
-            <div class="sub">or click to browse (streaming upload — matches sidecars automatically)</div>
-            <input type="file" id="m6Files" multiple accept=".mp4,.m4v,.mkv,.webm,.mov,.avi,.ts,.srt,.vtt,.ass,.ssa,.jpg,.jpeg,.png,.webp" class="hidden">
-          </div>
-          <div id="m6FileList" class="sub" style="margin-top:8px">No movies queued yet. Paste a folder and click Scan Movies, or drop files above.</div>
+          <details style="margin-top:8px">
+            <summary class="sub" style="cursor:pointer">🌐 Remote Browser Upload (only for remote VPS — copies file into workspace/_uploads)</summary>
+            <div class="drop" id="m6Drop" style="margin-top:8px">
+              <b>Option B: Drop video files (.mp4, .mkv, .webm), subtitles (.srt, .vtt, .ass), or posters (.jpg, .png)</b>
+              <div class="sub">Warning: Browser uploads copy files into temporary workspace storage. Use Option A above on local PC for zero duplication.</div>
+              <input type="file" id="m6Files" multiple accept=".mp4,.m4v,.mkv,.webm,.mov,.avi,.ts,.srt,.vtt,.ass,.ssa,.jpg,.jpeg,.png,.webp" class="hidden">
+            </div>
+          </details>
+          <div id="m6FileList" class="sub" style="margin-top:8px">No movies queued yet. Click Browse Folder or Pick Local Video File(s) above.</div>
         </div>
         <div>
           <div class="g2" style="gap:10px">
@@ -377,13 +439,13 @@
             <div class="f">
               <label for="m6VideoMode">Video Pipeline Mode</label>
               <select id="m6VideoMode">
-                <option value="smart_copy" selected>⚡ Smart · Direct when compatible, otherwise remux or encode</option>
-                <option value="encode">⚙ Re-encode Universal H.264/AAC MP4</option>
-                <option value="copy_raw">📁 Direct · Original video, no conversion</option>
+                <option value="smart_copy" selected>⚡ Smart · Direct (0 copy) when compatible, else remux/encode</option>
+                <option value="copy_raw">📁 Direct · Always stream original directly (0 workspace copy)</option>
+                <option value="encode">⚙ Re-encode Universal H.264/AAC MP4 (uses temp workspace)</option>
               </select>
             </div>
           </div>
-          <p class="sub">Direct packing keeps all original tracks and metadata. Keep the source drive connected until verification finishes. Browser uploads still use temporary storage.</p>
+          <p class="sub">Direct packing streams straight from your drive (1 GB file → 1 GB ZIM, 0 workspace copy). Keep the source drive connected until verification finishes.</p>
           <div class="f">
             <label for="m6Quality">Max Resolution (used when re-encoding)</label>
             <select id="m6Quality">
@@ -397,8 +459,11 @@
           <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)">
             <input type="checkbox" id="m6EmbedSubs" checked> <b>Extract embedded text subtitles</b> (from MKV/MP4 tracks)
           </label>
-          <label style="display:flex;align-items:center;gap:7px;margin:6px 0 12px;cursor:pointer;color:var(--txt)">
+          <label style="display:flex;align-items:center;gap:7px;margin:6px 0;cursor:pointer;color:var(--txt)">
             <input type="checkbox" id="m6AiBuild"> <b>✨ Auto-fill missing metadata with AI during build</b>
+          </label>
+          <label style="display:flex;align-items:center;gap:7px;margin:6px 0 12px;cursor:pointer;color:var(--txt)">
+            <input type="checkbox" id="m6CleanWs" checked> <b>Delete temporary workspace after verified ZIM</b> (cleans any remux/encode temp files)
           </label>
           <div class="row">
             <button class="pri" id="btnM6Build" type="button">▶ Build Movie Library ZIM</button>
@@ -532,6 +597,33 @@
   <div id="outFolderList" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:8px"></div>
 </div></div>
 
+<!-- DIRECT LOCAL FOLDER & FILE BROWSER MODAL (ZERO UPLOAD / ZERO WORKSPACE COPY) -->
+<div class="mbg hidden" id="fsModal"><div class="modal" style="width:680px">
+  <div class="ph"><h2 id="fsTitle">📂 Browse Local Folders &amp; Files</h2><button class="ghost xs" type="button" onclick="closeM('#fsModal')">✕</button></div>
+  <p class="sub" id="fsSubtitle" style="margin:0 0 10px">Reads directly from your drive — zero browser upload and zero copy to <code>luna/workspace</code>.</p>
+  <div class="row" style="gap:6px;margin-bottom:8px">
+    <button class="sec sm" type="button" id="btnFsRoot" title="Drives / Home">💻 Drives</button>
+    <button class="sec sm" type="button" id="btnFsUp">⬆ Up</button>
+    <input type="text" id="fsPathInput" style="flex:1;font-family:monospace;font-size:12px" placeholder="F:\Movies  or  /home/user">
+    <button class="sec sm" type="button" id="btnFsGo">Go</button>
+  </div>
+  <div class="rb" style="margin-bottom:8px">
+    <span class="sub" id="fsMeta"></span>
+    <div class="row" style="gap:6px">
+      <button class="ghost xs hidden" type="button" id="btnFsSelAll">Select All Files</button>
+      <button class="ghost xs hidden" type="button" id="btnFsSelNone">Clear</button>
+    </div>
+  </div>
+  <div id="fsList" style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;padding:6px;background:var(--bg)"></div>
+  <div class="rb" style="margin-top:12px">
+    <div class="row">
+      <button class="ghost sm" type="button" onclick="closeM('#fsModal')">Cancel</button>
+      <button class="ghost sm hidden" type="button" id="btnFsFallbackUpload">⬆ Browser Upload Instead</button>
+    </div>
+    <button class="pri sm" type="button" id="btnFsConfirm">✓ Use This Folder</button>
+  </div>
+</div></div>
+
 <div class="toasts" id="toasts"></div>
 
 <script>/*ZIMS_LOCALIZATION*/</script>
@@ -552,6 +644,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtB=b=>!b?'0 MB':b>=1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576).toFixed(2)+' MB';
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),3800);}
+window.openM=id=>$(id).classList.remove('hidden');
 window.closeM=id=>$(id).classList.add('hidden');
 
 const S={m1Files:[], m5Files:[], m6Files:[], m6Movies:[], m3ApiUrl:'', cfg:{}, provs:{}, poll:null};
@@ -592,7 +685,128 @@ async function streamUploadFile(file){
   return d.path;
 }
 
-// Method 1 upload
+// Direct local folder & file browser (reads OS paths directly — zero browser upload!)
+const _fs={mode:'folder', kind:'all', path:'', parent:'', isRoot:false, dirs:[], files:[], selected:new Map(), onPick:null, onFallback:null};
+function _parentDir(p){
+  if(!p) return '';
+  const cleaned=p.replace(/[\\/]+$/,'');
+  const idx=Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
+  return idx>0?cleaned.slice(0,idx):'';
+}
+function _renderFsList(){
+  const box=$('#fsList');
+  const parts=[];
+  for(const d of _fs.dirs){
+    parts.push(`<div class="rb" data-fsdir="${esc(d.path)}" style="padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12.5px">
+      <span>📁 <b>${esc(d.name)}</b></span><span class="sub">Open →</span></div>`);
+  }
+  for(const f of _fs.files){
+    const checked=_fs.selected.has(f.path);
+    if(_fs.mode==='files'){
+      parts.push(`<label class="rb" style="padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12.5px;margin:0;color:var(--txt)">
+        <span style="display:flex;align-items:center;gap:7px"><input type="checkbox" class="fs-fck" data-fspath="${esc(f.path)}" data-fsname="${esc(f.name)}" ${checked?'checked':''}> 📄 ${esc(f.name)}</span>
+        <span class="sub">${fmtB(f.size)}</span></label>`);
+    }else if(_fs.mode==='file'){
+      parts.push(`<div class="rb" data-fsfile="${esc(f.path)}" data-fsname="${esc(f.name)}" style="padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;font-size:12.5px;${checked?'background:rgba(124,108,246,.16)':''}">
+        <span>📄 <b>${esc(f.name)}</b></span><span class="sub">${fmtB(f.size)} · Click to select</span></div>`);
+    }else{
+      parts.push(`<div class="rb" style="padding:5px 8px;border-bottom:1px solid var(--line);font-size:12px;color:var(--mut)">
+        <span>📄 ${esc(f.name)}</span><span>${fmtB(f.size)}</span></div>`);
+    }
+  }
+  box.innerHTML=parts.length?parts.join(''):'<div class="sub" style="padding:18px;text-align:center">No folders or matching files here.</div>';
+  if(_fs.mode==='files'){
+    $('#btnFsConfirm').textContent=`✓ Use Selected (${_fs.selected.size}) — Direct`;
+    $('#btnFsConfirm').disabled=_fs.selected.size===0;
+  }else if(_fs.mode==='file'){
+    $('#btnFsConfirm').textContent='✓ Use Selected File (Direct)';
+    $('#btnFsConfirm').disabled=_fs.selected.size===0;
+  }else{
+    $('#btnFsConfirm').textContent='✓ Use This Folder (Direct)';
+    $('#btnFsConfirm').disabled=!_fs.path;
+  }
+}
+async function _loadFsDir(targetPath){
+  $('#fsList').innerHTML='<div class="sub" style="padding:16px;text-align:center">Loading…</div>';
+  try{
+    const r=await fetch('/api/fs/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:targetPath||'', kind:_fs.kind})});
+    const d=await r.json();
+    if(!r.ok||!d.ok){ toast(d.error||'Cannot open folder'); $('#fsList').innerHTML=`<div class="sub" style="padding:16px;text-align:center">${esc(d.error||'Folder unavailable')}</div>`; return; }
+    _fs.path=d.path||''; _fs.parent=d.parent||''; _fs.isRoot=!!d.is_root;
+    _fs.dirs=d.dirs||[]; _fs.files=d.files||[];
+    $('#fsPathInput').value=_fs.path;
+    $('#btnFsUp').disabled=_fs.isRoot && !_fs.path;
+    if(_fs.path){ try{localStorage.setItem('zmk_luna_last_dir', _fs.path);}catch{} }
+    $('#fsMeta').textContent=_fs.isRoot
+      ? `${_fs.dirs.length} drive(s) available`
+      : `${_fs.dirs.length} folder(s) · ${_fs.files.length} matching file(s)`;
+    _renderFsList();
+  }catch(e){ toast('Browse error: '+e.message); }
+}
+function openFsPicker({mode='folder', kind='all', title, startPath='', onPick, onFallback=null}){
+  _fs.mode=mode; _fs.kind=kind; _fs.onPick=onPick; _fs.onFallback=onFallback;
+  _fs.selected=new Map();
+  $('#fsTitle').textContent=title||(mode==='folder'?'📁 Choose Local Folder (Direct)':'📄 Choose Local File(s) (Direct)');
+  $('#btnFsSelAll').classList.toggle('hidden', mode!=='files');
+  $('#btnFsSelNone').classList.toggle('hidden', mode!=='files');
+  $('#btnFsFallbackUpload').classList.toggle('hidden', !onFallback);
+  openM('#fsModal');
+  let initial=(startPath||'').trim();
+  if(!initial){ try{initial=localStorage.getItem('zmk_luna_last_dir')||'';}catch{} }
+  _loadFsDir(initial);
+}
+$('#btnFsRoot').onclick=()=>_loadFsDir('');
+$('#btnFsUp').onclick=()=>_loadFsDir(_fs.parent);
+$('#btnFsGo').onclick=()=>_loadFsDir($('#fsPathInput').value.trim());
+$('#fsPathInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();_loadFsDir($('#fsPathInput').value.trim());}};
+$('#btnFsSelAll').onclick=()=>{_fs.files.forEach(f=>_fs.selected.set(f.path, f.name)); _renderFsList();};
+$('#btnFsSelNone').onclick=()=>{_fs.selected.clear(); _renderFsList();};
+$('#btnFsFallbackUpload').onclick=()=>{const fb=_fs.onFallback; closeM('#fsModal'); if(fb) fb();};
+$('#fsList').onclick=e=>{
+  const dirRow=e.target.closest('[data-fsdir]');
+  if(dirRow){ _loadFsDir(dirRow.dataset.fsdir); return; }
+  if(_fs.mode==='file'){
+    const fRow=e.target.closest('[data-fsfile]');
+    if(fRow){
+      const p=fRow.dataset.fsfile, n=fRow.dataset.fsname;
+      closeM('#fsModal');
+      if(_fs.onPick) _fs.onPick([{name:n, path:p, local:true}]);
+    }
+  }
+};
+$('#fsList').onchange=e=>{
+  const ck=e.target.closest('.fs-fck');
+  if(!ck) return;
+  if(ck.checked) _fs.selected.set(ck.dataset.fspath, ck.dataset.fsname);
+  else _fs.selected.delete(ck.dataset.fspath);
+  $('#btnFsConfirm').textContent=`✓ Use Selected (${_fs.selected.size}) — Direct`;
+  $('#btnFsConfirm').disabled=_fs.selected.size===0;
+};
+$('#btnFsConfirm').onclick=()=>{
+  const cb=_fs.onPick;
+  if(_fs.mode==='folder'){
+    const p=_fs.path; if(!p) return;
+    closeM('#fsModal');
+    if(cb) cb(p);
+  }else{
+    const picked=[..._fs.selected.entries()].map(([path,name])=>({name, path, local:true}));
+    if(!picked.length) return;
+    closeM('#fsModal');
+    if(cb) cb(picked);
+  }
+};
+
+// Method 1 direct picker & remote upload
+function renderM1List(){
+  $('#m1FileList').textContent=S.m1Files.length
+    ? `${S.m1Files.length} file(s) ready: `+S.m1Files.slice(0,5).map(x=>(x.local?'[Direct] ':'')+x.name).join(', ')
+    : 'No files queued yet.';
+}
+$('#btnM1BrowseDir').onclick=()=>openFsPicker({mode:'folder', kind:'html', title:'📁 Choose HTML / Markdown Folder (Direct)', startPath:$('#m1Folder').value, onPick:p=>{$('#m1Folder').value=p; toast('Folder set (Direct): '+p);}});
+$('#btnM1PickFiles').onclick=()=>openFsPicker({mode:'files', kind:'html', title:'📄 Pick HTML / Markdown File(s) (Direct)', startPath:$('#m1Folder').value, onPick:items=>{
+  items.forEach(it=>{ if(!S.m1Files.some(x=>x.path&&x.path===it.path)) S.m1Files.push(it); });
+  renderM1List(); toast(`Added ${items.length} local file(s) directly.`);
+}});
 const dz=$('#m1Drop'), fi=$('#m1Files');
 dz.onclick=()=>fi.click();
 dz.ondragover=e=>{e.preventDefault();dz.classList.add('drag');};
@@ -601,9 +815,9 @@ dz.ondrop=e=>{e.preventDefault();dz.classList.remove('drag');queueM1(e.dataTrans
 fi.onchange=()=>{queueM1(fi.files);fi.value='';};
 async function queueM1(flist){
   for(const f of flist){ S.m1Files.push({name:f.name, content_b64:await readFileB64(f)}); }
-  $('#m1FileList').textContent=S.m1Files.length?`${S.m1Files.length} file(s) ready: `+S.m1Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded files queued yet.';
+  renderM1List();
 }
-$('#btnM1Clear').onclick=()=>{S.m1Files=[];$('#m1FileList').textContent=ZimsUI.t('No uploaded files queued yet.');};
+$('#btnM1Clear').onclick=()=>{S.m1Files=[];renderM1List();};
 
 function baseMeta(){return {slug:$('#gSlug').value.trim(), title:$('#gTitle').value.trim(), language:$('#gLang').value.trim()||'eng', ftindex:$('#gFt').checked};}
 async function launchJob(url, body){
@@ -614,7 +828,8 @@ async function launchJob(url, body){
   toast('Job started!'); startPoll();
 }
 
-$('#btnM1Build').onclick=()=>launchJob('/api/m1/stitch',{...baseMeta(), folder_path:$('#m1Folder').value.trim(), files:S.m1Files, reader_mode:$('#m1Reader').checked, auto_link:$('#m1AutoLink').checked, use_ai:$('#m1Ai').checked});
+$('#btnM1Build').onclick=()=>launchJob('/api/m1/stitch',{...baseMeta(), folder_path:$('#m1Folder').value.trim(), files:S.m1Files, reader_mode:$('#m1Reader').checked, auto_link:$('#m1AutoLink').checked, use_ai:$('#m1Ai').checked, cleanup_workspace:$('#m1CleanWs').checked});
+$('#btnM2BrowseWarc').onclick=()=>openFsPicker({mode:'file', kind:'warc', title:'📄 Choose Local WARC / WACZ File (Direct)', startPath:$('#m2WarcPath').value, onPick:items=>{if(items[0]){$('#m2WarcPath').value=items[0].path; toast('Selected (Direct): '+items[0].name);}}});
 $('#btnM2Warc').onclick=async()=>{
   const useAi=$('#m2AiA').checked;
   const b={...baseMeta(), warc_path:$('#m2WarcPath').value.trim(), clean_content:$('#m2CleanModeA').checked||useAi, use_ai:useAi, delete_warc_cache:$('#m2CleanWarcA').checked};
@@ -694,8 +909,9 @@ $('#btnM2FullSite').onclick=()=>{
     delete_warc_cache:$('#m2cCleanWarc').checked,
   });
 };
+$('#btnM3BrowseXml').onclick=()=>openFsPicker({mode:'file', kind:'xml', title:'📄 Choose Local MediaWiki XML Dump (Direct)', startPath:$('#m3XmlPath').value, onPick:items=>{if(items[0]){$('#m3XmlPath').value=items[0].path; toast('Selected (Direct): '+items[0].name);}}});
 $('#btnM3Xml').onclick=async()=>{
-  const b={...baseMeta(), xml_path:$('#m3XmlPath').value.trim(), max_pages:Number($('#m3XmlMax').value)};
+  const b={...baseMeta(), xml_path:$('#m3XmlPath').value.trim(), max_pages:Number($('#m3XmlMax').value), cleanup_workspace:$('#m3CleanWs').checked};
   const f=$('#m3XmlFile').files[0];
   try{
     if(!b.xml_path && f){ b.xml_path=await streamUploadFile(f); }
@@ -725,19 +941,31 @@ $('#btnM3List').onclick=async()=>{
 };
 $('#btnM3ApiBuild').onclick=()=>{
   const titles=$$('.m3ck:checked').map(c=>c.value);
-  launchJob('/api/m3/api-build',{...baseMeta(), api_url:S.m3ApiUrl, titles, include_images:$('#m3Imgs').checked});
+  launchJob('/api/m3/api-build',{...baseMeta(), api_url:S.m3ApiUrl, titles, include_images:$('#m3Imgs').checked, cleanup_workspace:$('#m3CleanWs').checked});
 };
+$('#btnM4BrowseDir').onclick=()=>openFsPicker({mode:'folder', kind:'course', title:'📁 Choose Course Folder (Direct Zero-Copy)', startPath:$('#m4Path').value, onPick:p=>{$('#m4Path').value=p; toast('Course folder set (Direct): '+p);}});
+$('#btnM4BrowseFile').onclick=()=>openFsPicker({mode:'file', kind:'course', title:'📄 Choose SCORM .zip / .imscc Package (Direct)', startPath:$('#m4Path').value, onPick:items=>{if(items[0]){$('#m4Path').value=items[0].path; toast('Selected (Direct): '+items[0].name);}}});
 $('#btnM4Pkg').onclick=async()=>{
-  const b={...baseMeta(), source_path:$('#m4Path').value.trim(), use_ai:$('#m4AiPkg').checked};
+  const b={...baseMeta(), source_path:$('#m4Path').value.trim(), use_ai:$('#m4AiPkg').checked, cleanup_workspace:$('#m4CleanWs').checked};
   const f=$('#m4File').files[0];
   try{
     if(!b.source_path && f){ b.source_path=await streamUploadFile(f); }
     launchJob('/api/m4/course', b);
   }catch(e){toast('Upload error: '+e.message);}
 };
-$('#btnM4Docs').onclick=()=>launchJob('/api/m4/docs',{...baseMeta(), url:$('#m4Url').value.trim(), max_pages:Number($('#m4Max').value), use_ai:$('#m4AiDocs').checked});
+$('#btnM4Docs').onclick=()=>launchJob('/api/m4/docs',{...baseMeta(), url:$('#m4Url').value.trim(), max_pages:Number($('#m4Max').value), use_ai:$('#m4AiDocs').checked, cleanup_workspace:$('#m4CleanWs').checked});
 
-// Method 5 PDF / EPUB upload (streaming upload!)
+// Method 5 PDF / EPUB direct local picker + remote upload
+function renderM5List(){
+  $('#m5FileList').textContent=S.m5Files.length
+    ? `${S.m5Files.length} document(s) ready: `+S.m5Files.slice(0,5).map(x=>(x.local?'[Direct] ':'')+x.name).join(', ')
+    : 'No documents queued yet. Browse a local folder or pick local files above.';
+}
+$('#btnM5BrowseDir').onclick=()=>openFsPicker({mode:'folder', kind:'docs', title:'📁 Choose Books / PDFs / EPUBs / CBZ Folder (Direct)', startPath:$('#m5Folder').value, onPick:p=>{$('#m5Folder').value=p; toast('Book folder set (Direct — zero copy): '+p);}});
+$('#btnM5PickFiles').onclick=()=>openFsPicker({mode:'files', kind:'docs', title:'📄 Pick PDF / EPUB / CBZ / MD File(s) (Direct — Zero Upload)', startPath:$('#m5Folder').value, onPick:items=>{
+  items.forEach(it=>{ if(!S.m5Files.some(x=>x.path&&x.path===it.path)) S.m5Files.push(it); });
+  renderM5List(); toast(`Added ${items.length} local file(s) directly (0 upload).`);
+}});
 const dz5=$('#m5Drop'), fi5=$('#m5Files');
 dz5.onclick=()=>fi5.click();
 dz5.ondragover=e=>{e.preventDefault();dz5.classList.add('drag');};
@@ -751,12 +979,18 @@ async function queueM5(flist){
       S.m5Files.push({name:f.name, path:upPath});
     }catch(e){toast('Upload failed: '+e.message);}
   }
-  $('#m5FileList').textContent=S.m5Files.length?`${S.m5Files.length} document(s) ready: `+S.m5Files.slice(0,5).map(x=>x.name).join(', '):'No uploaded documents queued yet.';
+  renderM5List();
 }
-$('#btnM5Clear').onclick=()=>{S.m5Files=[];$('#m5FileList').textContent=ZimsUI.t('No uploaded documents queued yet.');};
-$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, thumbnails:$('#m5Covers').checked, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle'});
+$('#btnM5Clear').onclick=()=>{S.m5Files=[];renderM5List();};
+$('#btnM5Build').onclick=()=>launchJob('/api/m5/documents',{...baseMeta(), folder_path:$('#m5Folder').value.trim(), files:S.m5Files, thumbnails:$('#m5Covers').checked, use_ai:$('#m5Ai').checked, ui_theme:$('#m5Theme').value||'kindle', cleanup_workspace:$('#m5CleanWs').checked});
 
-// Method 6 Local Movies & Video Cinema
+// Method 6 Local Movies & Video Cinema (direct picker + remote upload fallback)
+$('#btnM6BrowseDir').onclick=()=>openFsPicker({mode:'folder', kind:'movies', title:'📁 Choose Local Movie Folder (Direct Zero-Copy)', startPath:$('#m6Folder').value, onPick:async p=>{$('#m6Folder').value=p; await scanM6();}});
+$('#btnM6PickFiles').onclick=()=>openFsPicker({mode:'files', kind:'movies', title:'🎬 Pick Local Video / Subtitle / Poster File(s) (Zero Upload)', startPath:$('#m6Folder').value, onPick:async items=>{
+  items.forEach(it=>{ if(!S.m6Files.some(x=>x.path&&x.path===it.path)) S.m6Files.push(it); });
+  toast(`Queued ${items.length} local file(s) directly (0 upload).`);
+  await scanM6();
+}});
 const dz6=$('#m6Drop'), fi6=$('#m6Files');
 dz6.onclick=()=>fi6.click();
 dz6.ondragover=e=>{e.preventDefault();dz6.classList.add('drag');};
@@ -774,19 +1008,33 @@ async function queueM6(flist){
   await scanM6();
 }
 
+function _m6IsDirect(m){
+  const mode=$('#m6VideoMode')?.value||'smart_copy';
+  if(mode==='copy_raw') return true;
+  if(mode!=='smart_copy') return false;
+  const fn=(m.filename||m.path||'').toLowerCase();
+  const vc=(m.vcodec||'').toLowerCase(), ac=(m.acodec||'').toLowerCase();
+  if(fn.endsWith('.mp4')||fn.endsWith('.m4v')) return !vc || ((vc==='h264'||vc==='avc1') && (ac==='aac'||ac==='mp3'||ac===''));
+  if(fn.endsWith('.webm')) return (vc==='vp8'||vc==='vp9'||vc==='av1'||vc==='') && (ac==='opus'||ac==='vorbis'||ac==='');
+  return false;
+}
+$('#m6VideoMode').onchange=()=>{ if(S.m6Movies.length) renderM6Queue(); };
+
 function renderM6Queue(){
   const wrap=$('#m6QueueWrap'), list=$('#m6QueueList');
   if(!S.m6Movies.length){
     wrap.classList.add('hidden');
-    $('#m6FileList').textContent='No movies queued yet. Paste a folder and click Scan Movies, or drop files above.';
+    $('#m6FileList').textContent='No movies queued yet. Click Browse Folder or Pick Local Video File(s) above.';
     return;
   }
   wrap.classList.remove('hidden');
-  const selCnt=S.m6Movies.filter(m=>m.selected!==false).length;
-  const totalMb=S.m6Movies.filter(m=>m.selected!==false).reduce((a,m)=>a+(Number(m.size_mb)||0),0);
+  const sel=S.m6Movies.filter(m=>m.selected!==false);
+  const selCnt=sel.length;
+  const directCnt=sel.filter(_m6IsDirect).length;
+  const totalMb=sel.reduce((a,m)=>a+(Number(m.size_mb)||0),0);
   $('#m6QueueHead').textContent=`${selCnt} / ${S.m6Movies.length} Movie(s) Selected`;
-  $('#m6QueueSub').textContent=`(${(totalMb/1024).toFixed(2)} GB total · edit titles, genres, synopsis, posters & subtitles below)`;
-  $('#m6FileList').textContent=`Loaded ${S.m6Movies.length} movie(s).`;
+  $('#m6QueueSub').textContent=`(${(totalMb/1024).toFixed(2)} GB total · ${directCnt}/${selCnt} direct zero-copy · edit metadata, posters & subtitles below)`;
+  $('#m6FileList').textContent=`Loaded ${S.m6Movies.length} movie(s) (${directCnt} direct zero-copy).`;
 
   list.innerHTML=S.m6Movies.map((m,i)=>{
     const subs=(m.subtitles||[]).map((s,si)=>
@@ -795,6 +1043,10 @@ function renderM6Queue(){
     const posterTag=m.poster_name
       ? `<span class="pill ok">🖼 ${esc(m.poster_name)}</span>`
       : `<span class="pill">🎞 Auto video frame</span>`;
+    const isDir=_m6IsDirect(m);
+    const modeTag=isDir
+      ? `<span class="pill ok" title="Streams directly from source drive into ZIM (0 workspace copy)">⚡ Direct (0 copy)</span>`
+      : `<span class="pill run" title="Will remux or re-encode in temporary workspace (choose Direct mode for 0 copy)">⚙ Temp convert</span>`;
     const metaInfo=[m.filename, m.size_mb!=null?`${m.size_mb} MB`:'', m.duration_str, m.resolution, m.vcodec].filter(Boolean).join(' · ');
     return `<div style="padding:10px 12px;border:1px solid var(--bd);border-radius:10px;background:var(--surf2)">
       <div class="rb" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
@@ -803,6 +1055,7 @@ function renderM6Queue(){
           <b>#${i+1}</b> <span class="sub">${esc(metaInfo)}</span>
         </label>
         <div class="row" style="gap:6px">
+          ${modeTag}
           ${posterTag}
           <button class="ghost xs" type="button" onclick="m6AttachPoster(${i})">+ Poster</button>
           <button class="ghost xs" type="button" onclick="m6AttachSub(${i})">+ Sub (.srt/.vtt)</button>
@@ -825,45 +1078,72 @@ function renderM6Queue(){
 window.m6RmSub=(mi,si)=>{
   if(S.m6Movies[mi]?.subtitles){ S.m6Movies[mi].subtitles.splice(si,1); renderM6Queue(); }
 };
+function _addSubEntry(mi, name, path){
+  const low=name.toLowerCase();
+  let lang='und', label=name.replace(/\.[^.]+$/,'').slice(0,28);
+  const m=low.match(/[._\-\s](en|eng|id|ind|es|spa|fr|de|ja|jpn|ko|kor|zh|chi|ru|pt|ms|ar|hi|th|vi)(?:[._\-\s]|$)/);
+  if(m){ lang=m[1].slice(0,2); label=lang.toUpperCase()+' ('+name.slice(0,22)+')'; }
+  S.m6Movies[mi].subtitles=S.m6Movies[mi].subtitles||[];
+  S.m6Movies[mi].subtitles.push({source:'custom', path, stream_idx:null, lang, label, filename:name});
+}
 window.m6AttachSub=mi=>{
-  const inp=document.createElement('input');
-  inp.type='file'; inp.multiple=true; inp.accept='.vtt,.srt,.ass,.ssa';
-  inp.onchange=async()=>{
-    for(const f of inp.files){
-      try{
-        const upPath=await streamUploadFile(f);
-        const low=f.name.toLowerCase();
-        let lang='und', label=f.name.replace(/\.[^.]+$/,'').slice(0,28);
-        const m=low.match(/[._\-\s](en|eng|id|ind|es|spa|fr|de|ja|jpn|ko|kor|zh|chi|ru|pt|ms|ar|hi|th|vi)(?:[._\-\s]|$)/);
-        if(m){ lang=m[1].slice(0,2); label=lang.toUpperCase()+' ('+f.name.slice(0,22)+')'; }
-        S.m6Movies[mi].subtitles=S.m6Movies[mi].subtitles||[];
-        S.m6Movies[mi].subtitles.push({source:'custom', path:upPath, stream_idx:null, lang, label, filename:f.name});
-        toast(`Attached subtitle: ${f.name}`);
-      }catch(e){toast('Subtitle upload failed: '+e.message);}
-    }
-    renderM6Queue();
-  };
-  inp.click();
+  const movieDir=_parentDir(S.m6Movies[mi]?.path||'')||$('#m6Folder').value.trim();
+  openFsPicker({
+    mode:'files', kind:'subtitles', title:'📄 Pick Local Subtitle File(s) (.srt/.vtt/.ass — Direct)', startPath:movieDir,
+    onPick:items=>{
+      items.forEach(it=>_addSubEntry(mi, it.name, it.path));
+      toast(`Attached ${items.length} local subtitle(s) directly.`);
+      renderM6Queue();
+    },
+    onFallback:()=>{
+      const inp=document.createElement('input');
+      inp.type='file'; inp.multiple=true; inp.accept='.vtt,.srt,.ass,.ssa';
+      inp.onchange=async()=>{
+        for(const f of inp.files){
+          try{
+            const upPath=await streamUploadFile(f);
+            _addSubEntry(mi, f.name, upPath);
+            toast(`Attached subtitle: ${f.name}`);
+          }catch(e){toast('Subtitle upload failed: '+e.message);}
+        }
+        renderM6Queue();
+      };
+      inp.click();
+    },
+  });
 };
 window.m6AttachPoster=mi=>{
-  const inp=document.createElement('input');
-  inp.type='file'; inp.accept='.jpg,.jpeg,.png,.webp';
-  inp.onchange=async()=>{
-    const f=inp.files?.[0]; if(!f) return;
-    try{
-      const upPath=await streamUploadFile(f);
-      S.m6Movies[mi].poster_path=upPath;
-      S.m6Movies[mi].poster_name=f.name;
-      toast(`Attached poster: ${f.name}`);
+  const movieDir=_parentDir(S.m6Movies[mi]?.path||'')||$('#m6Folder').value.trim();
+  openFsPicker({
+    mode:'file', kind:'images', title:'🖼 Pick Local Poster Image (.jpg/.png/.webp — Direct)', startPath:movieDir,
+    onPick:items=>{
+      if(!items[0]) return;
+      S.m6Movies[mi].poster_path=items[0].path;
+      S.m6Movies[mi].poster_name=items[0].name;
+      toast(`Attached local poster: ${items[0].name}`);
       renderM6Queue();
-    }catch(e){toast('Poster upload failed: '+e.message);}
-  };
-  inp.click();
+    },
+    onFallback:()=>{
+      const inp=document.createElement('input');
+      inp.type='file'; inp.accept='.jpg,.jpeg,.png,.webp';
+      inp.onchange=async()=>{
+        const f=inp.files?.[0]; if(!f) return;
+        try{
+          const upPath=await streamUploadFile(f);
+          S.m6Movies[mi].poster_path=upPath;
+          S.m6Movies[mi].poster_name=f.name;
+          toast(`Attached poster: ${f.name}`);
+          renderM6Queue();
+        }catch(e){toast('Poster upload failed: '+e.message);}
+      };
+      inp.click();
+    },
+  });
 };
 
 async function scanM6(){
   const folder=$('#m6Folder').value.trim();
-  if(!folder && !S.m6Files.length){ toast('Enter a movie folder path or drop video files first.'); return; }
+  if(!folder && !S.m6Files.length){ toast('Choose a movie folder or pick local video files first.'); return; }
   $('#btnM6Scan').disabled=true;
   try{
     const r=await fetch('/api/m6/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({folder_path:folder, files:S.m6Files})});
@@ -914,6 +1194,7 @@ $('#btnM6Build').onclick=()=>launchJob('/api/m6/movies',{
   quality:$('#m6Quality').value||'720p',
   extract_embedded_subs:$('#m6EmbedSubs').checked,
   use_ai:$('#m6AiBuild').checked,
+  cleanup_workspace:$('#m6CleanWs').checked,
 });
 
 // Bilingual ID / EN UI toggle
@@ -954,8 +1235,10 @@ async function tick(){
     clearInterval(S.poll); S.poll=null; refreshLib();
     rb.className='resbox';
     const direct=Number.isInteger(j.result.direct_videos)
-      ? `<div class="sub">${esc(ZimsUI.t('Packed directly'))} · ${j.result.direct_videos}/${Number(j.result.movies)} · ${fmtB(j.result.direct_bytes)}</div>`
-      : '';
+      ? `<div class="sub">${esc(ZimsUI.t('Packed directly'))} · ${j.result.direct_videos}/${Number(j.result.movies)} · ${fmtB(j.result.direct_bytes)} (0 workspace copy)</div>`
+      : (j.result.direct_files > 0
+          ? `<div class="sub">${esc(ZimsUI.t('Packed directly'))} · ${j.result.direct_files} file(s) · ${fmtB(j.result.direct_bytes)} (0 workspace copy)</div>`
+          : '');
     rb.innerHTML=`<div class="rb"><div><b>✓ Built: ${esc(j.result.filename)}</b> (${fmtB(j.result.size)} · ${j.result.items} items)${direct}</div>
       <div class="row"><a href="/preview/${encodeURIComponent(j.result.filename)}/" target="_blank"><button class="ok sm" type="button">▶ Preview</button></a>
       <button class="ghost sm" type="button" onclick="killZimServers()">⏹ Stop Preview</button>

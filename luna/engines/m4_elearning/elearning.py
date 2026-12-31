@@ -23,7 +23,7 @@ from core.config import OUT_DIR, TEMPLATES_DIR, WORKSPACES, slugify
 from core.crawl_net import CrawlClient, ChallengeError, canonical_url, decode_body, is_challenge
 from core.html_cleaner import parse_document
 from core.nextjs_extractor import extract_nextjs_info, render_lesson_with_image
-from core.zim_builder import JobCancelled, package_workspace_to_zim
+from core.zim_builder import DirectSource, JobCancelled, ensure_inputs_outside_workspace, package_workspace_to_zim
 
 LESSON_EXTS = {'.html', '.htm', '.md', '.markdown', '.txt', '.pdf', '.mp4', '.webm'}
 
@@ -116,15 +116,18 @@ def _safe_extract_zip(zip_path, dst_dir):
 
 def build_from_course_source(source_path, slug, title, use_ai=False, ai_cfg=None,
                              language='eng', description='', enable_ftindex=True,
-                             log=print, progress_cb=None, stop_event=None):
+                             log=print, progress_cb=None, stop_event=None,
+                             cleanup_workspace=False):
     """Method 4A wrapper: removes staging workspace on cancel/failure."""
     ws_slug = slugify(slug or title or os.path.splitext(os.path.basename(source_path or 'course'))[0])
     ws = os.path.join(WORKSPACES, ws_slug)
+    ensure_inputs_outside_workspace(ws, [source_path])
     try:
         return _build_from_course_source_impl(
             source_path, slug, title, use_ai=use_ai, ai_cfg=ai_cfg,
             language=language, description=description, enable_ftindex=enable_ftindex,
             log=log, progress_cb=progress_cb, stop_event=stop_event,
+            cleanup_workspace=cleanup_workspace,
         )
     except BaseException:
         shutil.rmtree(ws, ignore_errors=True)
@@ -133,13 +136,15 @@ def build_from_course_source(source_path, slug, title, use_ai=False, ai_cfg=None
 
 def _build_from_course_source_impl(source_path, slug, title, use_ai=False, ai_cfg=None,
                              language='eng', description='', enable_ftindex=True,
-                             log=print, progress_cb=None, stop_event=None):
+                             log=print, progress_cb=None, stop_event=None,
+                             cleanup_workspace=False):
     """Method 4A: Package SCORM .zip, .imscc, or local Course Folder into Offline LMS ZIM."""
     if not source_path or not os.path.exists(source_path):
         raise RuntimeError(f'Course folder or package not found: {source_path}')
 
     slug = slugify(slug or title or os.path.splitext(os.path.basename(source_path))[0])
     ws = os.path.join(WORKSPACES, slug)
+    ensure_inputs_outside_workspace(ws, [source_path])
     if os.path.isdir(ws):
         shutil.rmtree(ws)
     lessons_dir = os.path.join(ws, 'lessons')
@@ -181,6 +186,7 @@ def _build_from_course_source_impl(source_path, slug, title, use_ai=False, ai_cf
         raise RuntimeError('No lessons (.html, .md, .pdf, .mp4, .txt) found in course source.')
 
     lessons = []
+    direct_files = {}
     used_slugs = set()
     for idx, (mod_name, ltitle, full) in enumerate(raw_entries, 1):
         if stop_event and stop_event.is_set():
@@ -197,16 +203,23 @@ def _build_from_course_source_impl(source_path, slug, title, use_ai=False, ai_cf
         excerpt = ''
         if ext in ('.mp4', '.webm'):
             dst_name = lslug + ext
-            shutil.copy2(full, os.path.join(lessons_dir, dst_name))
+            if os.path.getsize(full) > 0:
+                direct_files[f'lessons/{dst_name}'] = DirectSource(full)
+            else:
+                shutil.copy2(full, os.path.join(lessons_dir, dst_name))
             kind = 'video'
             href = f'lessons/{dst_name}'
         elif ext == '.pdf':
             dst_name = lslug + '.pdf'
-            shutil.copy2(full, os.path.join(lessons_dir, dst_name))
+            if os.path.getsize(full) > 0:
+                direct_files[f'lessons/{dst_name}'] = DirectSource(full)
+            else:
+                shutil.copy2(full, os.path.join(lessons_dir, dst_name))
             kind = 'pdf'
             href = f'lessons/{dst_name}'
         else:
-            raw = open(full, 'rb').read()
+            with open(full, 'rb') as fh:
+                raw = fh.read()
             parsed = parse_document(
                 raw, os.path.basename(full), assets_dir,
                 reader_mode=True, rel_asset_prefix='../assets/', source_dir=os.path.dirname(full),
@@ -231,16 +244,21 @@ def _build_from_course_source_impl(source_path, slug, title, use_ai=False, ai_cf
         if progress_cb:
             progress_cb('lessons', round(55.0 * idx / len(raw_entries), 1), f'Lesson {idx}/{len(raw_entries)}: {ltitle[:38]}')
 
-    if tmp_extract and os.path.isdir(tmp_extract):
-        shutil.rmtree(tmp_extract, ignore_errors=True)
-
-    return _finalize_lms_zim(ws, slug, title or slug, lessons, use_ai, ai_cfg, language, description,
-                             enable_ftindex, 'm4_elearning_package', log, progress_cb, stop_event)
+    try:
+        return _finalize_lms_zim(
+            ws, slug, title or slug, lessons, use_ai, ai_cfg, language, description,
+            enable_ftindex, 'm4_elearning_package', log, progress_cb, stop_event,
+            direct_files=direct_files, cleanup_workspace=cleanup_workspace,
+        )
+    finally:
+        if tmp_extract and os.path.isdir(tmp_extract):
+            shutil.rmtree(tmp_extract, ignore_errors=True)
 
 
 def build_from_docs_url(start_url, slug, title, max_pages=40, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        log=print, progress_cb=None, stop_event=None, challenge_handler=None):
+                        log=print, progress_cb=None, stop_event=None, challenge_handler=None,
+                        cleanup_workspace=False):
     """Method 4B wrapper: removes staging workspace on cancel/failure, preserves finished ZIM."""
     ws_slug = slugify(slug or title or (urllib.parse.urlparse(start_url or '').hostname or 'course'))
     ws = os.path.join(WORKSPACES, ws_slug)
@@ -249,6 +267,7 @@ def build_from_docs_url(start_url, slug, title, max_pages=40, use_ai=False, ai_c
             start_url, slug, title, max_pages=max_pages, use_ai=use_ai, ai_cfg=ai_cfg,
             language=language, description=description, enable_ftindex=enable_ftindex,
             log=log, progress_cb=progress_cb, stop_event=stop_event, challenge_handler=challenge_handler,
+            cleanup_workspace=cleanup_workspace,
         )
     except BaseException:
         shutil.rmtree(ws, ignore_errors=True)
@@ -257,7 +276,8 @@ def build_from_docs_url(start_url, slug, title, max_pages=40, use_ai=False, ai_c
 
 def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False, ai_cfg=None,
                         language='eng', description='', enable_ftindex=True,
-                        log=print, progress_cb=None, stop_event=None, challenge_handler=None):
+                        log=print, progress_cb=None, stop_event=None, challenge_handler=None,
+                        cleanup_workspace=False):
     """Method 4B: Politely archive open documentation / OpenCourseWare prefix into Offline LMS ZIM."""
     start_url = (start_url or '').strip()
     if not start_url.startswith(('http://', 'https://')):
@@ -539,11 +559,13 @@ def _build_from_docs_url_impl(start_url, slug, title, max_pages=40, use_ai=False
             fh.write(_wrap_lesson_html(l['title'], bhtml))
 
     return _finalize_lms_zim(ws, slug, title or host, lessons, use_ai, ai_cfg, language, description,
-                             enable_ftindex, 'm4_elearning_docs', log, progress_cb, stop_event)
+                             enable_ftindex, 'm4_elearning_docs', log, progress_cb, stop_event,
+                             cleanup_workspace=cleanup_workspace)
 
 
 def _finalize_lms_zim(ws, slug, title, lessons, use_ai, ai_cfg, language, description,
-                      enable_ftindex, method_tag, log, progress_cb, stop_event):
+                      enable_ftindex, method_tag, log, progress_cb, stop_event,
+                      direct_files=None, cleanup_workspace=False):
     if use_ai:
         if progress_cb:
             progress_cb('ai', 65.0, 'AI generating study takeaways & module organization…')
@@ -586,6 +608,10 @@ def _finalize_lms_zim(ws, slug, title, lessons, use_ai, ai_cfg, language, descri
         fh.write('window.LUNA_MANIFEST=' + json.dumps(manifest, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
     zim_path = os.path.join(OUT_DIR, slug + '.zim')
+    direct_files = dict(direct_files or {})
+    direct_bytes = sum(s.size for s in direct_files.values())
+    if direct_files:
+        log(f'Direct packing: {len(direct_files)} lesson file(s) ({direct_bytes / 1048576:.1f} MiB) without workspace copy.')
     log(f'Packaging Offline LMS ZIM -> {slug}.zim…')
     res = package_workspace_to_zim(
         ws, zim_path, title=title, name=slug,
@@ -593,6 +619,13 @@ def _finalize_lms_zim(ws, slug, title, lessons, use_ai, ai_cfg, language, descri
         enable_ftindex=enable_ftindex,
         progress_cb=lambda i, n: progress_cb('zim', round(75.0 + 25.0 * i / max(1, n), 1), f'ZIM {i}/{n}') if progress_cb else None,
         stop_event=stop_event,
+        direct_files=direct_files,
     )
-    res.update({'filename': slug + '.zim', 'lessons': len(lessons), 'method': method_tag})
+    if cleanup_workspace:
+        shutil.rmtree(ws, ignore_errors=True)
+        log('🧹 Cleaned temporary workspace.')
+    res.update({
+        'filename': slug + '.zim', 'lessons': len(lessons), 'method': method_tag,
+        'direct_files': len(direct_files), 'direct_bytes': direct_bytes,
+    })
     return res

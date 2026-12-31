@@ -21,7 +21,7 @@ from lxml import etree, html as LH
 
 from core.config import OUT_DIR, TEMPLATES_DIR, WORKSPACES, build_opener, clamp_float, slugify
 from core.html_cleaner import crosslink_pages
-from core.zim_builder import JobCancelled, package_workspace_to_zim
+from core.zim_builder import JobCancelled, ensure_inputs_outside_workspace, package_workspace_to_zim
 from engines.m1_html_stitcher.stitcher import render_wiki_article_html
 
 CAPTCHA_MARKERS = ('cf-turnstile', 'g-recaptcha', 'h-captcha', 'verify you are human', 'just a moment')
@@ -182,7 +182,8 @@ def _open_xml_stream(path):
 
 
 def build_from_xml_dump(xml_path, slug, title, max_pages=500, language='eng', description='',
-                        enable_ftindex=True, log=print, progress_cb=None, stop_event=None):
+                        enable_ftindex=True, log=print, progress_cb=None, stop_event=None,
+                        cleanup_workspace=False):
     """Method 3A: Import official MediaWiki XML dump (.xml/.xml.bz2/.xml.gz) -> ZIM (zero network)."""
     if not xml_path or not os.path.exists(xml_path):
         raise RuntimeError(f'XML dump not found: {xml_path}')
@@ -226,6 +227,7 @@ def build_from_xml_dump(xml_path, slug, title, max_pages=500, language='eng', de
 
     slug = slugify(slug or title or 'mediawiki_archive')
     ws = os.path.join(WORKSPACES, slug)
+    ensure_inputs_outside_workspace(ws, [xml_path])
     if os.path.isdir(ws):
         shutil.rmtree(ws)
     os.makedirs(os.path.join(ws, 'articles'), exist_ok=True)
@@ -269,7 +271,8 @@ def build_from_xml_dump(xml_path, slug, title, max_pages=500, language='eng', de
 
     log(f'Converted {len(pages)} MediaWiki articles ({len(all_cats)} categories)')
     return _package_wiki_pages(ws, slug, title or slug, pages, all_cats[:40], language, description,
-                               enable_ftindex, 'm3_mediawiki_xml', log, progress_cb, stop_event)
+                               enable_ftindex, 'm3_mediawiki_xml', log, progress_cb, stop_event,
+                               cleanup_workspace=cleanup_workspace)
 
 
 # ---------------- 3B: Official MediaWiki Action API (api.php) ----------------
@@ -345,7 +348,8 @@ def list_wiki_pages(api_url, category='', limit=100):
 
 def build_from_wiki_api(api_url, titles, slug, title, include_images=True,
                         language='eng', description='', enable_ftindex=True,
-                        log=print, progress_cb=None, stop_event=None):
+                        log=print, progress_cb=None, stop_event=None,
+                        cleanup_workspace=False):
     """Method 3B: Fetch selected MediaWiki pages politely via official api.php action=parse."""
     if not titles:
         raise RuntimeError('No wiki page titles selected.')
@@ -485,11 +489,13 @@ def build_from_wiki_api(api_url, titles, slug, title, include_images=True,
         raise RuntimeError('No MediaWiki articles could be fetched.')
 
     return _package_wiki_pages(ws, slug, title or slug, pages, all_cats[:40], language, description,
-                               enable_ftindex, 'm3_mediawiki_api', log, progress_cb, stop_event)
+                               enable_ftindex, 'm3_mediawiki_api', log, progress_cb, stop_event,
+                               cleanup_workspace=cleanup_workspace)
 
 
 def _package_wiki_pages(ws, slug, title, pages, categories, language, description,
-                        enable_ftindex, method_tag, log, progress_cb, stop_event):
+                        enable_ftindex, method_tag, log, progress_cb, stop_event,
+                        cleanup_workspace=False):
     if progress_cb:
         progress_cb('linking', 74.0, 'Building wiki cross-links & backlinks…')
     crosslink_pages(pages, auto_link_mentions=False)
@@ -534,5 +540,8 @@ def _package_wiki_pages(ws, slug, title, pages, categories, language, descriptio
         progress_cb=lambda i, n: progress_cb('zim', round(78.0 + 22.0 * i / max(1, n), 1), f'ZIM {i}/{n}') if progress_cb else None,
         stop_event=stop_event,
     )
+    if cleanup_workspace:
+        shutil.rmtree(ws, ignore_errors=True)
+        log('🧹 Cleaned temporary workspace.')
     res.update({'filename': slug + '.zim', 'pages': len(pages), 'categories': len(categories), 'method': method_tag})
     return res

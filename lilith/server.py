@@ -610,6 +610,9 @@ def _build_job(payload):
             JOB.update(phase='downloading', total=len(videos), done=0)
             _recalc_overall()
 
+        direct_local = bool(enc.get('direct_local', False)) and not bool(recovered)
+        direct_by_vid = {}
+        direct_by_rel = {}
         for idx, v in enumerate(videos, 1):
             if STOP_EVENT.is_set():
                 raise P.BuildCancelled('Build cancelled by user')
@@ -629,11 +632,33 @@ def _build_job(payload):
 
             did_online_download = False
             try:
+                local_src = (v.get('local_path') or '').strip()
+                expected_ext = '.m4a' if audio_only else '.mp4'
+                can_direct = (
+                    direct_local
+                    and speed_mode == 'smart_copy'
+                    and bool(local_src)
+                    and os.path.isfile(local_src)
+                    and local_src.lower().endswith(expected_ext)
+                )
                 if vid in recovered:
                     size = recovered[vid].get('size')
                     if size is None:  # Workspaces created before virtual recovery.
                         size = os.path.getsize(os.path.join(ws, recovered[vid]['files'][0]))
                     res = dict(skipped=True, size=size)
+                elif can_direct:
+                    res = P.prepare_direct_local_media(
+                        vid, ws, local_src,
+                        title=vtitle,
+                        audio_only=audio_only,
+                        duration_hint=vdur,
+                        log=lambda m: _log(m),
+                        progress_cb=_prog,
+                        stop_event=STOP_EVENT,
+                        source_checks=checks,
+                    )
+                    direct_by_vid[vid] = (res['rel_src'], res['direct_path'])
+                    direct_by_rel[res['rel_src']] = res['direct_path']
                 else:
                     res = P.fetch_video(
                         vid, ws,
@@ -647,13 +672,14 @@ def _build_job(payload):
                         proxy_pool=proxy_pool,
                         duration_hint=vdur,
                         source_url=v.get('url', ''),
-                        local_path=v.get('local_path', ''),
+                        local_path=local_src,
                         audio_only=audio_only,
                         log=lambda m: _log(m),
                         progress_cb=_prog,
                         stop_event=STOP_EVENT,
+                        source_checks=checks,
                     )
-                    did_online_download = (not res.get('skipped')) and (not v.get('local_path'))
+                    did_online_download = (not res.get('skipped')) and (not local_src)
                 with JOB_LOCK:
                     if res.get('skipped'):
                         JOB['skipped'] += 1
@@ -691,7 +717,8 @@ def _build_job(payload):
                         crf=crf, maxh=maxh, fps=fps, audio=audio, ff_preset=ff_preset)
         _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id,
                                  clean_ws=clean_ws, options=dict(enc, subs_enabled=subs_enabled),
-                                 project_settings=settings, checks=checks)
+                                 project_settings=settings, checks=checks,
+                                 direct_by_vid=direct_by_vid, direct_by_rel=direct_by_rel)
 
     except P.BuildCancelled:
         PAUSE_EVENT.clear()
@@ -753,7 +780,8 @@ def _repackage_job(payload):
 
 
 def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta, template_id='youtube',
-                             clean_ws=False, options=None, project_settings=None, checks=None):
+                             clean_ws=False, options=None, project_settings=None, checks=None,
+                             direct_by_vid=None, direct_by_rel=None):
     with JOB_LOCK:
         JOB['phase'] = 'manifest'
         JOB['current'] = {'id': '', 'title': 'Building thumbnails & manifest…', 'stage': 'manifest', 'pct': 0.0, 'detail': ''}
@@ -772,8 +800,10 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
             raise ValueError('Unsupported Lilith template')
         saved = (P.load_workspace_plan(ws) or {}).get('metadata') or {}
         meta = {**saved, **meta}
+    man_kw = {'direct_media': direct_by_vid} if direct_by_vid else {}
     man = P.build_manifest(ws, title=title, channel=channel, videos_spec=videos,
-                           chip_order=chip_order, template_id=template_id, progress_cb=_man_prog, options=options)
+                           chip_order=chip_order, template_id=template_id, progress_cb=_man_prog,
+                           options=options, **man_kw)
     if recovered and man['count'] != len(videos):
         raise ValueError('Some selected files are missing. Use Start Build ZIM to import new media.')
     if man['count'] == 0:
@@ -810,6 +840,7 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
     publisher = (meta.get('publisher') or 'Lilith').strip()
     description = (meta.get('description') or f'Offline archive: {title} ({man["count"]} videos)').strip()
 
+    zim_kw = {'direct_media': direct_by_rel} if direct_by_rel else {}
     res = P.build_zim(
         zim_path, ws,
         title=title, name=slug,
@@ -817,7 +848,7 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
         creator_name=creator_name, publisher=publisher,
         **({'tags': meta['tags']} if recovered and 'tags' in meta else {}),
         project_videos=videos, project_settings=project_settings, checks=checks,
-        progress_cb=_zim_prog, stop_event=STOP_EVENT,
+        progress_cb=_zim_prog, stop_event=STOP_EVENT, **zim_kw,
     )
     if recovered:
         P.save_workspace_plan(ws, title, channel, videos, chip_order, meta, template_id)
@@ -829,6 +860,9 @@ def _finish_manifest_and_zim(ws, slug, title, channel, videos, chip_order, meta,
         'videos': man['count'], 'items': res['items'], 'revision': res.get('revision'),
         'categories': len(man['chipOrder']), 'template': template_id,
     }
+    if direct_by_rel:
+        result['direct_videos'] = len(direct_by_rel)
+        result['direct_bytes'] = sum(os.path.getsize(p) for p in direct_by_rel.values() if os.path.isfile(p))
     mode = (options or {}).get('cleanup_mode') or ('now' if clean_ws or (options or {}).get('clean_workspace') else 'keep')
     if mode not in ('keep','countdown','now'):
         mode = 'keep'

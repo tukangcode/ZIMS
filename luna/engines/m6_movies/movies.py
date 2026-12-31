@@ -518,6 +518,7 @@ def scan_movies_source(folder_path='', uploaded_files=None):
     extra_subs = []
     extra_imgs = []
 
+    seen_video_paths = set()
     if folder_path and os.path.isdir(folder_path):
         for root, dirs, fnames in os.walk(folder_path):
             dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d.lower() not in ('_uploads', '__pycache__'))
@@ -525,7 +526,10 @@ def scan_movies_source(folder_path='', uploaded_files=None):
             for fn in vids_here:
                 full = os.path.join(root, fn)
                 if os.path.isfile(full):
-                    video_items.append((fn, full, os.path.basename(root), len(vids_here)))
+                    vkey = os.path.normcase(os.path.abspath(full))
+                    if vkey not in seen_video_paths:
+                        seen_video_paths.add(vkey)
+                        video_items.append((fn, full, os.path.basename(root), len(vids_here)))
 
     for uf in (uploaded_files or []):
         if not isinstance(uf, dict):
@@ -536,7 +540,15 @@ def scan_movies_source(folder_path='', uploaded_files=None):
             continue
         ext = os.path.splitext(fn)[1].lower()
         if ext in VIDEO_EXTS:
-            video_items.append((fn, p, '', None))
+            vkey = os.path.normcase(os.path.abspath(p))
+            if vkey in seen_video_paths:
+                continue
+            seen_video_paths.add(vkey)
+            if uf.get('local'):
+                # Direct local file picked outside _uploads: allow exact-stem sidecar discovery only (count=2 -> non-dedicated).
+                video_items.append((fn, p, os.path.basename(os.path.dirname(os.path.abspath(p))), 2))
+            else:
+                video_items.append((fn, p, '', None))
         elif ext in SUB_EXTS:
             extra_subs.append((fn, p))
         elif ext in IMG_EXTS:
@@ -1017,7 +1029,7 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
                         language='eng', description='', enable_ftindex=True,
                         log=None, prog=None, stop_event=None,
                         ui_theme='cinema', video_mode='smart_copy', quality='720p',
-                        extract_embedded_subs=True):
+                        extract_embedded_subs=True, cleanup_workspace=False):
     """Build an offline Movie / Video Cinema ZIM from local movies, posters, subtitles & metadata."""
     def _log(m):
         if log:
@@ -1273,7 +1285,11 @@ def build_movie_library(slug, archive_title, folder_path='', uploaded_files=None
         direct_videos=direct_videos,
         stop_event=stop_event,
     )
-    shutil.rmtree(os.path.join(ws, '_resume'), ignore_errors=True)
+    if cleanup_workspace:
+        shutil.rmtree(ws, ignore_errors=True)
+        _log('🧹 Cleaned temporary workspace.')
+    else:
+        shutil.rmtree(os.path.join(ws, '_resume'), ignore_errors=True)
     _log(f'✓ Cinema ZIM ready: {zim_filename} ({res["size"] / 1048576:.1f} MiB, {res["items"]} items)')
     return {
         'filename': zim_filename,

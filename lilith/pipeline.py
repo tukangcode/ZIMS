@@ -2313,12 +2313,121 @@ def fetch_video(vid, ws, title='', subs_enabled=False, subs_langs='en.*,id.*',
     return {'id': vid, 'size': sz, 'skipped': False, 'remuxed': remuxed}
 
 
-def _thumb(vid, ws):
+class _DirectLocalFile:
+    """Read-only local media source streamed directly into a Lilith ZIM without workspace copy."""
+
+    def __init__(self, path):
+        import stat as _stat
+        self.path = os.path.abspath(path)
+        info = os.stat(self.path)
+        if not _stat.S_ISREG(info.st_mode) or not info.st_size:
+            raise ValueError(f'Expected a non-empty media file: {os.path.basename(self.path)}')
+        self.stamp = self._stamp(info)
+        self.size = info.st_size
+        self.error = None
+        with open(self.path, 'rb') as stream:
+            self._handle_stamp = self._stamp(os.fstat(stream.fileno()))
+        self.check()
+        if self._handle_stamp[0] != self.size:
+            raise RuntimeError(f'Source changed during build: {os.path.basename(self.path)}')
+
+    @staticmethod
+    def _stamp(info):
+        return (info.st_size, info.st_mtime_ns, info.st_dev, info.st_ino, info.st_ctime_ns)
+
+    def check(self, info=None):
+        if (self._stamp(os.stat(self.path)) != self.stamp or
+                (info is not None and self._stamp(info) != self._handle_stamp)):
+            raise RuntimeError(f'Source changed during build: {os.path.basename(self.path)}')
+
+    def provider(self, stop_event):
+        from libzim.writer import Blob, ContentProvider
+        source = self
+
+        class Provider(ContentProvider):
+            def get_size(self):
+                return source.size
+
+            def gen_blob(self):
+                try:
+                    with open(source.path, 'rb') as stream:
+                        source.check(os.fstat(stream.fileno()))
+                        remaining = source.size
+                        while remaining:
+                            if stop_event is not None and stop_event.is_set():
+                                return
+                            block = stream.read(min(remaining, 1024 * 1024))
+                            if not block:
+                                raise OSError('Unexpected end of source media')
+                            remaining -= len(block)
+                            yield Blob(block)
+                        source.check(os.fstat(stream.fileno()))
+                except Exception as exc:
+                    source.error = str(exc) or 'Source read failed'
+
+        return Provider()
+
+
+def prepare_direct_local_media(vid, ws, local_path, title='', audio_only=False,
+                               duration_hint=None, log=print, progress_cb=None,
+                               stop_event=None, source_checks=None):
+    """Register a browser-ready local MP4/M4A for direct ZIM streaming (zero workspace copy)."""
+    if stop_event and stop_event.is_set():
+        raise BuildCancelled('Build cancelled')
+    if not local_path or not os.path.isfile(local_path):
+        raise ValueError(f'Local media file not found: {local_path}')
+    ap = os.path.abspath(local_path)
+    ws_real = os.path.normcase(os.path.realpath(ws))
+    lp_real = os.path.normcase(os.path.realpath(ap))
+    if lp_real == ws_real or lp_real.startswith(ws_real + os.sep):
+        raise ValueError('Use an input outside the output workspace')
+    ext = os.path.splitext(ap)[1].lower()
+    expected = '.m4a' if audio_only else '.mp4'
+    if ext != expected:
+        raise ValueError(f'Direct local packing requires {expected}, got {ext}')
+    sz = os.path.getsize(ap)
+    if sz < 1000:
+        raise ValueError(f'Local media file is empty or too small: {os.path.basename(ap)}')
+
+    from hub.zim_project import FileChecks
+
+    def check_input():
+        if stop_event and stop_event.is_set():
+            raise BuildCancelled('Cancelled while checking local media')
+
+    checks = source_checks or FileChecks()
+    input_digest = checks.digest(ap, check_input)
+    os.makedirs(os.path.join(ws, 'meta'), exist_ok=True)
+    meta_dst = os.path.join(ws, 'meta', vid + '.json')
+    meta = {
+        'id': vid,
+        'title': title or os.path.splitext(os.path.basename(ap))[0],
+        'duration': int(duration_hint or 0),
+        'input_sha256': input_digest,
+    }
+    with open(meta_dst, 'w', encoding='utf-8') as fh:
+        json.dump(meta, fh, ensure_ascii=False, indent=1)
+    # Remove any stale copied file in ws/videos so build_zim streams directly from source.
+    stale = os.path.join(ws, 'videos', vid + expected)
+    if os.path.lexists(stale):
+        try:
+            os.remove(stale)
+        except OSError:
+            pass
+    rel_src = 'videos/' + vid + expected
+    if progress_cb:
+        progress_cb('done', 100.0, f'{sz / 1048576:.1f} MiB (direct)')
+    log(f'⚡ Direct local stream {vid} ({sz / 1048576:.1f} MiB — zero workspace copy)')
+    return {'id': vid, 'size': sz, 'skipped': False, 'remuxed': False,
+            'direct': True, 'rel_src': rel_src, 'direct_path': ap}
+
+
+def _thumb(vid, ws, media_path=None):
     dst = os.path.join(ws, 'thumbs', vid + '.jpg')
     if os.path.exists(dst) and os.path.getsize(dst) > 1000:
         return dst
-    vp = os.path.join(ws, 'videos', vid + '.mp4')
-    if not os.path.exists(vp):
+    vp = media_path or os.path.join(ws, 'videos', vid + '.mp4')
+    if not vp or not os.path.exists(vp):
         return None
     _run([
         FFMPEG, '-y', '-hide_banner', '-loglevel', 'error',
@@ -2442,7 +2551,8 @@ def _write_searchable_video_stub(ws, vrec, transcript_text='', comments=()):
         fh.write(doc)
 
 
-def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, template_id='youtube', progress_cb=None, options=None):
+def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, template_id='youtube',
+                   progress_cb=None, options=None, direct_media=None):
     """Scan ws/videos + ws/meta -> thumbs, searchable v/<id>.html stubs, template files, ws/manifest.json + ws/data.js."""
     tdir = _resolve_template_dir(template_id)
     for f in ('index.html', 'app.js', 'style.css'):
@@ -2479,6 +2589,7 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
     videos = []
     total = len(order) or 1
     opts = options or {}
+    direct_map = dict(direct_media or {})
     recovery = load_recovery(ws)
     recovered = recovery.get('records', {})
     subs_dir = os.path.join(ws, 'subs')
@@ -2486,12 +2597,16 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
 
     for idx, vid in enumerate(order, 1):
         cached = recovered.get(vid)
+        direct_entry = direct_map.get(vid)
         vp_mp4 = os.path.join(ws, 'videos', vid + '.mp4')
         vp_m4a = os.path.join(ws, 'videos', vid + '.m4a')
         is_audio = False
         if cached:
             rel_src = cached['files'][0]
             vp = os.path.join(ws, rel_src)
+            is_audio = rel_src.endswith('.m4a')
+        elif direct_entry and os.path.isfile(direct_entry[1]) and os.path.getsize(direct_entry[1]) >= 1000:
+            rel_src, vp = direct_entry
             is_audio = rel_src.endswith('.m4a')
         elif os.path.exists(vp_mp4) and os.path.getsize(vp_mp4) >= 1000:
             vp = vp_mp4
@@ -2539,7 +2654,7 @@ def build_manifest(ws, title, channel='', videos_spec=None, chip_order=None, tem
                 sub_tracks.append({'lang': clean_lang, 'label': lbl, 'file': 'subs/' + f})
         subs = [t['lang'] for t in sub_tracks]
 
-        th = cached['thumb'] if cached else (None if is_audio else _thumb(vid, ws))
+        th = cached['thumb'] if cached else (None if is_audio else _thumb(vid, ws, media_path=vp))
         v_tags = list(spec.get('tags') or [])
         v_title = (d.get('title') or spec.get('title') or vid).strip()
         v_chan = (d.get('uploader') or spec.get('channel') or channel or '').strip()
@@ -2650,7 +2765,7 @@ def _source_kinds(records):
 def build_zim(zim_path, ws, title, name, language='eng', description='',
               creator_name='', publisher='', tags='_videos:yes;_pictures:yes;_ftindex:yes',
               progress_cb=None, stop_event=None, *, project_videos=None, project_settings=None,
-              embed_project=True, checks=None):
+              embed_project=True, checks=None, direct_media=None):
     from hub import libzim_compat, zim_project
     from lilith import virtual
     from libzim.writer import Creator, FileProvider, Hint
@@ -2694,6 +2809,14 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         if media_size > shutil.disk_usage(parent).free:
             raise OSError(f'Not enough free space for {media_size:,} bytes of output media')
 
+    direct_sources = {}
+    for rel, src_path in sorted(dict(direct_media or {}).items()):
+        if not rel.startswith('videos/') or rel in linked or (allowed and rel not in allowed):
+            raise ValueError(f'Invalid direct media entry: {rel}')
+        if os.path.realpath(src_path) == os.path.realpath(zim_path):
+            raise ValueError('Output ZIM cannot replace a source media file')
+        direct_sources[rel] = _DirectLocalFile(src_path)
+
     files = []
     for n in ('index.html', 'style.css', 'app.js', 'data.js', 'manifest.json'):
         p = os.path.join(ws, n)
@@ -2706,10 +2829,13 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                 full = os.path.join(dp, f)
                 if d+'/'+f in linked:
                     raise ValueError(f'A local file conflicts with linked media: {f}')
+                if d+'/'+f in direct_sources:
+                    raise ValueError(f'A local file conflicts with direct media: {f}')
                 if d+'/'+f in allowed and os.path.isfile(full):
                     files.append((d + '/' + f, full))
 
     files.extend((key, None) for key in linked)
+    files.extend((key, src.path) for key, src in direct_sources.items())
     if not files:
         raise RuntimeError('No files found in workspace to package')
 
@@ -2746,6 +2872,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
             def get_contentprovider(self):
                 if self._path in linked:
                     return linked[self._path].provider(stop_event)
+                if self._path in direct_sources:
+                    return direct_sources[self._path].provider(stop_event)
                 return FileProvider(self._p)
             def get_filename(self): return self._p or self._path
     
@@ -2786,6 +2914,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
                 for path, full in files:
                     if stop_event and stop_event.is_set():
                         raise BuildCancelled('Build cancelled during ZIM packaging')
+                    if path in direct_sources:
+                        direct_sources[path].check()
                     mime = MIMES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream')
                     is_front = (path == 'index.html') or (path.startswith('v/') and path.endswith('.html'))
                     item_title = title_map.get(path, os.path.basename(path))
@@ -2804,6 +2934,10 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         for rel, region in linked.items():
             if region.error:
                 raise OSError(f'Could not stream {rel}: {region.error}')
+        for rel, src in direct_sources.items():
+            if src.error:
+                raise OSError(f'Could not read {rel}: {src.error}')
+            src.check()
         if write_error is not None:
             raise RuntimeError(write_error)
         validation_error = None
@@ -2811,6 +2945,9 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
         try:
             if not archive.has_main_entry or not archive.check():
                 raise RuntimeError('Archive validation failed')
+            for rel, src in direct_sources.items():
+                if archive.get_entry_by_path(rel).get_item().size != src.size:
+                    raise RuntimeError(f'Incomplete direct media entry: {rel}')
             if project:
                 packed = json.loads(bytes(archive.get_entry_by_path('manifest.json').get_item().content))
                 if (zim_project.read(archive, packed) != project
@@ -2825,6 +2962,8 @@ def build_zim(zim_path, ws, title, name, language='eng', description='',
             raise RuntimeError(f'Cannot publish staged ZIM: {validation_error}')
         if stop_event and stop_event.is_set():
             raise BuildCancelled('Build cancelled')
+        for src in direct_sources.values():
+            src.check()
         if project:
             checks.check_unchanged()
         if 'virtual' in state:

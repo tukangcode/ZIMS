@@ -901,7 +901,12 @@
           <label style="display:block;margin:10px 0"><input type="checkbox" id="encComments"> Up to 100 top-level YouTube comments per video</label>
           <small>Comments include public author names and may slow the build. No replies. Availability varies. Repackage uses cached extras only.</small>
         </fieldset>
-        <div class="row" style="gap:14px;margin-top:4px">
+        <div class="row" style="gap:14px;margin-top:4px;flex-wrap:wrap">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0" title="Stream local MP4/M4A directly from original folder into ZIM without copying into lilith/workspace (requires Smart Remux mode)">
+            <input type="checkbox" id="encDirectLocal" checked> <b>Direct pack local MP4/M4A</b> <span class="sub">(zero workspace copy in Smart Remux mode)</span>
+          </label>
+        </div>
+        <div class="row" style="gap:14px;margin-top:8px">
           <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0" title="Delete cached MP4s from workspace/ right after ZIM finishes (great for 30 GB SSDs)">
             After successful ZIM creation <select id="encCleanupMode"><option value="keep">Keep cache (default)</option><option value="countdown">Clean after 30 seconds</option><option value="now">Clean immediately</option></select>
           <span class="sub">Warning: deletes packaged online video cache, subtitles and metadata. Keep cache to repackage offline. Original local files and failed downloads are kept.</span>
@@ -3004,6 +3009,7 @@ async function initInfo() {
         subs_langs: $('#encSubsLangs').value.trim(),
         metadata_enabled: $('#encMetadata').checked,
         comments_enabled: $('#encComments').checked,
+        direct_local: $('#encDirectLocal') ? $('#encDirectLocal').checked : true,
         cleanup_mode: $('#encCleanupMode').value,
         delay_sec: Math.max(0, Math.min(120, Number($('#encDelaySec').value || 0))),
         delay_jitter: $('#encDelayJitter').checked,

@@ -741,15 +741,26 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json({'ok': False, 'error': str(e)}, 400)
 
+        elif path == '/api/fs/browse':
+            res = _browse_fs(body.get('path', ''), kind=body.get('kind', 'all'))
+            self._json(res, 200 if res.get('ok') else 400)
+
         elif path == '/api/m1/stitch':
+            files = body.get('files') or []
+            cleanups = [
+                f['path'] for f in files
+                if isinstance(f, dict) and _is_temp_upload(f.get('path'))
+            ]
             started = _start_bg(
                 run_stitcher,
                 body.get('slug', ''), body.get('title', 'Stitched Archive'),
-                body.get('folder_path', ''), body.get('files', []),
+                body.get('folder_path', ''), files,
                 bool(body.get('reader_mode', True)), bool(body.get('auto_link', True)),
                 bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
+                cleanup_paths=cleanups,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -864,7 +875,9 @@ class H(BaseHTTPRequestHandler):
                 body.get('slug', ''), body.get('title', 'MediaWiki Archive'),
                 int(body.get('max_pages') or 500), body.get('language', 'eng'),
                 body.get('description', ''), bool(body.get('ftindex', True)),
-                _log, _prog, STOP_EVENT, cleanup_paths=cleanups,
+                _log, _prog, STOP_EVENT,
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
+                cleanup_paths=cleanups,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -875,6 +888,7 @@ class H(BaseHTTPRequestHandler):
                 bool(body.get('include_images', True)), body.get('language', 'eng'),
                 body.get('description', ''), bool(body.get('ftindex', True)),
                 _log, _prog, STOP_EVENT,
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -896,6 +910,7 @@ class H(BaseHTTPRequestHandler):
                 bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
                 cleanup_paths=cleanups,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
@@ -907,6 +922,7 @@ class H(BaseHTTPRequestHandler):
                 int(body.get('max_pages') or 40), bool(body.get('use_ai', False)), body.get('ai'),
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT, challenge_handler=_pause_for_challenge,
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
 
@@ -924,6 +940,7 @@ class H(BaseHTTPRequestHandler):
                 body.get('language', 'eng'), body.get('description', ''),
                 bool(body.get('ftindex', True)), _log, _prog, STOP_EVENT,
                 body.get('ui_theme', 'kindle'), bool(body.get('thumbnails', True)),
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
                 cleanup_paths=cleanups,
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
@@ -975,6 +992,7 @@ class H(BaseHTTPRequestHandler):
                 str(body.get('video_mode') or 'smart_copy'),
                 str(body.get('quality') or '720p'),
                 bool(body.get('extract_embedded_subs', True)),
+                cleanup_workspace=bool(body.get('cleanup_workspace', True)),
                 cleanup_paths=list(dict.fromkeys(cleanups)),
             )
             self._json({'started': True} if started else {'error': 'A job is already running'}, 200 if started else 409)
@@ -1081,6 +1099,75 @@ def _list_folder_entries(folder_path):
     except OSError:
         pass
     return entries
+
+
+_BROWSE_EXTS = {
+    'all': None,
+    'html': {'.html', '.htm', '.md', '.markdown', '.txt'},
+    'warc': {'.warc', '.gz', '.wacz', '.zip'},
+    'xml': {'.xml', '.bz2', '.gz'},
+    'course': {'.zip', '.imscc', '.html', '.htm', '.md', '.markdown', '.txt', '.pdf', '.mp4', '.webm'},
+    'docs': {'.pdf', '.epub', '.cbz', '.zip', '.md', '.markdown', '.txt'},
+    'movies': {'.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.ogv', '.srt', '.vtt', '.ass', '.ssa', '.jpg', '.jpeg', '.png', '.webp'},
+    'videos': {'.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.ogv'},
+    'subtitles': {'.vtt', '.srt', '.ass', '.ssa'},
+    'images': {'.jpg', '.jpeg', '.png', '.webp'},
+}
+
+
+def _browse_fs(target_path, kind='all'):
+    """Safe cross-platform directory & file browser for picking local folders/files directly without upload."""
+    raw = (target_path or '').strip()
+    if raw and os.path.isfile(os.path.expanduser(raw)):
+        raw = os.path.dirname(os.path.abspath(os.path.expanduser(raw)))
+    if not raw:
+        if os.name == 'nt':
+            import string
+            drives = [f'{c}:\\' for c in string.ascii_uppercase if os.path.isdir(f'{c}:\\')]
+            return {
+                'ok': True, 'path': '', 'parent': '', 'is_root': True,
+                'dirs': [{'name': d, 'path': d} for d in drives],
+                'files': [], 'match_count': 0,
+            }
+        raw = os.path.expanduser('~') or '/'
+    cur = os.path.abspath(os.path.expanduser(raw))
+    if not os.path.isdir(cur):
+        return {'ok': False, 'error': f'Folder not found: {cur}'}
+    parent = os.path.dirname(cur)
+    if parent == cur:
+        parent = '' if os.name == 'nt' else '/'
+    exts = _BROWSE_EXTS.get(str(kind or 'all').strip().lower())
+    dirs = []
+    files = []
+    try:
+        for entry in sorted(os.scandir(cur), key=lambda e: e.name.lower()):
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name.startswith('.') and entry.name not in ('.', '..'):
+                        continue
+                    dirs.append({'name': entry.name, 'path': entry.path})
+                elif entry.is_file(follow_symlinks=False):
+                    if entry.name.startswith('.'):
+                        continue
+                    ext = os.path.splitext(entry.name)[1].lower()
+                    if exts is None or ext in exts:
+                        st = entry.stat(follow_symlinks=False)
+                        files.append({
+                            'name': entry.name,
+                            'path': entry.path,
+                            'size': st.st_size,
+                            'ext': ext,
+                        })
+            except OSError:
+                continue
+    except PermissionError:
+        return {'ok': False, 'error': f'Permission denied: {cur}'}
+    except OSError as e:
+        return {'ok': False, 'error': str(e)}
+    return {
+        'ok': True, 'path': cur, 'parent': parent, 'is_root': False,
+        'dirs': dirs, 'files': files, 'match_count': len(files),
+    }
 
 
 def _find_free_port(host, preferred):

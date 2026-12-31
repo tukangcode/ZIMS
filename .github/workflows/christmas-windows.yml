@@ -1,7 +1,7 @@
 name: ZIMSparkt Windows
 on:
   push:
-    branches: [experiment/stability-m6-direct-full, main, ZIMSparkt, Spark-before-christmas, before-christmas]
+    branches: [feat/direct-zero-copy, experiment/stability-m6-direct-full, main, ZIMSparkt, Spark-before-christmas, before-christmas]
   workflow_dispatch:
 permissions:
   contents: read

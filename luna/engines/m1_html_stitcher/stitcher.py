@@ -11,7 +11,7 @@ import shutil
 from core.ai_engine import ai_stitch_and_organize
 from core.config import OUT_DIR, TEMPLATES_DIR, WORKSPACES, slugify
 from core.html_cleaner import crosslink_pages, parse_document
-from core.zim_builder import JobCancelled, package_workspace_to_zim
+from core.zim_builder import JobCancelled, ensure_inputs_outside_workspace, package_workspace_to_zim
 
 ALLOWED_EXTS = {'.html', '.htm', '.md', '.markdown', '.txt'}
 
@@ -94,8 +94,9 @@ document.getElementById('themeBtn').onclick=()=>{{
 
 
 def _collect_inputs(folder_path=None, uploaded_files=None):
-    """Collect (name, raw_bytes, folder_category) from a local directory and/or uploaded files."""
+    """Collect (name, raw_bytes, folder_category, source_dir) from a local directory and/or picked/uploaded files."""
     items = []
+    seen_paths = set()
     if folder_path and os.path.isdir(folder_path):
         base = os.path.abspath(folder_path)
         for root, dirs, fnames in os.walk(base):
@@ -105,30 +106,51 @@ def _collect_inputs(folder_path=None, uploaded_files=None):
                 if ext not in ALLOWED_EXTS:
                     continue
                 full = os.path.join(root, fn)
+                pkey = os.path.normcase(os.path.abspath(full))
+                if pkey in seen_paths:
+                    continue
+                seen_paths.add(pkey)
                 rel_dir = os.path.relpath(root, base)
                 cat = '' if rel_dir == '.' else rel_dir.split(os.sep)[0].replace('_', ' ').title()
                 with open(full, 'rb') as fh:
                     items.append((fn, fh.read(), cat, root))
     for uf in (uploaded_files or []):
-        name = os.path.basename(uf.get('name') or 'page.html')
+        if not isinstance(uf, dict):
+            continue
+        p = (uf.get('path') or '').strip()
+        name = os.path.basename(uf.get('name') or p or 'page.html')
         ext = os.path.splitext(name.lower())[1]
         if ext not in ALLOWED_EXTS:
             continue
-        if uf.get('content_b64'):
+        if p and os.path.isfile(p):
+            pkey = os.path.normcase(os.path.abspath(p))
+            if pkey in seen_paths:
+                continue
+            seen_paths.add(pkey)
+            with open(p, 'rb') as fh:
+                raw = fh.read()
+            items.append((name, raw, uf.get('category') or '', os.path.dirname(os.path.abspath(p))))
+        elif uf.get('content_b64'):
             raw = base64.b64decode(uf['content_b64'])
+            items.append((name, raw, uf.get('category') or '', None))
         else:
             raw = (uf.get('content') or '').encode('utf-8')
-        items.append((name, raw, uf.get('category') or '', None))
+            items.append((name, raw, uf.get('category') or '', None))
     return items
 
 
 def run_stitcher(slug, title, folder_path=None, uploaded_files=None,
                  reader_mode=True, auto_link=True, use_ai=False, ai_cfg=None,
                  language='eng', description='', enable_ftindex=True,
-                 log=print, progress_cb=None, stop_event=None):
+                 log=print, progress_cb=None, stop_event=None,
+                 cleanup_workspace=False):
     """Execute Method 1 end-to-end: Parse -> Clean -> Cross-Link -> Optional AI -> Wiki Reader -> ZIM."""
     slug = slugify(slug or title or 'stitched_wiki')
     ws = os.path.join(WORKSPACES, slug)
+    input_paths = [folder_path] + [
+        uf.get('path') for uf in (uploaded_files or []) if isinstance(uf, dict) and uf.get('path')
+    ]
+    ensure_inputs_outside_workspace(ws, input_paths)
     if os.path.isdir(ws):
         shutil.rmtree(ws)
     art_dir = os.path.join(ws, 'articles')
@@ -265,5 +287,8 @@ def run_stitcher(slug, title, folder_path=None, uploaded_files=None,
         progress_cb=lambda i, n: progress_cb('zim', round(75.0 + 25.0 * i / max(1, n), 1), f'ZIM {i}/{n}') if progress_cb else None,
         stop_event=stop_event,
     )
+    if cleanup_workspace:
+        shutil.rmtree(ws, ignore_errors=True)
+        log('🧹 Cleaned temporary workspace.')
     res.update({'filename': slug + '.zim', 'pages': len(pages), 'categories': len(categories), 'method': 'm1_html_stitcher'})
     return res

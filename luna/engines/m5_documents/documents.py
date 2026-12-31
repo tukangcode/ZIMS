@@ -24,7 +24,7 @@ from lxml import etree, html as LH
 from core.ai_engine import ai_stitch_and_organize
 from core.config import OUT_DIR, TEMPLATES_DIR, WORKSPACES, slugify
 from core.html_cleaner import crosslink_pages, parse_document
-from core.zim_builder import JobCancelled, package_workspace_to_zim
+from core.zim_builder import DirectSource, JobCancelled, ensure_inputs_outside_workspace, package_workspace_to_zim
 from engines.m1_html_stitcher.stitcher import render_wiki_article_html
 
 DOC_EXTS = {'.pdf', '.epub', '.cbz', '.zip', '.md', '.markdown', '.txt'}
@@ -468,6 +468,7 @@ def _parse_comic_archive(archive_path, assets_dir, rel_asset_prefix='../assets/'
 
 def _collect_doc_inputs(folder_path=None, uploaded_files=None):
     items = []
+    seen_paths = set()
     if folder_path and os.path.isdir(folder_path):
         base = os.path.abspath(folder_path)
         for root, dirs, fnames in os.walk(base):
@@ -477,14 +478,24 @@ def _collect_doc_inputs(folder_path=None, uploaded_files=None):
             for fn in sorted(fnames):
                 ext = os.path.splitext(fn.lower())[1]
                 if ext in DOC_EXTS:
-                    items.append((fn, os.path.join(root, fn), None, cat))
+                    full = os.path.join(root, fn)
+                    pkey = os.path.normcase(os.path.abspath(full))
+                    if pkey not in seen_paths:
+                        seen_paths.add(pkey)
+                        items.append((fn, full, None, cat))
     for uf in (uploaded_files or []):
-        name = os.path.basename(uf.get('name') or 'doc.pdf')
+        if not isinstance(uf, dict):
+            continue
+        p = (uf.get('path') or '').strip()
+        name = os.path.basename(uf.get('name') or p or 'doc.pdf')
         ext = os.path.splitext(name.lower())[1]
         if ext not in DOC_EXTS:
             continue
-        if uf.get('path') and os.path.isfile(uf['path']):
-            items.append((name, uf['path'], None, uf.get('category') or ''))
+        if p and os.path.isfile(p):
+            pkey = os.path.normcase(os.path.abspath(p))
+            if pkey not in seen_paths:
+                seen_paths.add(pkey)
+                items.append((name, p, None, uf.get('category') or ''))
         elif uf.get('content_b64'):
             items.append((name, None, base64.b64decode(uf['content_b64']), uf.get('category') or ''))
         elif ext in ('.md','.markdown','.txt') and isinstance(uf.get('content'),str):
@@ -495,13 +506,23 @@ def _collect_doc_inputs(folder_path=None, uploaded_files=None):
 def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
                             use_ai=False, ai_cfg=None, language='eng', description='',
                             enable_ftindex=True, log=print, progress_cb=None, stop_event=None,
-                            ui_theme='kindle', thumbnails=True):
+                            ui_theme='kindle', thumbnails=True, cleanup_workspace=False):
     """Method 5: Package PDFs, EPUBs, Markdown & TXT into a unified searchable Offline Document Library ZIM."""
     ui_theme = (ui_theme or 'kindle').strip().lower()
     if ui_theme not in DOC_UI_THEMES:
         ui_theme = 'kindle'
+    inputs = _collect_doc_inputs(folder_path, uploaded_files)
+    if not inputs:
+        raise RuntimeError('No .pdf, .epub, .cbz, .zip, .md, or .txt documents found.')
+
     slug = slugify(slug or title or 'document_library')
     ws = os.path.join(WORKSPACES, slug)
+    ensure_inputs_outside_workspace(ws, [folder_path] + [fp for _, fp, _, _ in inputs if fp])
+    zim_path = os.path.join(OUT_DIR, slug + '.zim')
+    if os.path.exists(zim_path):
+        for _, fp, _, _ in inputs:
+            if fp and os.path.exists(fp) and os.path.samefile(fp, zim_path):
+                raise ValueError('Output ZIM cannot replace a source document. Choose a different archive slug.')
     if os.path.isdir(ws):
         shutil.rmtree(ws)
     art_dir = os.path.join(ws, 'articles')
@@ -511,12 +532,9 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
     os.makedirs(books_dir, exist_ok=True)
     os.makedirs(assets_dir, exist_ok=True)
 
-    inputs = _collect_doc_inputs(folder_path, uploaded_files)
-    if not inputs:
-        raise RuntimeError('No .pdf, .epub, .cbz, .zip, .md, or .txt documents found.')
-
     log(f'Method 5 (Document & Comic Library): indexing {len(inputs)} document(s)…')
     pages = []
+    direct_files = {}
     used_slugs = set()
     categories = []
     esc = html_mod.escape
@@ -547,7 +565,10 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
         cats = [folder_cat] if folder_cat else []
         if ext == '.pdf':
             dst_pdf = pslug + '.pdf'
-            shutil.copy2(work_src, os.path.join(books_dir, dst_pdf))
+            if fpath and os.path.isfile(fpath) and os.path.getsize(fpath) > 0:
+                direct_files[f'books/{dst_pdf}'] = DirectSource(fpath)
+            else:
+                shutil.copy2(work_src, os.path.join(books_dir, dst_pdf))
             pdf_info = _extract_pdf_text(work_src)
             doc_title = pdf_info['title'] or base_name
             meta_bits = []
@@ -609,7 +630,10 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
             if not cats:
                 cats = ['Comics & Doujinshi']
             dst_comic = pslug + ('.cbz' if ext == '.cbz' else '.zip')
-            shutil.copy2(work_src, os.path.join(books_dir, dst_comic))
+            if fpath and os.path.isfile(fpath) and os.path.getsize(fpath) > 0:
+                direct_files[f'books/{dst_comic}'] = DirectSource(fpath)
+            else:
+                shutil.copy2(work_src, os.path.join(books_dir, dst_comic))
             pages.append({
                 'slug': pslug, 'source_name': fname, 'title': comic['title'],
                 'author': '',
@@ -730,7 +754,9 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
     with open(os.path.join(ws, 'data.js'), 'w', encoding='utf-8') as fh:
         fh.write('window.LUNA_MANIFEST=' + json.dumps(manifest, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
-    zim_path = os.path.join(OUT_DIR, slug + '.zim')
+    direct_bytes = sum(s.size for s in direct_files.values())
+    if direct_files:
+        log(f'Direct packing: {len(direct_files)} file(s) ({direct_bytes / 1048576:.1f} MiB) without workspace copy.')
     log(f'Packaging Document Library ZIM ({DOC_UI_THEMES[ui_theme]["label"]}) -> {slug}.zim…')
     res = package_workspace_to_zim(
         ws, zim_path, title=title or slug, name=slug,
@@ -738,6 +764,14 @@ def build_documents_library(slug, title, folder_path=None, uploaded_files=None,
         enable_ftindex=enable_ftindex,
         progress_cb=lambda i, n: progress_cb('zim', round(75.0 + 25.0 * i / max(1, n), 1), f'ZIM {i}/{n}') if progress_cb else None,
         stop_event=stop_event,
+        direct_files=direct_files,
     )
-    res.update({'filename': slug + '.zim', 'pages': len(pages), 'categories': len(categories), 'ui_theme': ui_theme, 'method': 'm5_documents'})
+    if cleanup_workspace:
+        shutil.rmtree(ws, ignore_errors=True)
+        log('🧹 Cleaned temporary workspace.')
+    res.update({
+        'filename': slug + '.zim', 'pages': len(pages), 'categories': len(categories),
+        'ui_theme': ui_theme, 'method': 'm5_documents',
+        'direct_files': len(direct_files), 'direct_bytes': direct_bytes,
+    })
     return res
